@@ -132,10 +132,14 @@ def test_the_grading_prompt_asks_for_dependency_and_caps_the_moat():
     assert "The figures are context, not the verdict" in prompt and "scores and ranks," not in prompt
 
 
-def test_cost_follows_the_rates_in_force():
+def test_cost_follows_the_rates_in_force(monkeypatch):
     before, after = pd.Timestamp("2026-11-30"), pd.Timestamp("2026-12-01")
-    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, before), 4) == 0.05
-    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, after), 4) == 0.10  # Argon doubles Dec 1
+    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, before), 4) == 0.075
+    monkeypatch.setitem(
+        grading.RATES, grading.GRADE_MODEL, (grading.RATES[grading.GRADE_MODEL][0], (after, 6.0, 30.0, 0.3))
+    )
+    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, before), 4) == 0.075
+    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, after), 4) == 0.15  # a dated price change
     assert grading.estimate_usd(10, after) == 2 * grading.estimate_usd(10, before)
 
 

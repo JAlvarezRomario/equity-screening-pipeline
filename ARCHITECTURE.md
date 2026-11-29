@@ -323,7 +323,7 @@ Gemini SDK is imported only inside the one function that calls it.
 | Aspect | Design |
 |---|---|
 | Input | The company's description and statements, never its price, yields or the system's conclusions (scores, ranks, badges), so the grade judges the business, not the stock |
-| Process | Two independent grading passes (`gemini-4-argon`) averaged, then a synthesis by a cheaper model (`gemini-3.8-flash`) |
+| Process | Two independent grading passes (`gemini-4-neon`) averaged, then a synthesis by a cheaper model (`gemini-4-hydrogen`) |
 | Output | Moat and Management, 1 to 5. A gate keeps a company at the top of its list or moves it to the bottom. Scores and ranks are untouched |
 | Caching | One row per company, keyed on `Prompt_Hash` (prompt, models, passes, page format). Redone only when that hash, the latest annual report or the one-year age limit says so |
 | Cost control | At most 60 grades per run, a `--dry-run` estimate before spending, tokens and `Cost_USD` stored per company; rewording the synthesis never re-runs the costly passes |
