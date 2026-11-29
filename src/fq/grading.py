@@ -27,7 +27,7 @@ import pandas as pd
 log = logging.getLogger(__name__)
 
 PROMPT_DIR = Path(__file__).parent / "prompts"
-GRADE_MODEL = "gemini-4-neon"  # the two grading passes and the checks (gemini-4-argon until Nov 29, 2026)
+GRADE_MODEL = "gemini-4-argon"  # the two grading passes and the checks
 SYNTHESIS_MODEL = "gemini-4-hydrogen"  # the justification of the averaged grade (gemini-3.8-flash until Nov 29, 2026)
 THINKING = "medium"
 GRADE_OUTPUT_TOKENS = 32768
@@ -56,14 +56,12 @@ MOAT_LABEL = "Economic Moat Score"
 MGMT_LABEL = "Management Quality Score"
 
 # (start date, input, output, cached input) in USD per 1M tokens; thinking is billed as output.
-# Google's pricing page, read Nov 29, 2026: no dated change for either model.
+# Argon's introductory rates end Nov 30, 2026; Hydrogen has no dated change (Google's pricing page, Nov 29, 2026).
 RATES = {
-    GRADE_MODEL: ((pd.Timestamp("2000-01-01"), 3.00, 15.00, 0.15),),
+    GRADE_MODEL: ((pd.Timestamp("2000-01-01"), 2.00, 10.00, 0.10), (pd.Timestamp("2026-12-01"), 4.00, 20.00, 0.20)),
     SYNTHESIS_MODEL: ((pd.Timestamp("2000-01-01"), 1.50, 7.50, 0.075),),
 }
-# One company, both passes: $0.10 measured with Argon at $2 / $10 on MA and AMR (Oct 30, 2026), scaled to Neon's
-# rates; not yet measured on Neon.
-EST_COST_USD = 0.15
+EST_COST_USD = 0.10  # one company, both passes, at the introductory rates, measured on MA and AMR (Oct 30, 2026)
 
 COLUMNS = ["Ticker", "Moat", "Management", "Moat_1", "Mgmt_1", "Moat_2", "Mgmt_2", "Synthesis", "Report_1",
            "Report_2", "Graded_At", "Y0_End", "Model", "Prompt_Hash", "Synthesis_Hash", "Tokens_In", "Tokens_Out",
@@ -72,10 +70,8 @@ COLUMNS = ["Ticker", "Moat", "Management", "Moat_1", "Mgmt_1", "Moat_2", "Mgmt_2
 # Nov 6, 2026: "1ab400c79f69" (before the synthesis had a hash of its own, Oct 31) was made with the grading prompt
 # replaced that day, and no stored grade carried it any more. "ca61a6316a06" (Nov 7, 2026, user's choice): the
 # price-free input before the management line on the whole record; its grades stay until due for another reason
-# (a new annual report, `MAX_AGE_DAYS`), so the line costs no re-grade. "480c15ce08bb" (Nov 29, 2026, user's choice):
-# Argon's passes under today's prompt, kept when the model became Neon (new grades only). Empty this set at the next
-# change of the grading prompt or input that should re-grade.
-PASS_HASH_ALIASES: frozenset[str] = frozenset({"ca61a6316a06", "480c15ce08bb"})
+# (a new annual report, `MAX_AGE_DAYS`), so the line costs no re-grade.
+PASS_HASH_ALIASES: frozenset[str] = frozenset({"ca61a6316a06"})
 # The same for syntheses (`synthesis_hash`): 3.8 Flash's texts under today's prompt, kept when the model became
 # Hydrogen (Nov 29, 2026). Empty it at the next change of the synthesis prompt.
 SYNTHESIS_HASH_ALIASES: frozenset[str] = frozenset({"7b822c5a7106"})
@@ -624,10 +620,8 @@ def nav_verdict(topics, base) -> bool | None:
 BOOK_TOLERANCE = 0.10
 # Check hashes still current although the prompt changed since (as `PASS_HASH_ALIASES` for grades): dab7f141da8e is
 # the book check of Nov 12, 2026, made when the prompt quoted 95%; its stored answers were re-read under the 10% rule
-# (`recheck_book_rule`), not asked again. "6b6fc84d1dcf" (earnings) and "0e7a31e9d187" (book): Argon's checks under
-# today's prompts, kept when the model became Neon (Nov 29, 2026). Empty this set at the next change of the check
-# prompts, input or rules that should re-check.
-CHECK_HASH_ALIASES: frozenset[str] = frozenset({"dab7f141da8e", "6b6fc84d1dcf", "0e7a31e9d187"})
+# (`recheck_book_rule`), not asked again. Drop an alias once no check carries it.
+CHECK_HASH_ALIASES: frozenset[str] = frozenset({"dab7f141da8e"})
 # The earnings check's normal year (Nov 12, 2026): more than this below the average of the years shown, on the
 # operating margin or the owner earnings, fails it ("peak earnings"), the rule the prompt always stated, now measured.
 NORMAL_YEAR_MAX_GAP = 0.20
@@ -644,7 +638,7 @@ TOPIC_TAGS = {"Cycle": "peak earnings", "One-offs and accounting": "one-offs", "
               "Reaches shareholders": "value locked"}  # fmt: skip
 CHECK_WORKERS = 12  # checks made at once: one call each, waiting on the model, not this machine (Nov 8, 2026)
 EST_CHECK_USD = (
-    0.0375  # one check, one Neon pass: $0.025 with Argon at $2 / $10 (measured Nov 8, 2026), scaled to Neon's rates
+    0.025  # one check, one Argon pass, at the introductory rates (measured on 5 checks, Nov 8, 2026: $0.022)
 )
 # The figures a check states or is measured against (Nov 12, 2026), millions of US dollars or %: the book check's
 # net asset estimate (low, base, high), its bridge from the book (JSON) and confidence, with the book and tangible
