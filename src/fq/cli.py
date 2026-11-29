@@ -276,6 +276,25 @@ def grade_cmd(
     pipeline.grade_only(cfg, max_grades, dry_run, resynthesize, report, new_only, check, checks_only)
 
 
+@app.command("value")
+@_usage
+def value_cmd(
+    max_usd: Annotated[float, typer.Option(help="Hard cap on what this run may spend, calls in flight included.")],
+    tickers: Annotated[str | None, typer.Option(help="Only these of the pool, comma-separated.")] = None,
+    max_n: Annotated[int, typer.Option(help="Most companies valued in this run (0 = no cap).")] = 0,
+    dry_run: Annotated[bool, typer.Option(help="Only count the companies due and estimate the cost.")] = False,
+    report: Annotated[bool, typer.Option(help="Rebuild the site afterwards (from the cache, no download).")] = True,
+    data_dir: DataDirOpt = Path("data"),
+    output_dir: OutDirOpt = Path("output"),
+) -> None:
+    """Intrinsic value per share (Gemini, two passes, blind to the price, no search) for the companies that pass a
+    list's grade and check, where missing or due. Never part of `fq run`."""
+    _setup_logging()
+    cfg = Settings(data_dir=data_dir, output_dir=output_dir, label=DEFAULT_BENCHMARK)
+    only = [t.strip().upper() for t in tickers.split(",") if t.strip()] if tickers else None
+    pipeline.value_only(cfg, max_usd, max_n, dry_run, report, only)
+
+
 @app.command("holders")
 @_usage
 def holders_cmd(

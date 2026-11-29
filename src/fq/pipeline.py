@@ -49,6 +49,7 @@ PROTECTED_DATA = (
     "grades*.parquet",
     "grade_gate*.parquet",
     "checks*.parquet",
+    "intrinsic*.parquet",
     "macro*.parquet",
 )  # the checks cost money too (Nov 8, 2026); macro yields store decades of history
 # `fq grade` without a cap: rounds of grading, each on the lists recomputed with the grades before it (Nov 7, 2026:
@@ -224,9 +225,10 @@ def gate_grades(cfg: Settings) -> pd.DataFrame:
 
 
 def gate_checks(cfg: Settings) -> pd.DataFrame:
-    """Today's checks (Ticker, Kind, Pass, Checked_At), for the forward test's frozen check gate."""
+    """Today's checks (Ticker, Kind, Pass, Checked_At, and the topics and net asset estimate the book lists' verdict
+    needs, `grading.nav_verdict`; left out until Nov 29, 2026), for the forward test's frozen check gate."""
     checks = grading.load_checks(cfg.data_dir / "checks.parquet")
-    return checks[[c for c in ("Ticker", "Kind", "Pass", "Checked_At") if c in checks.columns]]
+    return checks[[c for c in ("Ticker", "Kind", "Pass", "Checked_At", "Topics", "NAV_Base") if c in checks.columns]]
 
 
 def forward_step(cfg: Settings, ranked: pd.DataFrame, h: Highlights, offline: bool = False):
@@ -603,6 +605,55 @@ def grade_only(cfg: Settings, max_grades: int = 0, dry_run: bool = False, resynt
             break
     if changed and report:
         write_report(cfg, offline=True)
+
+
+def hopeless(todo: list[str], frame: pd.DataFrame, ranked: pd.DataFrame, values: pd.DataFrame, grades: pd.DataFrame,
+             checks: pd.DataFrame, now: pd.Timestamp) -> set[str]:  # fmt: skip
+    """The due companies a valuation cannot put on the Margin of safety list, so it is not paid for: a failed earnings
+    check, or no margin after the guards from an answer due again only because the prompt changed."""
+    rows = frame.drop_duplicates("Ticker").set_index("Ticker")
+    failed = rows.get("Check_Earnings_Pass", pd.Series(dtype=object)).map(lambda v: v is False or v == False)  # noqa: E712
+    out = {t for t in todo if t in failed.index and bool(failed[t])}
+    if not values.empty:
+        still = values.assign(Value_Hash=grading.value_hash())
+        only_prompt = set(todo) - set(grading.values_due(todo, ranked, still, grades, checks, now))
+        mos = pd.to_numeric(rows.reindex(columns=["MoS"])["MoS"], errors="coerce")
+        worth = pd.to_numeric(rows.reindex(columns=["IV"])["IV"], errors="coerce")
+        out |= {t for t in only_prompt if t in mos.index and (mos[t] <= 0 or worth[t] <= 0)}
+    return out
+
+
+def value_only(cfg: Settings, max_usd: float, max_n: int = 0, dry_run: bool = False, report: bool = True,
+               tickers: list[str] | None = None) -> int:  # fmt: skip
+    """`fq value`: the intrinsic values (`grading.run_values`) of the companies that pass a list's grade and check
+    (`Highlights.value_pool`; `tickers` keeps only those of them), where due, never past `max_usd`; then the site from
+    the cache. Alone, never part of `fq run`: a price refresh spends nothing. Returns how many were valued."""
+    ranked, bench = load_benchmark_run(cfg)
+    h = Highlights.compute(ranked, cfg, bench)
+    pool = h.value_pool()
+    path, now = cfg.data_dir / "intrinsic.parquet", pd.Timestamp.now()
+    grades = grading.load(cfg.data_dir / "grades.parquet")
+    checks = grading.load_checks(cfg.data_dir / "checks.parquet")
+    if tickers:
+        outside = [t for t in tickers if t not in pool]
+        if outside:
+            log.warning("Not in the pool, not valued: %s", ", ".join(outside))
+        pool = [t for t in tickers if t in pool]
+    values = grading.load_values(path)
+    todo = grading.values_due(pool, ranked, values, grades, checks, now)
+    skip = hopeless(todo, h.frame, ranked, values, grades, checks, now)
+    if skip:
+        log.info("%d not asked again (no margin after the guards, or a failed earnings check)", len(skip))
+    todo = [t for t in todo if t not in skip]
+    todo = todo[:max_n] if max_n else todo
+    log.info("Intrinsic values: %d companies pass a list, %d due, est. $%.2f, cap $%.2f", len(pool), len(todo),
+             grading.estimate_values_usd(len(todo), now), max_usd)  # fmt: skip
+    if dry_run or not todo:
+        return 0
+    done = len(grading.run_values(todo, ranked, grades, checks, path, max_usd))
+    if done and report:
+        write_report(cfg, offline=True)
+    return done
 
 
 def forward_only(cfg: Settings, offline: bool = False) -> None:

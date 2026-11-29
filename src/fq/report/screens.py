@@ -43,6 +43,19 @@ GRADE_COLUMNS = [("Moat", "Grade_Moat", ".2f", 1, ""), ("Management", "Grade_Mgm
 # the pills that say something new), then the usual columns.
 THE_LIST_COLUMNS = [SHARE_YIELD_COLUMN, *GRADE_COLUMNS, *TOP_LIST_COLUMNS]
 
+# Margin of safety (Nov 29, 2026): the price against the lower of two AI estimates of value per share (`fq.intrinsic`).
+MARGIN_COLUMNS = [
+    ("Margin of Safety", "MoS", ".0f", 1, "%"),
+    ("Low-Case Margin", "MoS_Low", ".0f", 1, "%"),
+    ("Price ($)", "currentPrice", ",.2f", 1, ""),
+    ("Value ($)", "IV_1", ",.2f", 1, ""),
+    ("Sceptic's Value ($)", "IV_2", ",.2f", 1, ""),
+    ("Spread", "IV_Spread", ".0f", 1, "%"),
+    ("Discount Rate", "IV_Rate", ".1f", 1, "%"),
+    ("Terminal Growth", "IV_Growth", ".1f", 1, "%"),
+    *GRADE_COLUMNS,
+]
+
 
 def cheap_bar(df: pd.DataFrame) -> pd.Series:
     """The owner yield on the share price above `CHEAP_MIN_SHARE_YIELD` plus the home country's sovereign spread

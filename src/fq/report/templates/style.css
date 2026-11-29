@@ -579,3 +579,20 @@ tr.fw-portfolio td:first-child { font-weight: 650; }
 .explain.below-bar { margin-top: 0.8em; }
 .explain.rules ul { margin: 0.2em 0 0; padding-left: 1.2em; display: grid; gap: 0.3em; }
 .explain.rules details { margin-top: 0.4em; }
+
+/* Value line (Margin of safety, the company page's value card) */
+.vline { display: block; max-width: 100%; height: auto; }
+.vline-cell { min-width: 220px; }
+.vl-axis, .vl-zero { stroke: var(--border-strong); stroke-width: 1; }
+.vl-band { fill: var(--accent); opacity: 0.35; }
+.vl-value { fill: var(--accent); }
+.vl-mos0 { stroke: var(--text); stroke-width: 1.5; }
+.vl-mos30 { stroke: var(--pos); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.vl-price { fill: var(--cannibal); stroke: var(--surface); stroke-width: 1; }
+.vl-text { fill: var(--muted); font-size: 11px; }
+.vline-legend { font-size: 0.85em; }
+.vl-key { display: inline-block; margin: 0 4px 0 10px; vertical-align: middle; }
+.vl-key-0 { width: 0; height: 12px; border-left: 2px solid var(--text); }
+.vl-key-30 { width: 0; height: 12px; border-left: 2px dashed var(--pos); }
+.vl-key-band { width: 14px; height: 6px; background: var(--accent); opacity: 0.5; }
+.vl-key-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cannibal); }

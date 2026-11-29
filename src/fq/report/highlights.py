@@ -16,13 +16,13 @@ from functools import partial
 import numpy as np
 import pandas as pd
 
-from fq import grading
+from fq import grading, intrinsic
 from fq.fx import FALLBACK_BORROW_RATE, FALLBACK_TREASURY_YIELD, get_borrow_rate, get_treasury_yield
 from fq.metrics.capital import NCAV_EXCLUDED_INDUSTRIES
 from fq.ranking import top_n
 from fq.report import screens as sc
 from fq.settings import Settings
-from fq.universe import dividend_wht, industry_key, sovereign_spread
+from fq.universe import _read_lines, dividend_wht, industry_key, sovereign_spread
 
 TOP_N = 20  # rows of each list on the index page (about 10 in view, the rest scroll in the card)
 SHORTLIST = "Shortlist"
@@ -317,6 +317,45 @@ def the_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
     return out.assign(The_List_Order=np.arange(1, len(out) + 1)).head(n)
 
 
+# Margin of safety (user's design, Nov 29, 2026): the companies that pass grade and check on at least one other list,
+# by the price against the lower of two AI estimates of value per share. Not a source of The List, and not in the
+# forward test (`forward.EXCLUDED_LISTS`).
+MARGIN_LIST = "Margin of safety"
+MARGIN_N = 20
+
+
+def passing(df: pd.DataFrame, hurdle: float = 0.0) -> dict[str, list[str]]:
+    """Ticker -> the lists (as readers see them) where it passes both the grade bar and the check: who is valued."""
+    out: dict[str, list[str]] = {}
+    for tab in TABS:
+        if not tab.checked:  # The List and this list are drawn from the others
+            continue
+        shown = _screened(tab)(df, tab.n, hurdle)
+        if shown.empty or "Grade_Pass" not in shown.columns:
+            continue
+        for t in shown.loc[_is_true(shown["Grade_Pass"]) & _is_true(shown["Check_Pass"]), "Ticker"]:
+            out.setdefault(t, []).append(tab.label or tab.name)
+    return out
+
+
+def margin_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
+    """Margin of safety: the companies of `passing` with a margin above zero (`MoS`, `intrinsic.add_margin`), the
+    largest first (`MoS_Order`). Against value traps (user's choices, Nov 29, 2026): the margin must be above zero in
+    the low case too (`MoS_Low`), the earnings check must not have failed on any list, neither pass may call it a
+    likely trap (`IV_Trap`; a company no pass was asked about is left out), and nothing may be breaking now."""
+    if "MoS" not in df.columns or not df["MoS"].notna().any():
+        return df.iloc[0:0].assign(MoS_Order=None, MoS_From=None, Grade_Pass=None, Check_Pass=None)
+    lists = passing(df, hurdle)
+    held_back = set(_read_lines("value_hold.txt"))  # statements that no longer fit the company (a spin-off)
+    out = df[df["Ticker"].isin(lists) & ~df["Ticker"].isin(held_back) & (sc._num(df, "MoS") > 0)]
+    failed = _is_false(out.get("Check_Earnings_Pass", pd.Series(None, index=out.index, dtype=object)))
+    trap = out.get("IV_Trap", pd.Series(None, index=out.index, dtype=object))
+    out = out[(sc._num(out, "MoS_Low") > 0) & ~failed & trap.isin(("none", "possible")) & sc.nothing_breaking(out)]
+    out = out.sort_values("MoS", ascending=False, kind="stable")
+    return out.assign(MoS_Order=np.arange(1, len(out) + 1), MoS_From=[" · ".join(lists[t]) for t in out["Ticker"]],
+                      Grade_Pass=True, Check_Pass=True).head(n)  # fmt: skip
+
+
 # The front page's rows of tabs (user's choice, Nov 3, 2026: 14 tabs side by side did not say where to start): key ->
 # (heading, the one line that says what such a list is for).
 # The rows by idea (user's choice, Nov 6, 2026); Nov 7, 2026: Growth, Income and Balance sheet became one row, By
@@ -373,6 +412,8 @@ TABS: tuple[Tab, ...] = (
         sort="Value_Rank", ranked=True, eligible=_eligible_cheap("Value_Rank")),
     Tab("Best businesses", "best_businesses", "hl-top-3", sc.QUALITY_LIST_COLUMNS, best_business_list, group="outside",
         sort="Quality_Rank", ranked=True, eligible=_eligible_quality),
+    Tab(MARGIN_LIST, "margin_of_safety", "hl-margin", sc.MARGIN_COLUMNS, margin_list, group="outside", n=MARGIN_N,
+        sort="MoS_Order", checked=False, zero_rerun=False),
 )
 # fmt: on
 TAB = {t.name: t for t in TABS}
@@ -484,6 +525,8 @@ def prepare(df: pd.DataFrame, bench: pd.DataFrame | None, cfg: Settings | None =
     countries = df["country"] if "country" in df.columns else [None] * len(df)
     df = df.assign(Dividend_WHT=[dividend_wht(t, c) for t, c in zip(df["Ticker"], countries, strict=True)])
     df = df.assign(Sovereign_Spread=[sovereign_spread(c) for c in countries])  # the Boring businesses bond hurdle
+    if cfg is not None:
+        df = intrinsic.add_margin(df, grading.load_values(cfg.data_dir / "intrinsic.parquet"))
     df = df.assign(In_Best_Fraction=sc.in_best_fraction(df))  # the run's cut, kept by every subset a list is drawn from
     # The record test (`screens.has_record`) once per report: every list, the pills and the company pages read it.
     df = df.assign(Record_Years=sc.roic_years(df), Listed_Years=sc.listed_years(df))
@@ -605,6 +648,12 @@ class Highlights:
         """The companies the grading must grade: every one a tab shows, plus each industry's best ranked
         (`screens.industry_best`)."""
         return list(dict.fromkeys([*self.published()["Ticker"], *sc.industry_best(self.frame)]))
+
+    def value_pool(self) -> list[str]:
+        """The companies to value (`passing`), in combined rank order."""
+        names = set(passing(self.lists, self.hurdle))
+        rows = self.lists[self.lists["Ticker"].isin(names)]
+        return (rows.sort_values("Rank", na_position="last") if "Rank" in rows.columns else rows)["Ticker"].tolist()
 
     def check_pool(self) -> list[tuple[str, str]]:
         """The (ticker, kind) checks the lists need: every company a tab shows that clears that tab's moat and

@@ -16,7 +16,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from plotly.offline import get_plotlyjs_version
 
 from fq.metrics.long_history import parse_history
-from fq.report import charts
+from fq.report import charts, value_line
 from fq.report.cards import check_cards, grade_card, holders_card
 from fq.report.format import fmt
 from fq.report.links import external_links, slug
@@ -72,7 +72,7 @@ def _read_manifest(path: Path) -> dict[str, str]:
 # `style.css` (linked, not embedded) are not: editing them leaves the company pages as they are (user's point,
 # Oct 31, 2026: a cosmetic change to the front page's map re-rendered all 8,000 pages).
 PAGE_INPUTS = (
-    "charts.py", "format.py", "tiles.py", "pills.py", "cards.py", "notes.py", "company_page.py", "links.py",
+    "charts.py", "format.py", "tiles.py", "pills.py", "cards.py", "value_line.py", "notes.py", "company_page.py", "links.py",
     "base.html.j2", "company.html.j2",
 )  # fmt: skip
 
@@ -154,6 +154,7 @@ def _render_company_batch(args: tuple) -> None:
             net_cash_pill=net_cash_pill(row),
             grade=grade_card(row),
             checks=check_cards(row),
+            value=value_line.card(row),
             holders=holders,
             is_financial=is_financial(row),
             held=is_held,

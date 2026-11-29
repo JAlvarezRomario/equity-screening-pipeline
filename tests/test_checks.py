@@ -615,7 +615,7 @@ def test_walks_count_their_eligible_and_the_retired_lists_are_gone():
 
     assert all(t.eligible is not None for t in hl.TABS if t.ranked)
     assert not {"Temporary trouble", "Low beta"} & set(hl.TAB_ORDER)
-    assert len(hl.TABS) == 14
+    assert len(hl.TABS) == 15  # Margin of safety since Nov 29, 2026
 
 
 def _deep(ticker, bv=250.0, nav=225.0, model="operating", mgmt=3.5, base=100.0, low=50.0, topics="[]", **more):

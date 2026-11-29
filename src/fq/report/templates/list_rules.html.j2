@@ -62,6 +62,15 @@
   <li>Ordered by combined Value and Quality rank.</li>
 </ul>{% endcall %}{% endmacro %}
 
+{% macro margin_of_safety(r) %}{% call rules("Companies from the other lists priced furthest below an AI estimate of what one share is worth, the largest margin first.") %}<ul>
+  <li>On at least one other list, past its moat and management bar and the AI check of its numbers.</li>
+  <li>Two estimates by an AI model (Gemini), the second asked to be sceptical, from the statements and everything the grades and checks found: given no price and no search (it may still remember an old price). It gives normal earnings, growth, the return on new capital and five risk marks; the arithmetic is done here. The marks set the discount rate, {{ r.rate_min }}% to {{ r.rate_max }}%.</li>
+  <li>Margin of safety: 1 less the price over the <strong>lower</strong> of the two estimates, at today's price and exchange rate. Estimates more than {{ r.wide_spread }}% apart are marked as a wide range. Only companies with a positive margin, in the low case (a bad decade) too, at most 20; the discount rate and the growth assumed for good are those of the lower estimate.</li>
+  <li>Against value traps: each estimate answers a checklist (decline, flattered earnings, value that never reaches owners, debt, poor reinvestment, obsolescence, accounting). A company either estimate marks likely on any point, or both mark possible on three points (or on decline together with value kept from owners), is left out; any other possible one is marked. So is one whose earnings check failed on any list, or where something is breaking now.</li>
+  <li>Guards the estimates cannot override: risk marks at least what the grades, checks and country say; earnings at most the record and the check's normal year; half of any surplus cash, none when management is graded below 3.5; growth for good only with a moat of 4 or more.</li>
+  <li>An order by margin favours the estimates most likely to be too high: a lead to check, not a valuation. Not a source of The List and not in the forward test.</li>
+</ul>{% endcall %}{% endmacro %}
+
 {% macro below_book(r) %}{% call rules("Operating companies, holdings and property owners whose net assets compound, priced below their going-concern net asset value.") %}<ul>
   <li>Net asset value (NAV): what the assets less all the liabilities are worth, asset by asset, with the business carrying on. An AI model (Gemini) estimates it from the balance sheet and what it knows of the company's land, property and stakes, without seeing the share price. The company's page shows the estimate, the steps from the book to it, and how sure the model is. It is an estimate from the model's memory: read it as a lead to check, not a valuation.</li>
   <li>The net assets compound: book value per share plus dividends growing by {{ r.nav_compounding }}% a year or more (US dollar trend over the years on file), with book value per share not shrinking.</li>

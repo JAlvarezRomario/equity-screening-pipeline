@@ -325,6 +325,7 @@ Gemini SDK is imported only inside the one function that calls it.
 | Input | The company's description and statements, never its price, yields or the system's conclusions (scores, ranks, badges), so the grade judges the business, not the stock |
 | Process | Two independent grading passes (`gemini-4-argon`) averaged, then a synthesis by a cheaper model (`gemini-4-hydrogen`) |
 | Output | Moat and Management, 1 to 5. A gate keeps a company at the top of its list or moves it to the bottom. Scores and ranks are untouched |
+| Value per share | Two passes (appraiser, sceptic) give assumptions and risk marks, shown no price and given no search; `intrinsic.py` does the arithmetic; the lower value sets the margin of safety, which follows the price with no model call. It orders one list and enters no score |
 | Caching | One row per company, keyed on `Prompt_Hash` (prompt, models, passes, page format). Redone only when that hash, the latest annual report or the one-year age limit says so |
 | Cost control | At most 60 grades per run, a `--dry-run` estimate before spending, tokens and `Cost_USD` stored per company; rewording the synthesis never re-runs the costly passes |
 

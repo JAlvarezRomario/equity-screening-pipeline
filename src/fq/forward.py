@@ -76,6 +76,9 @@ ADDED_GLOB = "cohort_added_*.parquet"  # later additions, one file per publicati
 # None since the restart.
 LATE_PIVOTS: dict[str, pd.Timestamp] = {}
 LATE_LISTS: dict[str, pd.Timestamp] = {}
+# Lists the cohort never freezes (user's choice, Nov 29, 2026: Margin of safety is new and unmeasured; it can join
+# later through `LATE_LISTS`, with its own date).
+EXCLUDED_LISTS = frozenset({"Margin of safety"})
 # The cohort is frozen only from the tabs saved on this day (`pipeline.forward_step`; a day keeps its last report's
 # tabs, so every benchmark report of Dec 1 must rank the cache written before the markets opened that day), at the
 # first online run after it. Until those tabs exist the site shows a placeholder (`forward_page.build_placeholder`).
@@ -110,7 +113,7 @@ def freeze_cohort(
     ranked = ranked.drop_duplicates("Ticker").set_index("Ticker")
     order = ranked["Rank"].sort_values(kind="stable").index if "Rank" in ranked.columns else ranked.index
     held_sorted = [t for t in order if t in held] + sorted(set(held) - set(order))
-    parts = [published[["List", "Ticker"]]]
+    parts = [published.loc[~published["List"].isin(EXCLUDED_LISTS), ["List", "Ticker"]]]
     parts.append(pd.DataFrame({"List": PORTFOLIO_LIST, "Ticker": held_sorted}))
     out = pd.concat(parts, ignore_index=True).drop_duplicates(["List", "Ticker"])
     out["Position"] = out.groupby("List", sort=False).cumcount() + 1

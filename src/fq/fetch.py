@@ -880,13 +880,32 @@ def fetch_universe(
     return new
 
 
-def _price_history(tickers: list[str]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """One year of daily closes, lows and volumes (split-adjusted, quote currency), one batch request."""
-    data = yf.download(tickers, period="1y", interval="1d", progress=False, auto_adjust=False)
+def _price_history(tickers: list[str]) -> tuple[pd.DataFrame, ...]:
+    """One year of daily closes, lows, volumes (split-adjusted, quote currency) and splits, one batch request."""
+    data = yf.download(tickers, period="1y", interval="1d", progress=False, auto_adjust=False, actions=True)
     close, low, volume = data["Close"], data["Low"], data["Volume"]
+    splits = data["Stock Splits"] if "Stock Splits" in data.columns.get_level_values(0) else pd.DataFrame()
     if isinstance(close, pd.Series):  # a single ticker
         close, low, volume = (s.to_frame(tickers[0]) for s in (close, low, volume))
-    return close, low, volume
+        splits = splits.to_frame(tickers[0]) if isinstance(splits, pd.Series) else splits
+    return close, low, volume, splits
+
+
+def new_split(row: pd.Series, splits: pd.DataFrame | None) -> str | None:
+    """The date of a split since the row's full fetch that its cached share counts do not know (`Splits`), or None.
+    Its new price over the old share count would make it look several times cheaper (Nov 29, 2026: 8976.T, a 4-for-1
+    split, showed a 59% margin of safety)."""
+    ticker = row["Ticker"]
+    fetched = pd.to_datetime(row.get("Fetched_At"), errors="coerce")
+    if splits is None or splits.empty or ticker not in splits.columns or pd.isna(fetched):
+        return None
+    known = str(row.get("Splits") or "")
+    events = splits[ticker].dropna()
+    for when in events.index[(events > 0) & (events != 1)]:
+        day = pd.Timestamp(when).tz_localize(None).normalize()
+        if day >= fetched.normalize() and f"{day:%Y-%m-%d}" not in known:
+            return f"{day:%Y-%m-%d}"
+    return None
 
 
 def total_return_history(tickers: list[str], start: pd.Timestamp) -> pd.DataFrame:
@@ -970,7 +989,7 @@ def _attach_price_stats(df: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
     if not tickers:
         return df
     try:
-        close, low, volume = _price_history(tickers)
+        close, low, volume, *_ = _price_history(tickers)
         stats = price_stats(close, low, volume)
     except Exception as exc:
         log.warning("Price history unavailable (%s); momentum and 52-week low left empty", exc)
@@ -1068,7 +1087,8 @@ def refresh_prices(
     if not todo:
         return out
     rates = fx.get_rates(cfg.data_dir / "fx_rates.json")
-    close, low, volume = _price_history(todo)
+    close, low, volume, *more = _price_history(todo)
+    splits = more[0] if more else None
     if isinstance(close, pd.DataFrame) and close.empty:  # Yahoo served no prices at all (throttled): keep the cached
         log.warning("No prices downloaded for %d tickers; cached prices kept", len(todo))
         return out
@@ -1076,12 +1096,19 @@ def refresh_prices(
     closes = stats["Last_Close"]
     out = out.astype({c: float for c in PRICE_STATS if c in out.columns})
     priced = out["Ticker"].isin([t for t in todo if pd.notna(closes.get(t)) and closes.get(t) > 0])
-    updated, unrestated, missing = 0, 0, []
+    updated, unrestated, missing, split = 0, 0, [], []
+    if "Split_Pending" not in out.columns:
+        out["Split_Pending"] = None
+    out["Split_Pending"] = out["Split_Pending"].astype(object)
     for idx in out.index[out["Ticker"].isin(todo)]:
         ticker, currency = out.at[idx, "Ticker"], out.at[idx, "currency"] or "USD"
         quote = closes.get(ticker)
         if quote is None or pd.isna(quote) or quote <= 0:
             missing.append(ticker)
+            continue
+        if when := new_split(out.loc[idx], splits):  # its old price fits its old share count: kept until a full fetch
+            out.at[idx, "Split_Pending"] = when
+            split.append(ticker)
             continue
         rate = fx.usd_rate(rates, currency)  # pence for `GBp`
         if rate is None:
@@ -1100,6 +1127,10 @@ def refresh_prices(
         if not _restate_fx(out, idx, rates, cfg):
             unrestated += 1
         updated += 1
+    priced &= ~out["Ticker"].isin(split)
+    if split:
+        log.warning("Split since the last full fetch, price kept until it is fetched fully (%d): %s", len(split),
+                    ", ".join(split))  # fmt: skip
     out = _store_prices(out, priced, stats)
     log.info("Prices updated for %d of %d tickers", updated, len(todo))
     if unrestated:

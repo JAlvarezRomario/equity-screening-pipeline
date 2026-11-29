@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from fq import grading
-from fq.report import dividend_record, index_charts
+from fq import grading, intrinsic
+from fq.report import dividend_record, index_charts, value_line
 from fq.report import screens as sc
 from fq.report.cards import check_pill, grade_pill
 from fq.report.company_page import STATIC_FILES, TEMPLATE_DIR, _env, write_company_pages
@@ -156,6 +156,8 @@ def _rule_values(cfg: Settings, hurdle: float, has_bench: bool, borrow_rate: flo
         "the_list_score": g(THE_LIST_MIN_SCORE),
         "the_list_sources": ", ".join(list_label(n) for n in THE_LIST_SOURCES[:-1])
         + " or " + list_label(THE_LIST_SOURCES[-1]),
+        "rate_min": g(intrinsic.RATE_MIN), "rate_max": g(intrinsic.RATE_MAX),
+        "wide_spread": g(intrinsic.WIDE_SPREAD),
         "reit_cover": g(sc.REIT_MIN_INTEREST_COVER), "reit_net_debt": g(sc.REIT_MAX_NET_DEBT_EBIT),
         "utility_cover": g(sc.UTILITY_MIN_INTEREST_COVER), "utility_net_debt": g(sc.UTILITY_MAX_NET_DEBT_EBIT),
     }  # fmt: skip
@@ -203,6 +205,17 @@ def _list_rows(h: Highlights, tab: Tab) -> list[dict]:
                 src, _, place = seat.rpartition(" #")
                 r["why"].append({"label": seat, "cls": "pill-src",
                                  "why": f"Place {place} among {src}'s companies that pass every test of The List."})  # fmt: skip
+        if tab.key == "margin_of_safety":
+            r["line"] = value_line.svg(row.get("currentPrice"), row.get("IV_1"), row.get("IV_2"))
+            r["why"] = [{"label": x, "cls": "pill-src", "why": f"Passes the grade and the check on {x}."}
+                        for x in str(row.get("MoS_From") or "").split(" · ") if x]  # fmt: skip
+            if row.get("IV_Trap") == "possible":
+                r["pills"].append({"label": "trap: possible", "cls": "pill-grade-low",
+                                   "why": str(row.get("IV_Trap_Reason") or "")})  # fmt: skip
+            spread = pd.to_numeric(row.get("IV_Spread"), errors="coerce")
+            if spread > intrinsic.WIDE_SPREAD:
+                r["pills"].append({"label": "wide range", "cls": "pill-grade-low",
+                                   "why": f"The two estimates are {spread:.0f}% apart; the lower one counts."})  # fmt: skip
         missing = sc.untested(row) if tab.key in sc.UNTESTED_TABS else []
         if missing:
             r["pills"].append({"label": f"untested: {len(missing)}", "cls": "",

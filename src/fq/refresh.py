@@ -11,7 +11,7 @@ import pandas as pd
 from fq import settings as S
 
 # In priority order (`select`): no data, then new reports, then what only improves data already there.
-REASONS = ("new", "earnings passed", "annual due", "quarter due", "new fields", "incomplete", "old")
+REASONS = ("new", "split", "earnings passed", "annual due", "quarter due", "new fields", "incomplete", "old")
 
 
 def _stamp(value) -> pd.Timestamp | None:
@@ -45,6 +45,8 @@ def reason(row: pd.Series, cfg: S.Settings, now: pd.Timestamp) -> str | None:
     def due(when: pd.Timestamp | None) -> bool:
         return when is not None and fetched < when <= now
 
+    if isinstance(row.get("Split_Pending"), str):  # its share counts predate a split (`fetch.new_split`)
+        return "split"
     earnings = _stamp(row.get("earningsTimestamp"))
     if earnings is not None and fetched < earnings <= now - pd.Timedelta(days=cfg.earnings_settle_days):
         return "earnings passed"

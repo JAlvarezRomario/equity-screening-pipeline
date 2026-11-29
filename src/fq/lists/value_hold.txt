@@ -1,0 +1,3 @@
+# Left off the Margin of safety list until the statements fit the company again (one ticker a line).
+# Nov 29, 2026: spun off part of itself on 2026-10-01; the cached statements still cover the whole company.
+CTVA

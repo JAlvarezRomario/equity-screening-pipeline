@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from fq import intrinsic
+
 log = logging.getLogger(__name__)
 
 PROMPT_DIR = Path(__file__).parent / "prompts"
@@ -334,13 +336,56 @@ def estimate_usd(n: int, when: pd.Timestamp) -> float:
     return n * EST_COST_USD * now
 
 
-def _call(client, model: str, prompt: str, max_out: int, label: str) -> tuple[str, dict]:
-    """One generate_content call, no tools, retried twice on errors; returns (text, usage)."""
+class BudgetSpent(RuntimeError):
+    """No call may start: what is spent plus the worst case of the calls in flight would pass the cap."""
+
+
+class Truncated(RuntimeError):
+    """The answer hit its output cap: cut off, so never used (asking again would cut it again)."""
+
+
+class Budget:
+    """A hard cap in USD over many threads (Nov 29, 2026: a sample overshot its cap because calls in flight were not
+    counted). Each attempt reserves its worst case first and settles to what it cost."""
+
+    def __init__(self, cap: float):
+        self.cap, self.spent, self.reserved, self._lock = cap, 0.0, 0.0, threading.Lock()
+
+    def take(self, usd: float) -> None:
+        with self._lock:
+            if self.spent + self.reserved + usd > self.cap:
+                raise BudgetSpent(f"${self.spent:.2f} spent and ${self.reserved:.2f} in flight of ${self.cap:.2f}")
+            self.reserved += usd
+
+    def settle(self, reserved: float, cost: float) -> None:
+        with self._lock:
+            self.reserved -= reserved
+            self.spent += cost
+
+    def room(self, usd: float) -> bool:
+        with self._lock:
+            return self.spent + self.reserved + usd <= self.cap
+
+
+def worst_usd(model: str, prompt: str, max_out: int) -> float:
+    """The most one call can cost now: about 3 characters a token in (a token is usually about 4), every output
+    token used."""
+    return cost_usd(model, len(prompt) // 3 + 1, 0, max_out, pd.Timestamp.now())
+
+
+def _call(client, model: str, prompt: str, max_out: int, label: str, budget: Budget | None = None) -> tuple[str, dict]:
+    """One generate_content call, no tools (so no search), retried twice on errors; returns (text, usage). An answer
+    cut off at `max_out` raises `Truncated`. With a `budget`, every attempt reserves its worst case first
+    (`BudgetSpent` when it does not fit); an error of unknown cost is charged in full."""
     from google.genai import types
 
     config = types.GenerateContentConfig(max_output_tokens=max_out,
                                          thinking_config=types.ThinkingConfig(thinking_level=THINKING))  # fmt: skip
+    worst = worst_usd(model, prompt, max_out) if budget else 0.0
     for attempt in range(3):
+        if budget:
+            budget.take(worst)
+        cost = worst  # until the answer says otherwise: a timeout may still be billed
         try:
             start = time.monotonic()
             response = client.models.generate_content(model=model, contents=[prompt], config=config)
@@ -349,16 +394,26 @@ def _call(client, model: str, prompt: str, max_out: int, label: str) -> tuple[st
             meta = response.usage_metadata
             out = (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0)
             usage = {"in": meta.prompt_token_count or 0, "cached": meta.cached_content_token_count or 0, "out": out}
-            usage["usd"] = cost_usd(model, usage["in"], usage["cached"], out, pd.Timestamp.now())
+            usage["usd"] = cost = cost_usd(model, usage["in"], usage["cached"], out, pd.Timestamp.now())
             log.debug(
                 "%s: %.0fs, %d in, %d out, $%.4f", label, time.monotonic() - start, usage["in"], out, usage["usd"]
             )
+            reason = getattr(response.candidates[0], "finish_reason", None) if response.candidates else None
+            if str(getattr(reason, "name", reason)) == "MAX_TOKENS":
+                raise Truncated(f"{label}: cut off at {max_out} output tokens")
             if text:
                 return text, usage
             log.warning("%s: empty answer (attempt %d)", label, attempt + 1)
+        except Truncated:
+            raise
         except Exception as exc:  # network, quota, server errors: wait and retry
+            if isinstance(getattr(exc, "code", None), int):  # refused by the server: not billed
+                cost = 0.0
             log.warning("%s failed (attempt %d): %s", label, attempt + 1, exc)
             time.sleep(30 * (attempt + 1))
+        finally:
+            if budget:
+                budget.settle(worst, cost)
     raise RuntimeError(f"{label}: no answer after 3 attempts")
 
 
@@ -705,7 +760,7 @@ _BOILERPLATE = re.compile(
 
 
 # Lists drawn from companies that already passed their own list's check (The List, Nov 9, 2026): no check of their own.
-PRE_CHECKED_LISTS = frozenset({"The List"})
+PRE_CHECKED_LISTS = frozenset({"The List", "Margin of safety"})
 
 
 def check_kind(list_name: str) -> str | None:
@@ -1150,3 +1205,374 @@ def run_checks(todo: list[tuple[str, str]], ranked: pd.DataFrame, notes: dict[st
                      "passes" if result["Pass"] else "fails", f" ({result['Tag']})" if result["Tag"] else "",
                      result["Cost_USD"], spent)  # fmt: skip
     return pd.DataFrame(new, columns=CHECK_COLUMNS)
+
+
+# --- Intrinsic value: the assumptions ------------------------------------------------------------------------------
+# User's design, Nov 29, 2026: for the companies that pass a list's grade and check, two independent passes give
+# assumptions and risk marks, blind to the price and with no search; `intrinsic` turns them into a value per share in
+# USD, and the lower of the two sets the margin of safety at today's price. It gates and orders the Margin of safety
+# list only; never a score.
+
+VALUE_MODEL = GRADE_MODEL
+VALUE_OUTPUT_TOKENS = 32768
+VALUE_INPUT_VERSION = 1  # what `value_input` carries; bump it when that changes, so every value is redone
+VALUE_WORKERS = 12
+EST_VALUE_USD = 0.07  # one company, both passes, Argon's introductory rates ($0.05-0.08 on 5, Nov 29, 2026)
+VALUE_COLUMNS = ["Ticker", *[f"{c}_{n}" for n in (1, 2) for c in ("Low", "Base", "High", "Rate", "Data", "Report")],
+                 "Shares_M", "Fin_Rate", "Y0_End", "TTM_End", "Graded_At", "Checked_At", "Valued_At", "Model",
+                 "Value_Hash", "Tokens_In", "Tokens_Out", "Cost_USD"]  # fmt: skip
+# Facts of the ranked row that do not move with the share price: checked by recomputing every metric with the prices
+# doubled (Nov 29, 2026, 372 companies). FCF_Base, Value_Base, SBC_Dilution, Growth_Used, Earnings_Run_Rate and
+# Suspect_Reasons move, so they stay out, and so do the data notes (some appear at certain prices only). An
+# allowlist: a new priced column cannot slip in.
+VALUE_FACTS = (
+    ("Return on capital: trend, points", "ROIC_Trend", "+.1f"),
+    ("Return on capital: variability", "ROIC_Variability", ".2f"),
+    ("Owner earnings per share: yearly real growth", "Owner_Earnings_Compounding", "+.1f"),
+    ("Owner earnings per share: smoothness (R², 1 = smooth)", "Owner_Smoothness", ".2f"),
+    ("Share of earnings kept in the business", "Retention_Rate", ".2f"),
+    ("Revenue growth a year, US dollars, %", "Revenue_Growth_USD", "+.1f"),
+    ("Worst yearly change in revenue, %", "Revenue_Worst_Change", "+.1f"),
+    ("Real revenue trend a year, %", "Revenue_Trend_Real", "+.1f"),
+    ("Book value per share plus dividends, yearly growth, %", "NAV_Compounding", "+.1f"),
+    ("Growth of total assets, %", "Asset_Growth", "+.1f"),
+    ("Cost of debt, %", "Debt_Rate", ".1f"),
+    ("Net debt, millions of US dollars (below zero = net cash)", "Net_Debt", "m"),
+    ("Cash beyond what the business needs, millions of US dollars", "Excess_Cash", "m"),
+    ("Debt, millions of US dollars", "Value_Debt", "m"),
+    ("Preferred stock, millions of US dollars", "Value_Preferred", "m"),
+    ("Share of the business that belongs to this company's holders", "Parent_Share", ".2f"),
+    ("Operating margin now over its normal level", "Peak_Margin_Ratio", ".2f"),
+    ("Dividend per share, yearly growth over 10 years, %", "DPS_Growth_10Y", "+.1f"),
+    ("Dividend per share, yearly growth over 20 years, %", "DPS_Growth_20Y", "+.1f"),
+    ("Home inflation, %", "Inflation_Local", ".1f"),
+    ("US inflation, %", "Inflation_US", ".1f"),
+)
+VALUE_FLAGS = (
+    ("Cyclical", "a cyclical business"),
+    ("Peak_Margin", "margins near a peak"),
+    ("Distress", "signs of financial distress"),
+    ("Revenue_Decline", "revenue in decline"),
+    ("Earnings_Collapse", "earnings have collapsed"),
+    ("Spare_Cash_Doubtful", "part of the cash may not be spare"),
+    ("ROIC_Norm_Declining", "return on capital falling"),
+)
+
+# A sentence of the stored research naming the market's view of the company is left out: those reports were written
+# without a price but sometimes quote one from memory. Wider than `price_free`, which asks for a number; a sentence
+# about accounting that uses such a word may be lost, the accepted cost.
+_PRICE_TALK = re.compile(
+    r"(?i)(?:share|stock|market|target|unit)[ -]prices?\b|\bprice[ds]? (?:target|at|to)\b|price[- ]to[- ]|"
+    r"\bmarket[- ]?cap|market capitali[sz]|\bmarket(?:'s)? (?:value|valuation|price)|enterprise value|\bEV/|\bEV\b[^.]{0,12}\d|\d[^.]{0,6}\bEV\b|\bEV to\b|"
+    r"\bP/(?:E|B|S|FCF|TBV|NAV)\b|\bPEG?\b ratio|\bmultiples?\b|\btrad(?:es?|ed|ing) (?:at|on|for|below|above|near)\b|"
+    r"\b(?:dividend|earnings|owner|owner earnings|fcf|free cash flow|shareholder|buyback|cash flow) yields?\b|"
+    r"\byield(?:s|ing)? (?:of |about |around |above |over )?\d|\d\s?% yield|\bvaluation\b|\b(?:under|over)valu|"
+    r"\bmispric|\bcheap|\bexpensive|margin of safety|intrinsic value|discount to|premium to|\bdiscounted (?:shares|stock|equity)|"
+    r"\d(?:\.\d+)?\s?x (?:book|tangible|earnings|sales|forward|trailing|owner|free|nav|net asset)|\b(?:at|for|paid|of) (?:about |roughly |around |~)?\d[\d.]*\s?x EBIT|"
+    r"52[- ]week|\bmomentum\b|of (?:its|the) market\b|at (?:today's|current|these|depressed) (?:prices?|levels?)|"
+    r"\banalysts?\b|\b(?:the )?(?:stock|shares) (?:is|are|has|have|trade|look|fell|rose)\b"
+)
+# The same in an answer: only a stated figure or a verdict on the price rejects it (a pass costs money).
+_PRICED_ANSWER = re.compile(
+    r"(?i)(?:share|stock) price (?:is|of|at|near|around)[^.]{0,20}\d|market cap[a-z]* (?:is|of|at|near)[^.]{0,20}\d|"
+    r"\bP/E\b[^.]{0,20}\d|\btrad(?:es|ing) at\b|\d(?:\.\d+)?\s?x (?:book|earnings|forward)|"
+    r"\b(?:it|they|which) (?:is|are|looks?|seems?) (?:\w+ )?(?:under|over)valued\b|\b(?:shares?|stock|equity|company|business)\b (?:is|are|looks?|seems?|remains?) (?:\w+ )?(?:under|over)valued\b|margin of safety|\bintrinsic value (?:per share|is|of)[^.]{0,20}\d|\$\s?\d[\d.,]* (?:per|a) share"
+)
+
+
+def strip_prices(text) -> str:
+    """`text` without any sentence that speaks of the share price, the market's value or a ratio to it
+    (`_PRICE_TALK`), line by line so headings and tables keep their shape."""
+    out = []
+    for line in str(text or "").splitlines():
+        kept = [
+            x
+            for x in re.split(r"(?<=[.!?;])(?<!vs\.)(?<!e\.g\.)(?<!i\.e\.)\s+(?=[A-Z*_\"(\[])", line)
+            if not _PRICE_TALK.search(x)
+        ]
+        joined = " ".join(kept).rstrip()
+        if joined.strip() or not line.strip():
+            out.append(joined)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def _research(grade, checks: dict) -> str:
+    """Part B of the valuation prompt: every stored finding on the company, price talk taken out: the moat and
+    management grades, both reports and the synthesis, and the earnings and book checks with their figures."""
+    out = []
+    if grade is not None:
+        out.append(f"### Moat and management\nMoat {_num(grade.get('Moat')):.2f} of 5, management "
+                   f"{_num(grade.get('Management')):.2f} of 5.")  # fmt: skip
+        for title, col in (("First report", "Report_1"), ("Second report", "Report_2"), ("Synthesis", "Synthesis")):
+            if isinstance(grade.get(col), str) and grade[col].strip():
+                out.append(f"### {title}\n{strip_prices(grade[col])}")
+    for kind, title in ((EARNINGS, "Earnings check"), (BOOK, "Book check")):
+        c = checks.get(kind)
+        if c is None:
+            continue
+        facts = [f"{label}: {_num(c.get(col)):,.1f}" for label, col in (
+            ("normal operating margin, %", "Normal_Margin"), ("average shown, %", "Avg_Margin"),
+            ("normal owner earnings, $m", "Normal_Owner_Earnings"), ("average shown, $m", "Avg_Owner_Earnings"),
+            ("net assets if closed, $m", "NAV_Low"), ("as a going concern, $m", "NAV_Base"),
+            ("to a buyer of the assets, $m", "NAV_High"), ("book, $m", "Book"),
+        ) if _present(c.get(col))]  # fmt: skip
+        out.append(f"### {title}\n" + "\n".join(f"- {f}" for f in facts) + f"\n{strip_prices(c.get('Report'))}")
+    return "\n\n".join(out)
+
+
+def _holders(row: pd.Series) -> list[str]:
+    """The largest holders' names and stakes (never the value of a holding, which carries the price)."""
+    try:
+        rows = json.loads(row.get("Holders")) if isinstance(row.get("Holders"), str) else []
+    except json.JSONDecodeError:
+        return []
+    out = []
+    for h in rows[:8]:
+        name = h.get("name") or h.get("holder") or h.get("Holder") if isinstance(h, dict) else None
+        stake = (
+            next((_num(h[k]) for k in ("pct", "pctHeld", "stake") if k in h), float("nan")) if name else float("nan")
+        )
+        if name:
+            out.append(f"- {_clean_text(name)}" + (f": {stake:.2f}%" if pd.notna(stake) else ""))
+    return out
+
+
+def value_input(row: pd.Series, cfg=None) -> str:
+    """Part A of the valuation prompt: the grade's input, the tables behind the earnings and the book, the payout,
+    price-free facts and flags (`VALUE_FACTS`, `VALUE_FLAGS`) and the holders. Never a price (tested)."""
+    from fq.settings import Settings
+
+    cfg = cfg or Settings()
+    out = [grade_input(row, cfg)]
+    for lines, title in ((EARNINGS_LINES, "Behind the earnings, millions of US dollars"),
+                         (BOOK_LINES, "The balance sheet, millions of US dollars")):  # fmt: skip
+        table = _period_table(row, cfg, lines, title)
+        out += ["", table] if table else []
+    paid = payout_line(row, cfg)
+    out += ["", "### What the owners were paid", f"- {paid}"] if paid else []
+    facts = []
+    for label, col, spec in VALUE_FACTS:
+        v = _num(row.get(col))
+        if pd.notna(v):
+            facts.append(f"- {label}: {v / 1e6:,.0f}" if spec == "m" else f"- {label}: {v:{spec}}")
+    flags = [text for col, text in VALUE_FLAGS if row.get(col) == True]  # noqa: E712 - numpy bool
+    out += ["", "### More figures computed from the statements", *facts] if facts else []
+    out += ["", "### Warning flags", *[f"- {f}" for f in flags]] if flags else []
+    held = _holders(row)
+    out += ["", "### Largest holders", *held] if held else []
+    return "\n".join(out).strip()
+
+
+# The second pass is a sceptic (user's choice, Nov 29, 2026): two passes with the same task differed by under 1% on
+# all five pilot companies, so the lower of them was no more cautious and the spread measured nothing.
+VALUE_STANCES = {
+    1: "### YOUR STANCE\nAppraise it as it is: neither hopeful nor grim.",
+    2: "### YOUR STANCE: THE SCEPTIC\nYou are the second, sceptical appraiser. Start with the strongest evidence that this is a value trap, and only then "
+    "weigh it. The research in Part B is your opponent's "
+    "case, not your starting point: form your own normal year from the statements, then say where Part B is too kind. "
+    "Ask of each base-case figure what a careful buyer would refuse to pay for: is the normal year struck in good "
+    "times, was growth bought or borrowed, does the return on new capital really stay above the cost of capital, is "
+    "the surplus cash really the minority owners', does one customer, product, rule or owner decide the outcome? Where "
+    "the evidence is thin or the record is short, choose the more cautious figure. Do not invent trouble: a figure the "
+    "evidence supports stays, and where you find nothing to cut, say so. This is a careful base case, not a disaster.",
+}
+
+
+def value_prompt(company: str, ticker: str, figures: str, research: str, today: pd.Timestamp) -> str:
+    return (_prompt("intrinsic_value.md").replace("{{COMPANY_NAME}}", f"{company} ({ticker})")
+            .replace("{{EXECUTION_DATE}}", f"{today:%Y-%m-%d}").replace("{{COMPANY_FIGURES}}", figures)
+            .replace("{{MAX_1_5}}", f"{intrinsic.MAX_GROWTH_1_5:g}")
+            .replace("{{MAX_6_10}}", f"{intrinsic.MAX_GROWTH_6_10:g}")
+            .replace("{{MAX_TERMINAL}}", f"{intrinsic.MAX_TERMINAL:g}")
+            .replace("{{RESEARCH}}", research))  # fmt: skip
+
+
+def value_hash() -> str:
+    """What a value was made with: prompt, model, thinking, input version and the arithmetic's limits."""
+    digest = hashlib.sha1(_prompt("intrinsic_value.md").encode())
+    digest.update(repr((VALUE_MODEL, THINKING, VALUE_INPUT_VERSION, VALUE_STANCES, VALUE_FACTS, VALUE_FLAGS, intrinsic.MARKS,
+                        intrinsic.RATE_MIN, intrinsic.RATE_MAX, intrinsic.MAX_GROWTH_1_5, intrinsic.MAX_GROWTH_6_10,
+                        intrinsic.MAX_TERMINAL, intrinsic.STRONG_MOAT, intrinsic.MAX_REINVEST)).encode())  # fmt: skip
+    return digest.hexdigest()[:12]
+
+
+def parse_value(text: str, shares_m: float, moat: float, lender: bool) -> dict | None:
+    """The last JSON block of a valuation answer, with its values worked out (`intrinsic.value_pass`); None when it
+    cannot be read, lacks an assumption or speaks of a price (`_PRICED_ANSWER`): the pass is then asked again."""
+    if _PRICED_ANSWER.search(text or ""):
+        return None
+    for raw in reversed(re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text or "", flags=re.DOTALL)):
+        try:
+            data = json.loads(raw)
+            if intrinsic.trap_marks(data) is None:
+                continue
+            return {**intrinsic.value_pass(data, shares_m, moat, lender), "Data": json.dumps(data), "Report": text}
+        except (json.JSONDecodeError, ValueError, AttributeError, TypeError):
+            continue
+    return None
+
+
+def why_unusable(text: str, shares_m: float, moat: float, lender: bool) -> str:
+    """Why `parse_value` refused an answer, in words for the log."""
+    priced = _PRICED_ANSWER.search(text or "")
+    if priced:
+        return f"speaks of a price: {text[max(0, priced.start() - 60) : priced.end() + 60]!r}"
+    blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text or "", flags=re.DOTALL)
+    if not blocks:
+        return f"no JSON block (ends {text[-120:]!r})"
+    try:
+        data = json.loads(blocks[-1])
+        if intrinsic.trap_marks(data) is None:
+            return "no trap verdict"
+        intrinsic.value_pass(data, shares_m, moat, lender)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return "unknown"
+
+
+def value_company(client, ticker: str, prompt: str, shares_m: float, moat: float, lender: bool,
+                  budget: Budget | None = None, rejected: list | None = None) -> dict:  # fmt: skip
+    """Two passes on one company (the appraiser and the sceptic, `VALUE_STANCES`), each asked once more when unreadable or priced; an error without two
+    readable passes, so the company stays due."""
+    out, usage = {}, []
+    rejected = [] if rejected is None else rejected  # the answers not used, with the reason, for the caller to keep
+    for n in (1, 2):
+        for _ in range(2):
+            text, use = _call(client, VALUE_MODEL, prompt.replace("{{STANCE}}", VALUE_STANCES[n]), VALUE_OUTPUT_TOKENS,
+                              f"{ticker} value {n}", budget)  # fmt: skip
+            usage.append(use)
+            parsed = parse_value(text, shares_m, moat, lender)
+            if parsed is not None:
+                break
+            reason = why_unusable(text, shares_m, moat, lender)
+            log.warning("%s value %d not used: %s", ticker, n, reason)
+            rejected.append(f"=== {ticker} value {n}: {reason}\n{text}")
+        else:
+            raise RuntimeError(f"{ticker} value {n}: no usable answer")
+        out |= {f"{k}_{n}": v for k, v in parsed.items()}
+    return out | {"Tokens_In": sum(u["in"] for u in usage), "Tokens_Out": sum(u["out"] for u in usage),
+                  "Cost_USD": round(sum(u["usd"] for u in usage), 4)}  # fmt: skip
+
+
+def load_values(path: Path) -> pd.DataFrame:
+    """The stored values (one row per ticker), empty when none."""
+    return pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=VALUE_COLUMNS)
+
+
+def save_values(values: pd.DataFrame, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    values.drop_duplicates("Ticker", keep="last").to_parquet(path, index=False)
+
+
+def _latest(frame: pd.DataFrame, col: str) -> dict:
+    if frame.empty or col not in frame.columns:
+        return {}
+    return pd.to_datetime(frame[col], errors="coerce").groupby(frame["Ticker"]).max().to_dict()
+
+
+def values_due(candidates, ranked: pd.DataFrame, values: pd.DataFrame, grades: pd.DataFrame, checks: pd.DataFrame,
+               now: pd.Timestamp) -> list[str]:  # fmt: skip
+    """The candidates to value, in their order: never valued, another `value_hash`, a newer annual report or last
+    twelve months, a newer grade or check, `MAX_AGE_DAYS` old, or a share count that jumped (a split)."""
+    rows = ranked.drop_duplicates("Ticker").set_index("Ticker")
+    stored = values.set_index("Ticker") if not values.empty else None
+    graded, checked = _latest(grades, "Graded_At"), _latest(checks, "Checked_At")
+
+    def newer(a, b) -> bool:
+        a, b = pd.to_datetime(a, errors="coerce"), pd.to_datetime(b, errors="coerce")
+        return pd.notna(a) and (pd.isna(b) or a > b)
+
+    out = []
+    for t in dict.fromkeys(candidates):
+        if t not in rows.index:
+            continue
+        if stored is None or t not in stored.index:
+            out.append(t)
+            continue
+        row, s = rows.loc[t], stored.loc[t]
+        shares, then = intrinsic.newest_shares(row), _num(s.get("Shares_M"))
+        at = pd.to_datetime(s.get("Valued_At"), errors="coerce")
+        if (
+            s.get("Value_Hash") != value_hash()
+            or pd.isna(at)
+            or (now - at).days >= MAX_AGE_DAYS
+            or newer(row.get("PeriodEnd_Y0"), s.get("Y0_End"))
+            or newer(row.get("PeriodEnd_TTM"), s.get("TTM_End"))
+            or newer(graded.get(t), s.get("Graded_At"))
+            or newer(checked.get(t), s.get("Checked_At"))
+            or (shares > 0 and then > 0 and abs(shares / then - 1) > intrinsic.SPLIT_JUMP)
+        ):
+            out.append(t)
+    return out
+
+
+def estimate_values_usd(n: int, when: pd.Timestamp) -> float:
+    now = [r for r in RATES[VALUE_MODEL] if when >= r[0]][-1][1] / RATES[VALUE_MODEL][0][1]
+    return n * EST_VALUE_USD * now
+
+
+def prepare_value(row: pd.Series, grades: pd.DataFrame, checks: pd.DataFrame, today: pd.Timestamp, cfg=None) -> tuple:
+    """(prompt, shares in millions, moat, lender) of one company."""
+    ticker = row["Ticker"]
+    g = grades[grades["Ticker"] == ticker]
+    grade = None if g.empty else g.iloc[-1]
+    c = checks[checks["Ticker"] == ticker] if not checks.empty else checks
+    by_kind = {k: c[c["Kind"] == k].iloc[-1] for k in CHECK_KINDS if not c.empty and (c["Kind"] == k).any()}
+    name = row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
+    prompt = value_prompt(name, ticker, value_input(row, cfg), _research(grade, by_kind), today)
+    moat = _num(grade.get("Moat")) if grade is not None else float("nan")
+    return prompt, intrinsic.newest_shares(row), moat, row.get("Business_Model") in ("bank", "insurer")
+
+
+def run_values(todo: list[str], ranked: pd.DataFrame, grades: pd.DataFrame, checks: pd.DataFrame, path: Path,
+               max_usd: float, workers: int = VALUE_WORKERS, client=None) -> pd.DataFrame:  # fmt: skip
+    """Value `todo`, saving each company as it comes, never past `max_usd` (`Budget`). Returns the new rows."""
+    client = client or _client()
+    today = pd.Timestamp.now().normalize()
+    rows = ranked.drop_duplicates("Ticker").set_index("Ticker", drop=False)
+    graded, checked = _latest(grades, "Graded_At"), _latest(checks, "Checked_At")
+    budget, lock, new = Budget(max_usd), threading.Lock(), []
+    # Few enough at once that the worst case of those in flight leaves room: a reservation never turns a company away
+    # while money remains (two passes at about $0.40 each, at today's rates).
+    workers = max(1, min(workers, int(max_usd / 1.6)))
+
+    def one(ticker: str) -> dict | None:
+        row = rows.loc[ticker]
+        prompt, shares, moat, lender = prepare_value(row, grades, checks, today)
+        if not shares > 0:
+            raise RuntimeError(f"{ticker}: no share count")
+        if not budget.room(2 * worst_usd(VALUE_MODEL, prompt, VALUE_OUTPUT_TOKENS)):
+            raise BudgetSpent(f"${budget.spent:.2f} spent of ${budget.cap:.2f}")
+        rejected: list[str] = []
+        try:
+            valued = value_company(client, ticker, prompt, shares, moat, lender, budget, rejected)
+        finally:
+            if rejected:  # paid for: kept to be read
+                with lock, (path.parent / "intrinsic_rejected.log").open("a", encoding="utf-8") as f:
+                    f.write("\n\n".join(rejected) + "\n\n")
+        result = {
+            "Ticker": ticker, **valued,
+            "Shares_M": shares, "Fin_Rate": _num(row.get("Fin_Rate")),
+            "Y0_End": pd.to_datetime(row.get("PeriodEnd_Y0"), errors="coerce"),
+            "TTM_End": pd.to_datetime(row.get("PeriodEnd_TTM"), errors="coerce"),
+            "Graded_At": graded.get(ticker, pd.NaT), "Checked_At": checked.get(ticker, pd.NaT),
+            "Valued_At": today, "Model": VALUE_MODEL, "Value_Hash": value_hash(),
+        }  # fmt: skip
+        with lock:
+            new.append(result)
+            save_values(pd.concat([load_values(path), pd.DataFrame([result])], ignore_index=True), path)
+        return result
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(one, t): t for t in todo if t in rows.index}
+        for i, future in enumerate(as_completed(futures), 1):
+            ticker = futures[future]
+            try:
+                r = future.result()
+            except Exception as exc:
+                log.error("%s not valued: %s", ticker, exc)
+                continue
+            log.info("Valued %s (%d/%d): $%.2f and $%.2f a share, $%.3f (total $%.2f)", ticker, i, len(futures),
+                     r["Base_1"], r["Base_2"], r["Cost_USD"], budget.spent)  # fmt: skip
+    log.info("Valued %d companies for $%.2f", len(new), budget.spent)
+    return pd.DataFrame(new, columns=VALUE_COLUMNS)

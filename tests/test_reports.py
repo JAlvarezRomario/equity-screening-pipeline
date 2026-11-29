@@ -359,7 +359,7 @@ def test_every_highlight_list_says_how_many_companies_qualified(cfg):
     # Nov 12, 2026: The List; Its five sources (Cheap and good, Boring businesses, Compounders, Income, Balance
     # sheet plays), By kind (Banks and lenders, Insurers, Real estate, Utilities), Outside The List (Deep discount,
     # Cheapest, Best businesses). Temporary trouble and Low beta retired Nov 11, 2026; Energy Nov 9, 2026.
-    assert len(panels) == 14
+    assert len(panels) == 15  # Margin of safety since Nov 29, 2026
     assert all('class="list-count muted"' in p for p in panels)
     walks = ("hl-top-1", "hl-top-2", "hl-top-3", "hl-deep-discount")
     ranked = [p for p in panels if any(f'id="{i}"' in p for i in walks)]
