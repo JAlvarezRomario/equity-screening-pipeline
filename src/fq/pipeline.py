@@ -51,7 +51,9 @@ PROTECTED_DATA = (
     "checks*.parquet",
     "intrinsic*.parquet",
     "macro*.parquet",
-)  # the checks cost money too (Nov 8, 2026); macro yields store decades of history
+    "statements",
+)  # the checks cost money too (Nov 8, 2026); macro yields store decades of history; `statements` holds the annual
+# reports Yahoo no longer serves (Dec 4, 2026)
 # `fq grade` without a cap: rounds of grading, each on the lists recomputed with the grades before it (Nov 7, 2026:
 # a full re-grade ran 333, then 4, then 0). Later waves are small; the bound keeps a loop that never settles finite.
 GRADE_WAVES = 5
@@ -128,8 +130,10 @@ def fetch_data(sel: Selection, cfg: Settings, mode: Mode = "auto", bench: Select
         todo = list(sel.tickers)
     elif mode == "auto":
         now = pd.Timestamp.now()
-        run_due = refresh.plan(existing, sel.tickers, cfg, now)
-        bench_due = refresh.plan(existing, extra, cfg, now) if extra else {}
+        targets = probe_targets(cfg) & cached & (run | set(extra))
+        run_due = refresh.plan(existing, sel.tickers, cfg, now, probed=targets)
+        bench_due = refresh.plan(existing, extra, cfg, now, probed=targets) if extra else {}
+        existing = probe_step(existing, targets, run, run_due, bench_due, cfg, now)
         todo, deferred = refresh.select(run_due, bench_due, cfg.max_full_fetches)
         due = {**bench_due, **run_due}
         counts = Counter(due[t] for t in todo)
@@ -160,6 +164,52 @@ def fetch_data(sel: Selection, cfg: Settings, mode: Mode = "auto", bench: Select
         df = fetch_mod.refresh_prices(df, list(dict.fromkeys(stale)), cfg)
         fetch_mod.save_raw(df, cfg.raw_path)
     log.info("Cache holds %d companies (%s)", len(df), cfg.raw_path)
+
+
+def probe_targets(cfg: Settings) -> set[str]:
+    """The companies whose new reports are found by the probe (`refresh.probe_reason`) instead of the date guesses:
+    the latest published tabs of the benchmark and the holdings and watchlist (Dec 5, 2026, user's choice: the
+    listed companies first; the whole benchmark once it has proved itself)."""
+    bench = Settings(data_dir=cfg.data_dir, output_dir=cfg.output_dir, label=DEFAULT_BENCHMARK)
+    tabs = evaluate_mod.load_published(bench.snapshot_dir, bench.label)
+    listed = set(tabs[max(tabs)]["Ticker"]) if tabs else set()
+    return listed | set(portfolio()) | set(watchlist())
+
+
+def probe_step(existing: pd.DataFrame | None, targets: set[str], run: set[str], run_due: dict[str, str],
+               bench_due: dict[str, str], cfg: Settings, now: pd.Timestamp) -> pd.DataFrame | None:  # fmt: skip
+    """Probe the `targets` not already due and not probed lately (`refresh.probe_due`), one light request each
+    (`fetch.probe`); add "new report" to `run_due` / `bench_due` (in place) where Yahoo names a newer period. A
+    company whose probe failed falls back to the date guesses. Returns `existing` with `Probed_At` and the
+    `earningsTimestamp` of each answered probe."""
+    if existing is None or existing.empty or not targets:
+        return existing
+    rows = {r["Ticker"]: r for _, r in existing[existing["Ticker"].isin(targets)].iterrows()}
+    ask = [t for t in sorted(targets) if t in rows and t not in run_due and t not in bench_due
+           and refresh.probe_due(rows[t], now)]  # fmt: skip
+    if not ask:
+        return existing
+    answers = fetch_mod.probe(ask, cfg)
+    found = 0
+    for ticker in ask:
+        due = run_due if ticker in run else bench_due
+        why = (refresh.probe_reason(rows[ticker], answers[ticker], cfg, now) if ticker in answers
+               else refresh.reason(rows[ticker], cfg, now))  # fmt: skip
+        if why:
+            due[ticker] = why
+            found += why == "new report"
+    out = existing.copy()
+    if "Probed_At" not in out.columns:
+        out["Probed_At"] = None
+    stamp = now.strftime("%Y-%m-%d %H:%M")
+    for ticker, answer in answers.items():
+        mask = out["Ticker"] == ticker
+        out.loc[mask, "Probed_At"] = stamp
+        if answer.get("earningsTimestamp") is not None and "earningsTimestamp" in out.columns:
+            out.loc[mask, "earningsTimestamp"] = answer["earningsTimestamp"]
+    log.info("Probe: %d listed or held companies asked, %d answered, %d with a new report", len(ask), len(answers),
+             found)  # fmt: skip
+    return out
 
 
 def rank_benchmark(
@@ -685,3 +735,52 @@ def fetch_holders_run(sel: Selection, cfg: Settings, every: bool = False, max_n:
     if todo:
         fetch_mod.fetch_holders(raw, todo, cfg, save_to=cfg.raw_path)
     return len(todo)
+
+
+def seed_archive(cfg: Settings, batch: int = 2000) -> tuple[int, int]:
+    """Fill the archive of annual statements (`fq.statements`) with the years already in hand: the dated copies of
+    the cache in `data/snapshots/raw/` (oldest first) and `raw.parquet` last, so a later copy's value of a period
+    wins (a restatement) and `First_Seen` is the earliest copy holding it. What a company's archive already has from
+    Yahoo itself is kept (`merge(..., overwrite=False)`). Run once (Dec 4, 2026): companies whose oldest year Yahoo
+    dropped since the first copy (October) get it back. Returns (companies written, rows added)."""
+    from fq import settings as S
+    from fq import statements
+
+    sources = [p for p in sorted((cfg.data_dir / "snapshots" / "raw").glob("*.parquet"))
+               if pd.notna(pd.to_datetime(p.stem, format="%Y-%m-%d", errors="coerce"))]  # fmt: skip
+    if cfg.raw_path.exists():
+        sources.append(cfg.raw_path)
+    if not sources:
+        raise PipelineError(f"Nothing to seed from: no {cfg.raw_path} and no copies in data/snapshots/raw/")
+    concepts = {"income": S.CONCEPTS_INCOME, "balance": S.CONCEPTS_BALANCE, "cashflow": S.CONCEPTS_CASHFLOW}
+    wanted = {"Ticker", "Fin_Rate", "financialCurrency", "CapEx_Estimated", "Share_Basis_Ratio", "Share_Class_Factor"}
+    for p in cfg.annual_years:
+        wanted |= {f"PeriodEnd_{p}", *(f"{c}_{p}" for names in concepts.values() for c in names)}
+
+    def read(path: Path) -> pd.DataFrame:
+        import pyarrow.parquet as pq
+
+        have = set(pq.read_schema(path).names)
+        return pd.read_parquet(path, columns=sorted(wanted & have))
+
+    tickers = sorted({t for path in sources for t in read(path)["Ticker"].dropna()})
+    log.info("Seeding the statement archive for %d companies from %d cached copies", len(tickers), len(sources))
+    written = added = 0
+    for i in range(0, len(tickers), batch):
+        chunk = set(tickers[i : i + batch])
+        seed = statements.empty()
+        for path in sources:
+            frame = read(path)
+            day = pd.Timestamp(path.stem) if path != cfg.raw_path else pd.Timestamp.now()
+            rows = statements.seed_from_rows(frame[frame["Ticker"].isin(chunk)], concepts, cfg.annual_years,
+                                             S.SHARE_COUNT_CONCEPTS, day, f"seed:{path.stem}")  # fmt: skip
+            seed = statements.merge(seed, rows)
+        for ticker, rows in seed.groupby("Ticker", sort=False):
+            old = statements.load(cfg.data_dir, ticker)
+            merged = statements.merge(old, rows, overwrite=False)
+            if len(merged) > len(old):
+                statements.save(cfg.data_dir, ticker, merged)
+                written += 1
+                added += len(merged) - len(old)
+        log.info("  %d / %d companies", min(i + batch, len(tickers)), len(tickers))
+    return written, added

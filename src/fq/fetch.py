@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from fq import fx, inflation
+from fq import fx, inflation, statements
 from fq import settings as S
 from fq.universe import share_classes
 
@@ -668,6 +668,7 @@ def fetch_ticker(ticker: str, cfg: S.Settings, rates: dict[str, float]) -> dict 
         row[key] = value
     if ticker in S.NAME_OVERRIDES:
         row["shortName"] = S.NAME_OVERRIDES[ticker]
+    row |= probe_columns(info)  # what `info` said of the newest periods (`refresh.probe_reason`)
 
     q_income = _safe(lambda: obj.quarterly_income_stmt)
     row["last_quarter"] = q_income.columns[0].strftime("%Y-%m-%d") if not q_income.empty else "N/A"
@@ -712,6 +713,20 @@ def fetch_ticker(ticker: str, cfg: S.Settings, rates: dict[str, float]) -> dict 
 
     # The currency the statements were read in (Yahoo leaves the field out for some listings, or misreports it).
     row["financialCurrency"] = fx.MINOR_UNITS.get(fin_currency, (fin_currency, 1))[0]
+    # The archive (`fq.statements`): what Yahoo serves today is added to it, and the years it no longer serves are
+    # put back into the frames, so every rule below reads the longer record. Written at the end, once the row is whole.
+    today = pd.Timestamp.now()
+    archived = statements.load(cfg.data_dir, ticker)
+    frames = dict(zip(statements.STATEMENTS, (income, balance, cashflow), strict=True))
+    served = pd.concat(
+        [statements.to_long(ticker, name, frame, fin_currency, today) for name, frame in frames.items()],
+        ignore_index=True,
+    )
+    filled: set[str] = set()
+    for name in statements.STATEMENTS:
+        frames[name], touched = statements.extend(frames[name], statements.rows_for(archived, name, fin_currency))
+        filled.update(touched)
+    income, balance, cashflow = (frames[name] for name in statements.STATEMENTS)
     anchor = _annual_anchor(income, cashflow, balance)  # one Y0 for the three statements
     income_cols, income_ends, income_meta = _statement_columns(
         income, q_income, _safe(lambda: obj.ttm_income_stmt), S.CONCEPTS_INCOME, cfg, fin_rate, "sum", anchor,
@@ -792,10 +807,65 @@ def fetch_ticker(ticker: str, cfg: S.Settings, rates: dict[str, float]) -> dict 
     if row["TTM_Identical_To_Latest"]:
         for key in [k for k in row if k.endswith("_TTM") and not k.startswith("PeriodEnd")]:
             del row[key]
+    # The stored periods that took values from the archive (whole years Yahoo dropped, or cells it left empty).
+    used = filled & {row.get(f"PeriodEnd_{p}") for p in cfg.annual_years}
+    row["Archived_Periods"] = ", ".join(p for p in cfg.annual_years if row.get(f"PeriodEnd_{p}") in used) or None
     row["Schema_Version"] = S.SCHEMA_VERSION
     row["Fields_Version"] = S.FIELDS_VERSION
     row["Fetched_At"] = pd.Timestamp.now().strftime("%Y-%m-%d %H:%M")
+    if not served.empty:
+        statements.save(cfg.data_dir, ticker, statements.merge(archived, served))
     return row
+
+
+def _iso_day(epoch) -> str | None:
+    try:
+        return pd.Timestamp(float(epoch), unit="s").strftime("%Y-%m-%d")
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def probe_columns(info: dict) -> dict[str, str | None]:
+    """`refresh.PROBE_COLUMNS` from Yahoo's `info`: the fiscal year end and quarter end it calls the newest."""
+    return {"Probe_FY_End": _iso_day(info.get("lastFiscalYearEnd")),
+            "Probe_Quarter_End": _iso_day(info.get("mostRecentQuarter"))}  # fmt: skip
+
+
+PROBE_KEYS = ("lastFiscalYearEnd", "mostRecentQuarter", "earningsTimestamp")
+
+
+def probe_ticker(ticker: str) -> dict | None:
+    """One light request (`info`, the first of a full fetch): the newest fiscal year end and quarter end Yahoo names,
+    and the next earnings call (`PROBE_KEYS`, epoch seconds), or None when Yahoo has nothing."""
+    info = yf.Ticker(ticker).info
+    if not info or "symbol" not in info:
+        return None
+    return {k: info.get(k) for k in PROBE_KEYS}
+
+
+def probe(tickers: list[str], cfg: S.Settings) -> dict[str, dict]:
+    """`probe_ticker` over `tickers` on `cfg.fetch_workers` threads. A ticker whose probe fails is left out (the
+    caller falls back to the date guesses); after the first rate limit the rest are skipped."""
+    limited = threading.Event()
+
+    def one(ticker: str):
+        if limited.is_set():
+            return ticker, None
+        try:
+            result = probe_ticker(ticker)
+        except Exception as exc:
+            if any(h in str(exc).lower() for h in RATE_LIMIT_HINTS):
+                limited.set()
+                log.warning("Rate limited while probing: the rest fall back to the date guesses")
+            log.debug("%s: probe failed (%s)", ticker, exc)
+            result = None
+        time.sleep(cfg.fetch_delay_s)
+        return ticker, result
+
+    if not tickers:
+        return {}
+    with ThreadPoolExecutor(max_workers=max(1, cfg.fetch_workers)) as pool:
+        return {t: r for t, r in pool.map(one, tickers) if r is not None}
 
 
 FAILED = object()  # `_fetch_all` result: every attempt failed (None = Yahoo has no data)

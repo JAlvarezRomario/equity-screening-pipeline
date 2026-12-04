@@ -317,6 +317,25 @@ def holders_cmd(
     typer.echo(f"Holders fetched for {n} companies; now `fq run -u {universe} --offline` to show them.")
 
 
+@app.command("archive")
+@_usage
+def archive_cmd(
+    seed: Annotated[
+        bool, typer.Option(help="Fill the archive from the cache and its dated copies (run once).")
+    ] = False,
+    data_dir: DataDirOpt = Path("data"),
+    output_dir: OutDirOpt = Path("output"),
+) -> None:
+    """The archive of annual statements (`data/statements/`): every annual report Yahoo has served, kept after Yahoo
+    drops it. Every full fetch adds to it; `--seed` recovers the years already in the cache. Downloads nothing."""
+    _setup_logging()
+    if not seed:
+        raise typer.BadParameter("Nothing to do: pass --seed.")
+    cfg = Settings(data_dir=data_dir, output_dir=output_dir, label=DEFAULT_BENCHMARK)
+    written, added = pipeline.seed_archive(cfg)
+    typer.echo(f"Archive seeded: {added} values added for {written} companies ({data_dir / 'statements'}).")
+
+
 @app.command("forward")
 @_usage
 def forward_cmd(

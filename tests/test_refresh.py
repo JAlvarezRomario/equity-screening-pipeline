@@ -110,7 +110,9 @@ def test_fetch_modes(cfg, monkeypatch, mode, fetched, priced):
         return df
 
     plan = refresh.plan
-    monkeypatch.setattr(refresh, "plan", lambda existing, tickers, cfg, now: plan(existing, tickers, cfg, NOW))
+    monkeypatch.setattr(
+        refresh, "plan", lambda existing, tickers, cfg, now, **kw: plan(existing, tickers, cfg, NOW, **kw)
+    )
     monkeypatch.setattr(fetch, "fetch_universe", fake_fetch)
     monkeypatch.setattr(fetch, "refresh_prices", fake_prices)
     monkeypatch.setattr(fetch, "save_raw", lambda df, path: None)
@@ -150,7 +152,9 @@ def test_auto_run_refreshes_due_benchmark_companies_within_the_cap(cfg, monkeypa
     fetch.save_raw(raw, cfg.raw_path)
     calls = {}
     plan = refresh.plan
-    monkeypatch.setattr(refresh, "plan", lambda existing, tickers, cfg, now: plan(existing, tickers, cfg, NOW))
+    monkeypatch.setattr(
+        refresh, "plan", lambda existing, tickers, cfg, now, **kw: plan(existing, tickers, cfg, NOW, **kw)
+    )
     monkeypatch.setattr(
         fetch, "fetch_universe", lambda todo, cfg, existing: calls.setdefault("fetched", todo) and existing
     )
@@ -179,3 +183,81 @@ def test_save_raw_keeps_the_old_cache_when_a_write_fails(cfg, tmp_path, monkeypa
     monkeypatch.undo()
     assert len(fetch.load_raw(path)) == 2
     assert list(tmp_path.iterdir()) == [path]
+
+
+# The probe (Dec 5, 2026): one `info` request says whether Yahoo has a newer period than the cache.
+def epoch(day: str) -> float:
+    return pd.Timestamp(day).timestamp()
+
+
+def probed_row(cfg, **extra) -> pd.Series:
+    return cached(cfg, fetched="2026-11-05 00:01", quarter="2026-06-30", annual="2025-09-30", **extra).iloc[0]
+
+
+def test_probe_finds_a_report_the_guesses_missed(cfg):
+    # AAPL on Dec 5, 2026: fetched Nov 5, before Yahoo's statements had its Oct 30 report; info now names FY to Sep 26.
+    answer = {"lastFiscalYearEnd": epoch("2026-09-26"), "mostRecentQuarter": epoch("2026-09-26")}
+    assert refresh.probe_reason(probed_row(cfg), answer, cfg, pd.Timestamp("2026-12-05")) == "new report"
+
+
+def test_probe_dates_a_few_days_off_the_statements_are_the_same_period(cfg):
+    answer = {"lastFiscalYearEnd": epoch("2025-09-26"), "mostRecentQuarter": epoch("2026-06-27")}
+    assert refresh.probe_reason(probed_row(cfg), answer, cfg, pd.Timestamp("2026-12-05")) is None
+
+
+def test_a_period_yahoo_named_at_the_last_fetch_waits_a_week(cfg):
+    answer = {"lastFiscalYearEnd": epoch("2026-09-26"), "mostRecentQuarter": epoch("2026-09-26")}
+    row = probed_row(cfg, Probe_FY_End="2026-09-26", Probe_Quarter_End="2026-09-26")
+    assert refresh.probe_reason(row, answer, cfg, pd.Timestamp("2026-11-09")) is None  # statements lag info
+    assert refresh.probe_reason(row, answer, cfg, pd.Timestamp("2026-11-13")) == "new report"
+    newer = {**answer, "mostRecentQuarter": epoch("2026-12-31")}
+    assert refresh.probe_reason(row, newer, cfg, pd.Timestamp("2026-11-09")) == "new report"
+
+
+def test_probed_companies_skip_the_date_guesses(cfg):
+    call = pd.Timestamp("2026-10-15").timestamp()
+    raw = cached(cfg, earningsTimestamp=call)
+    assert refresh.plan(raw, ["AAA"], cfg, NOW, probed={"AAA"}) == {}
+    assert refresh.plan(raw.assign(Fields_Version="0ld"), ["AAA"], cfg, NOW, probed={"AAA"}) == {"AAA": "new fields"}
+
+
+def test_probe_due_every_two_days(cfg):
+    row = cached(cfg, fetched="2026-10-10 08:00").iloc[0]
+    assert refresh.probe_due(row, NOW)
+    row["Probed_At"] = "2026-10-18 09:00"
+    assert not refresh.probe_due(row, NOW)
+
+
+def test_probe_step_marks_new_reports_and_falls_back_on_failure(cfg, monkeypatch):
+    from fq import fetch, pipeline
+
+    raw = pd.concat(
+        [
+            cached(cfg).assign(Ticker="NEWREP"),
+            cached(cfg).assign(Ticker="QUIET"),
+            cached(cfg, earningsTimestamp=pd.Timestamp("2026-10-15").timestamp()).assign(Ticker="FAILS"),
+        ],
+        ignore_index=True,
+    )
+    asked = {}
+
+    def fake_probe(tickers, cfg):
+        asked["t"] = tickers
+        return {
+            "NEWREP": {
+                "lastFiscalYearEnd": epoch("2025-12-31"),
+                "mostRecentQuarter": epoch("2026-09-30"),
+                "earningsTimestamp": 1.0,
+            },
+            "QUIET": {"lastFiscalYearEnd": epoch("2025-12-31"), "mostRecentQuarter": epoch("2026-06-30")},
+        }
+
+    monkeypatch.setattr(fetch, "probe", fake_probe)
+    run_due, bench_due = {}, {}
+    out = pipeline.probe_step(raw, {"NEWREP", "QUIET", "FAILS"}, {"NEWREP", "QUIET", "FAILS"}, run_due, bench_due,
+                              cfg, NOW)  # fmt: skip
+    assert asked["t"] == ["FAILS", "NEWREP", "QUIET"]
+    assert run_due == {"NEWREP": "new report", "FAILS": "earnings passed"} and bench_due == {}
+    stamped = out.set_index("Ticker")["Probed_At"]
+    assert stamped["NEWREP"] == stamped["QUIET"] == "2026-10-19 09:00" and pd.isna(stamped["FAILS"])
+    assert out.set_index("Ticker").loc["NEWREP", "earningsTimestamp"] == 1.0
