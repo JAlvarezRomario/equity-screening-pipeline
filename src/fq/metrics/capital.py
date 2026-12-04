@@ -3,9 +3,9 @@
 import numpy as np
 import pandas as pd
 
-from fq.metrics.common import _col, _first_valid, _frame, _latest, _liquidity, _spare_cash
+from fq.metrics.common import _col, _first_valid, _frame, _latest, _liquidity, _reporting_currency, _spare_cash
 from fq.settings import Settings
-from fq.universe import accounting_standard, industry_key, model_overrides
+from fq.universe import accounting_standard, debt_cost_floors, industry_key, model_overrides
 
 EV_FLOOR_SHARE = 0.1  # EV never below this share of market cap (net cash near or above the price)
 # Homebuilders and property developers book unsold land and houses under construction as Current Assets (inventory),
@@ -187,10 +187,12 @@ def _value_base(df: pd.DataFrame, cfg: Settings) -> None:
     interest over it is the shareholders' part over their share of the price of the operations. Each claim
     counts once: at face only as far as its cost or income was taken out of the flows (`_financing`: `Debt_Rate`,
     `Cash_Interest_Out`), else through the flows as reported.
-    - Debt: `Debt_At_Face` = debt x min(1, its implied interest rate / `debt_cost_floor`). The median company
-      pays ~4%; a rate far below it means most of the debt's cost is elsewhere (a captive lender's or a
-      lessor's in cost of sales, consolidated funds' inside fund results: BMW 0.6%, MBG 0.4%, BEN 0.6%), and
-      no interest row (AER) means it is all still in the flows.
+    - Debt: `Debt_At_Face` = debt x min(1, its implied interest rate / the floor of its statements' currency,
+      `Debt_Cost_Floor`: `lists/debt_cost_floor.txt`, else `debt_cost_floor`; Dec 4, 2026, as one 1.5% left part of
+      the debt out for half the yen borrowers, median 1.43%). The median company pays ~4%; a rate far below its
+      currency's means most of the debt's cost is elsewhere (a captive lender's or a lessor's in cost of sales,
+      consolidated funds' inside fund results: BMW 0.6%, MBG 0.4%, BEN 0.6%), and no interest row (AER) means it is
+      all still in the flows.
     - Cash: `Cash_At_Face` = spare cash (`Excess_Cash`) when its interest income was taken out, else none.
     Net cash near or above the group value floors the base at `EV_FLOOR_SHARE` of it (`EV_Floored`, also set
     when the display EV was floored). Financial and float mode keep `FCF_Base`: their debt and cash are the
@@ -198,7 +200,12 @@ def _value_base(df: pd.DataFrame, cfg: Settings) -> None:
     """
     earnings_based = df["Financial_Mode"] | (df["Business_Model"] == "float")
     rate = df["Debt_Rate"]
-    df["Debt_At_Face"] = df["Value_Debt"] * (rate / cfg.debt_cost_floor).clip(0, 1).fillna(0)
+    floors = debt_cost_floors()
+    currency = _reporting_currency(df).map(lambda c: c.upper() if isinstance(c, str) else c)
+    df["Debt_Cost_Floor"] = (
+        currency.map(floors).astype(float).fillna(cfg.debt_cost_floor).clip(upper=cfg.debt_cost_floor)
+    )
+    df["Debt_At_Face"] = df["Value_Debt"] * (rate / df["Debt_Cost_Floor"]).clip(0, 1).fillna(0)
     df["Cash_At_Face"] = df["Excess_Cash"].where(df["Cash_Interest_Out"], 0.0)
     df["Net_Claims"] = (df["Debt_At_Face"] + df["Value_Preferred"] - df["Cash_At_Face"]).where(~earnings_based)
     # More debt with its cost inside operating costs than the group is worth: the debt is the business (a captive
@@ -208,7 +215,7 @@ def _value_base(df: pd.DataFrame, cfg: Settings) -> None:
     operating = df["Business_Model"].isin(("operating", "client_cash"))  # asset-heavy debt is plant, scored apart
     # ...unless no interest is reported at all (Nov 10, 2026: BOC Aviation, an aircraft lessor, left 17 B$ of debt out
     # of Value and read a 17.7% owner yield; Hulic and Nippon REIT, SITE Centers read Value 98-99). An asset-heavy
-    # company that does report interest at a low rate (yen utilities under `debt_cost_floor`) is not flagged.
+    # company that does report interest at a low rate (under its currency's `Debt_Cost_Floor`) is not flagged.
     silent = (df["Business_Model"] == "asset_heavy") & rate.isna()
     df["Debt_Cost_Hidden"] = (hidden > df["Equity_Value"]) & (operating | silent) & ~overridden
     at_face = df["Equity_Value"] + df["Net_Claims"].fillna(0)

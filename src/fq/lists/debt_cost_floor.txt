@@ -1,0 +1,28 @@
+# The debt-cost floor per statement currency (user's choice, Dec 4, 2026): Value counts a company's debt at face as far
+# as its interest left the flows (`metrics.capital._value_base`), fully at an implied rate of at least this floor, in
+# proportion below it. A rate far below what borrowers in its currency pay means most of the debt's cost sits elsewhere
+# (a captive lender's or a lessor's in cost of sales: BMW 0.6%, MBG 0.4%). One fixed 1.5% left part of the debt out for
+# 53% of indebted yen companies (median rate 1.43%): 26% of them had more than 5% of their group value left out.
+#
+# Rule: 0.3 x the median implied debt rate of the currency's companies with debt (`Debt_Rate`), the relation the old
+# 1.5% floor had to euro and dollar borrowers (medians 4.3% and 5.6%), at most `Settings.debt_cost_floor` (1.5%).
+# Only currencies with at least 20 such companies and a floor under 1.5% are listed; the rest use 1.5%.
+# Measured on the ranked benchmark cache of Dec 1, 2026. A fixed table, not each run's medians, so a company scores the
+# same in every report. Review each January, with `dividend_wht.txt` and `sovereign_spread.txt`.
+#
+# `Currency: floor %  # median rate, companies with debt`.
+
+CHF: 0.83  # median 2.77%, 51 companies
+CNY: 0.79  # median 2.65%, 1006 companies
+DKK: 1.26  # median 4.22%, 27 companies
+EUR: 1.29  # median 4.30%, 908 companies
+HKD: 1.08  # median 3.60%, 243 companies
+JPY: 0.43  # median 1.43%, 1646 companies
+KRW: 1.12  # median 3.75%, 54 companies
+KWD: 1.38  # median 4.61%, 50 companies
+MYR: 1.31  # median 4.38%, 192 companies
+QAR: 1.25  # median 4.17%, 23 companies
+SEK: 1.36  # median 4.52%, 150 companies
+SGD: 1.06  # median 3.52%, 161 companies
+THB: 1.02  # median 3.39%, 206 companies
+TWD: 0.66  # median 2.19%, 55 companies

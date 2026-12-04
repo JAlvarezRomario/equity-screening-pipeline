@@ -48,10 +48,11 @@ from fq.grading import BOOK, check_kind, nav_verdict, passes_shortlist
 
 log = logging.getLogger(__name__)
 
-# The pivot (user's choice, Nov 6, 2026: the test restarts on the lists as refined by then): November's month-end mark,
-# i.e. the Nov 30, 2026 close, with the lists published on Dec 1 (`FROZEN_ON`). Backward before it, forward after it.
-# The first test (Oct 30 close) is kept in `archive_2026-10-30_cohort/`, not shown.
-START = pd.Timestamp("2026-11-30")
+# The pivot (user's choice, Dec 4, 2026: the method is refined until Dec 30 and the test starts with 2027; the Dec 1
+# freeze never ran, its report stopped after ranking): December's month-end mark, the Dec 31, 2026 close, bought after
+# the lists published on Dec 30 (`FROZEN_ON`), so no price after publication reached a choice. Backward before it,
+# forward after it. The first test (Oct 30 close) is kept in `archive_2026-10-30_cohort/`, not shown.
+START = pd.Timestamp("2026-12-31")
 BENCHMARKS = {"SPY": "S&P 500 (SPY)", "VT": "Total world (VT)"}  # USD ETFs, total return
 WORLD = "VT"  # the market each list is ranked against
 PORTFOLIO_LIST = "Portfolio (equal weight)"
@@ -80,9 +81,9 @@ LATE_LISTS: dict[str, pd.Timestamp] = {}
 # later through `LATE_LISTS`, with its own date).
 EXCLUDED_LISTS = frozenset({"Margin of safety"})
 # The cohort is frozen only from the tabs saved on this day (`pipeline.forward_step`; a day keeps its last report's
-# tabs, so every benchmark report of Dec 1 must rank the cache written before the markets opened that day), at the
-# first online run after it. Until those tabs exist the site shows a placeholder (`forward_page.build_placeholder`).
-FROZEN_ON = pd.Timestamp("2026-12-01")
+# tabs, so the last benchmark report of Dec 30 is the one frozen), at the first online run after it. Until those tabs
+# exist the site shows a placeholder (`forward_page.build_placeholder`).
+FROZEN_ON = pd.Timestamp("2026-12-30")
 MAX_STALE_SHARE = 0.2  # above this share of tickers without a price, a month is a failed download: not stored, retried
 UNIT_BREAK = (
     20.0  # a one-day move this large (either way) is a change of quote unit (BCG.L, pence to euros), not a return

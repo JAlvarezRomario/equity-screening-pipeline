@@ -195,6 +195,7 @@ def rank_run(sel: Selection, cfg: Settings, bench: Selection | None = None) -> N
         raise PipelineError(str(exc)) from exc
     health.report(raw, cfg)
     metrics = calculate_metrics(raw, cfg)
+    health.warn_pricing_power(metrics)
     kept, removed = clean_and_filter(metrics, sel.tickers, protected=portfolio() | watchlist())
     missing = sorted(set(sel.tickers) - set(metrics["Ticker"]))
     if missing:

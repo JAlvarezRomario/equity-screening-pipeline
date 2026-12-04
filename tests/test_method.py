@@ -11,6 +11,7 @@ from fq.filters import clean_and_filter
 from fq.metrics import calculate_metrics
 from fq.metrics.quality import _return_quality, _roic_fit
 from fq.ranking import apply_dual_ranking, criterion_percentile, top_n
+from fq.universe import debt_cost_floors
 
 
 def _set(raw: pd.DataFrame, i: int, concept: str, values, periods) -> None:
@@ -1104,6 +1105,25 @@ def test_debt_and_cash_count_at_face_only_where_their_cost_left_the_flows(cfg):
     assert df.loc[3, "Net_Claims"] == pytest.approx(2e9 - 1e9)
 
 
+def test_the_debt_cost_floor_follows_the_statements_currency(cfg):
+    # Dec 4, 2026: the median yen borrower pays 1.43%, under the 1.5% floor, so half of them had debt left out of Value.
+    raw = make_raw(cfg, n=3).assign(financialCurrency=["JPY", "USD", "XXX"])
+    for p in cfg.fiscal_years:
+        raw.loc[:, f"Total Debt_{p}"] = 2e9
+        raw.loc[:, f"Interest Expense_{p}"] = 1.5e7  # 0.75%
+    df = calculate_metrics(raw, cfg)
+    jpy = debt_cost_floors()["JPY"]
+    assert jpy < 0.75 < cfg.debt_cost_floor
+    assert df["Debt_Cost_Floor"].tolist() == pytest.approx([jpy, cfg.debt_cost_floor, cfg.debt_cost_floor])
+    assert df.loc[0, "Debt_At_Face"] == pytest.approx(2e9)  # an ordinary yen borrower: all of it at face
+    assert df.loc[1, "Debt_At_Face"] == pytest.approx(2e9 * 0.75 / cfg.debt_cost_floor)  # cheap for a dollar borrower
+    assert df.loc[2, "Debt_At_Face"] == df.loc[1, "Debt_At_Face"]  # a currency not listed takes the setting
+
+
+def test_debt_cost_floors_never_exceed_the_setting(cfg):
+    assert debt_cost_floors() and all(0 < f <= cfg.debt_cost_floor for f in debt_cost_floors().values())
+
+
 def test_lenders_and_insurers_filed_elsewhere_are_flagged(cfg):
     raw = make_raw(cfg, n=3)
     for p in cfg.fiscal_years:
@@ -1119,7 +1139,7 @@ def test_lenders_and_insurers_filed_elsewhere_are_flagged(cfg):
 
 def test_an_asset_heavy_company_reporting_no_interest_is_flagged_but_a_low_rate_is_not(cfg):
     # Nov 10, 2026: a lessor or REIT with no interest row left its debt out of Value (BOC Aviation read 17.7%); a yen
-    # utility paying under `debt_cost_floor` reports its interest and is not a hidden cost.
+    # utility paying under its currency's `Debt_Cost_Floor` reports its interest and is not a hidden cost.
     raw = make_raw(cfg, n=3).assign(industry="Utilities - Regulated Electric")
     for p in cfg.fiscal_years:
         raw.loc[[0, 1], f"Total Debt_{p}"] = 2.5 * raw.loc[0, "marketCap"]

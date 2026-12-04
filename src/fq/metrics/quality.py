@@ -134,14 +134,19 @@ def _gross_margin_held(df: pd.DataFrame, margin: pd.DataFrame) -> pd.Series:
     no period's inflation reaches `PRICING_POWER_MIN_INFLATION` (no cost shock to judge).
 
     Nov 4, 2026: the shock (2022) is the oldest year Yahoo serves, so there is no year before it; the question
-    answered is whether the margin held or was rebuilt since. As the four-year window rolls past it, the figure goes
-    blank and every list test using it passes: review it then.
+    answered is whether the margin held or was rebuilt since. Dec 4, 2026: as the four-year window rolls past it, the
+    cache remembers the report of the highest US inflation it has seen (`Shock_Gross_Margin`, `Shock_Inflation_US`,
+    written by `fetch.remember_shock_margin`); it counts when its inflation is above every period's in the window.
     """
     inflation = pd.DataFrame({p: _col(df, f"Inflation_US_{p}") for p in margin.columns}, index=df.index)
     inflation = inflation.where(margin.notna())
-    peak = inflation.max(axis=1)
+    window_peak = inflation.max(axis=1)
+    remembered = _col(df, "Shock_Inflation_US").where(_col(df, "Shock_Gross_Margin").notna())
+    older = remembered > window_peak.fillna(-np.inf)
+    peak = window_peak.where(~older, remembered)
     usable = (peak >= PRICING_POWER_MIN_INFLATION) & (margin.notna().sum(axis=1) >= 3) & ~df["Financial_Mode"]
-    at_peak = margin.where(inflation.eq(peak, axis=0)).bfill(axis=1).iloc[:, 0]  # newest period at the peak
+    at_peak = margin.where(inflation.eq(window_peak, axis=0)).bfill(axis=1).iloc[:, 0]  # newest period at the peak
+    at_peak = at_peak.where(~older, _col(df, "Shock_Gross_Margin"))
     newest = margin.bfill(axis=1).iloc[:, 0]  # columns run newest first (TTM, Y0, ...)
     return (newest - at_peak).where(usable)
 

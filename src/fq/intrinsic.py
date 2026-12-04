@@ -13,7 +13,12 @@ import math
 
 import pandas as pd
 
-RATE_MIN, RATE_MAX = 6.0, 10.0  # %, USD, nominal (user's choice)
+RATE_MIN, RATE_MAX = 6.0, 10.0  # %, USD, nominal (user's choice); in `grading.value_hash`, so never edited lightly
+# The one yield hurdle of the site (user's choice, Dec 4, 2026, replacing four bars): the 10-year Treasury, at least
+# `HURDLE_FLOOR` (Greenblatt), plus the home country's sovereign spread. The lists named cheap, Boring businesses,
+# Ascending ROIC and The List test their yield against it (`report.screens.hurdle`), and the discount rate starts from
+# it, adding up to `RATE_MAX - RATE_MIN` points for the risk marks (`discount_rate`).
+HURDLE_FLOOR = RATE_MIN
 MARKS = ("earnings_stability", "moat_durability", "balance_sheet", "country_governance", "disruption")
 MARK_MAX = 2  # 0 = low risk, 1 = some, 2 = high
 CASES = ("low", "base", "high")
@@ -30,15 +35,31 @@ def _num(v) -> float:
     return float(out) if pd.notna(out) else math.nan
 
 
-def discount_rate(marks: dict) -> float:
-    """`RATE_MIN` plus an equal step for each point of the five marks: 6% when all are 0, 10% when all are 2."""
+def hurdle(treasury, spread):
+    """The yield to beat, % (a number or a Series): the 10-year Treasury, at least `HURDLE_FLOOR` (a blank Treasury
+    counts as the floor), plus the home country's sovereign spread (a blank or negative one counts as 0, the US)."""
+    t = pd.to_numeric(treasury, errors="coerce")
+    sp = pd.to_numeric(spread, errors="coerce")
+    if isinstance(t, pd.Series) or isinstance(sp, pd.Series):
+        t = t if isinstance(t, pd.Series) else pd.Series(t, index=sp.index, dtype=float)
+        sp = sp if isinstance(sp, pd.Series) else pd.Series(sp, index=t.index, dtype=float)
+        return t.astype(float).fillna(HURDLE_FLOOR).clip(lower=HURDLE_FLOOR) + sp.astype(float).fillna(0.0).clip(
+            lower=0
+        )
+    t = HURDLE_FLOOR if pd.isna(t) else max(HURDLE_FLOOR, float(t))
+    return t + (0.0 if pd.isna(sp) else max(0.0, float(sp)))
+
+
+def discount_rate(marks: dict, base: float = RATE_MIN) -> float:
+    """`base` (the hurdle, `hurdle`; `RATE_MIN` when not given) plus an equal step for each point of the five marks, up
+    to `RATE_MAX - RATE_MIN` points: 6% to 10% at the floor with no country spread."""
     total = 0.0
     for name in MARKS:
         v = _num(marks.get(name))
         if math.isnan(v):
             raise ValueError(f"risk mark missing: {name}")
         total += min(max(v, 0.0), float(MARK_MAX))
-    return RATE_MIN + (RATE_MAX - RATE_MIN) * total / (len(MARKS) * MARK_MAX)
+    return base + (RATE_MAX - RATE_MIN) * total / (len(MARKS) * MARK_MAX)
 
 
 def _reinvested(growth: float, roic: float) -> float:
@@ -77,13 +98,15 @@ def equity_value(case: dict, rate: float, moat: float = math.nan, lender: bool =
     return pv + (0.0 if math.isnan(surplus) else surplus)
 
 
-def value_pass(data: dict, shares_m: float, moat: float = math.nan, lender: bool = False) -> dict:
+def value_pass(
+    data: dict, shares_m: float, moat: float = math.nan, lender: bool = False, base: float = RATE_MIN
+) -> dict:
     """One pass's value per share in USD (`Low`, `Base`, `High`, in order) and `Rate`, from its assumptions
     (`{"marks": {...}, "cases": {"low": {...}, "base": {...}, "high": {...}}}`) and `shares_m` millions of shares.
     ValueError when anything is missing: the pass is then asked again, never guessed."""
     if not shares_m or math.isnan(shares_m) or shares_m <= 0:
         raise ValueError("no share count")
-    rate = discount_rate(data.get("marks") or {})
+    rate = discount_rate(data.get("marks") or {}, base)
     cases = data.get("cases") or {}
     per = {c: equity_value(cases.get(c) or {}, rate, moat, lender) / shares_m for c in CASES}
     return {"Rate": rate, "Low": min(per["low"], per["base"]), "Base": per["base"],
@@ -123,15 +146,15 @@ TRAPS = ("none", "possible", "likely")
 # The guards (user's choice, Nov 29, 2026: a false bargain is the error to avoid, not a missed one). Read from findings
 # already paid for (grades, checks, the record), never from a price; worked out at every report, so a rule can change
 # without a model call. On the first 123 answers the model gave no mark of 2 for disruption and rates of 6.4 to 8.8%.
-WEAK_MOAT, FULL_MOAT, GOOD_MGMT = 3.0, 4.0, 3.5
-SPREAD_SOME, SPREAD_HIGH = 0.5, 1.0  # the home country's sovereign spread, points
+FULL_MOAT, GOOD_MGMT = 4.0, 3.5
 SURPLUS_COUNTED = 0.5  # of a positive surplus, with management at least GOOD_MGMT; none below it
 
 
 def facts(row, scale: float = 1.0) -> dict:
     """What the guards read from a prepared row: grades, the earnings check's topics and normal year, the country, the
-    cycle and the record's average earnings (millions, times `scale` to the exchange rate the answer was given at). A
-    missing grade counts as an ordinary one that earns no benefit."""
+    cycle, the record's average earnings (millions, times `scale` to the exchange rate the answer was given at) and the
+    hurdle the discount rate starts from (`hurdle`, from `Treasury_Yield` and `Sovereign_Spread`). A missing grade
+    counts as an ordinary one that earns no benefit."""
     lender = row.get("Business_Model") in LENDERS
     moat, mgmt = _num(row.get("Grade_Moat")), _num(row.get("Grade_Mgmt"))
     concept = "Net_Income_Clean" if lender else "Owner_Earnings"
@@ -146,22 +169,24 @@ def facts(row, scale: float = 1.0) -> dict:
     except (TypeError, KeyError, ValueError):
         topics = {}
     return {"lender": lender, "moat": 3.0 if math.isnan(moat) else moat, "mgmt": 3.0 if math.isnan(mgmt) else mgmt,
-            "spread": _num(row.get("Sovereign_Spread")), "cyclical": row.get("Cyclical") == True,  # noqa: E712
+            "hurdle": hurdle(row.get("Treasury_Yield"), row.get("Sovereign_Spread")),
+            "cyclical": row.get("Cyclical") == True,  # noqa: E712
             "cycle": topics.get("Cycle"), "ai": topics.get("AI and robotics"),
             "cap": min(caps) if caps else math.nan}  # fmt: skip
 
 
 def guarded(data: dict, f: dict) -> dict:
-    """The assumptions as the arithmetic uses them: the model's, with each risk mark at least what the findings say,
+    """The assumptions as the arithmetic uses them: the model's, with each risk mark at least what the findings say
+    (country risk: management under `GOOD_MGMT`; AI risk: the earnings check's AI topic; a lender's balance sheet),
     earnings at most the record and the earnings check's normal year, a positive surplus cut, and no growth for good
-    below a strong moat (`FULL_MOAT`)."""
+    below a strong moat (`FULL_MOAT`). One guard per risk (user's choice, Dec 4, 2026): the sovereign spread is in the
+    hurdle the rate starts from, the earnings cap prices the cycle and the missing growth for good prices a weak moat,
+    so none of them also floors its mark (they did: country, earnings stability, moat durability)."""
     m = {k: _num((data.get("marks") or {}).get(k)) for k in MARKS}
     floor = {
-        "moat_durability": 2 if f["moat"] <= WEAK_MOAT else 1 if f["moat"] < FULL_MOAT else 0,
-        "country_governance": max(
-            2 if f["spread"] >= SPREAD_HIGH else 1 if f["spread"] >= SPREAD_SOME else 0, int(f["mgmt"] < GOOD_MGMT)
-        ),
-        "earnings_stability": int(f["cyclical"] or f["cycle"] in ("caution", "fail")),
+        "moat_durability": 0,
+        "country_governance": int(f["mgmt"] < GOOD_MGMT),
+        "earnings_stability": 0,
         "disruption": {"caution": 1, "fail": 2}.get(f["ai"], 0),
         "balance_sheet": int(f["lender"]),
     }
@@ -183,15 +208,14 @@ def guarded_pass(data: dict, shares_m: float, f: dict) -> dict:
     """`value_pass` on the guarded assumptions, and never above what the model's own figures give at the guarded rate:
     where growth costs more than it earns, dropping it would raise the value."""
     safe = guarded(data, f)
-    out = value_pass(safe, shares_m, f["moat"], f["lender"])
-    plain = value_pass({**data, "marks": safe["marks"]}, shares_m, f["moat"], f["lender"])
+    base = f.get("hurdle", RATE_MIN)
+    out = value_pass(safe, shares_m, f["moat"], f["lender"], base)
+    plain = value_pass({**data, "marks": safe["marks"]}, shares_m, f["moat"], f["lender"], base)
     return {"Rate": out["Rate"], **{k: min(out[k], plain[k]) for k in ("Low", "Base", "High")}, "Data": safe}
 
 
 TRAP_TOPICS = ("secular_decline", "flattered_earnings", "value_never_arrives", "debt_funding", "poor_reinvestment",
                "obsolescence", "accounting")  # fmt: skip
-TRAP_MANY = 3  # this many topics at least possible in both passes are a likely trap together
-TRAP_PAIR = frozenset({"secular_decline", "value_never_arrives"})  # so are these two: shrinking, and kept from owners
 
 
 def trap_marks(data: dict) -> dict[str, str] | None:
@@ -205,17 +229,17 @@ def trap_marks(data: dict) -> dict[str, str] | None:
 
 def trap_of(one: dict, two: dict) -> tuple[str | None, str]:
     """The trap verdict worked out from both passes' seven marks (user's choice, Nov 29, 2026: asked for one verdict the
-    model said "possible" to 7 of 8, Want Want included). Likely: any topic, or a pass's own verdict, likely; or
-    `TRAP_MANY` topics, or both of `TRAP_PAIR`, at least possible in both passes. Possible: any topic is. The reason is
-    the worse pass's. None unless both passes gave every mark."""
+    model said "possible" to 7 of 8, Want Want included). Likely: any topic, or a pass's own verdict, likely. Possible:
+    any topic is. The reason is the worse pass's. None unless both passes gave every mark. Dec 4, 2026 (user's choice):
+    "possible" marks no longer add up to likely (three in both passes, or decline with value kept from owners made 34
+    of 122 likely, the low case and the guards already pricing the same doubts; 2 now)."""
     marks = [trap_marks(d) for d in (one, two)]
     if any(m is None for m in marks):
         return None, ""
     said = [(str(d.get("trap") or "").strip().lower(), str(d.get("trap_reason") or "").strip()) for d in (one, two)]
     reason = max(said, key=lambda x: TRAPS.index(x[0]) if x[0] in TRAPS else 0)[1]
     every = [v for m in marks for v in m.values()]
-    both = {t for t in TRAP_TOPICS if all(m[t] != "none" for m in marks)}
-    if "likely" in every or any(v == "likely" for v, _ in said) or len(both) >= TRAP_MANY or both >= TRAP_PAIR:
+    if "likely" in every or any(v == "likely" for v, _ in said):
         return "likely", reason
     return ("possible" if "possible" in every or any(v == "possible" for v, _ in said) else "none"), reason
 

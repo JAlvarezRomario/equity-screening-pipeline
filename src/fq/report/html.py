@@ -25,7 +25,6 @@ from fq.report.highlights import (
     TABS,
     THE_LIST_CASH_MGMT,
     THE_LIST_MIN_GRADE,
-    THE_LIST_MIN_GRADE_SUM,
     THE_LIST_MIN_SCORE,
     THE_LIST_N,
     THE_LIST_SOURCES,
@@ -89,7 +88,8 @@ TOP_LIST_NOTE = ("Scores are percentiles (0 to 100). Every list leaves out suspe
                  "profitable operating companies only; banks, insurers, REITs and utilities are judged against their "
                  "own kind in the By kind lists, holdings in Compounding below NAV. Cheap and good, Cheapest and Best "
                  "businesses are score rankings; the two named cheap also ask an owner yield on the share price above "
-                 "{cheap_yield}% plus the home country's sovereign spread. Compounding below NAV and Below fire-sale value "
+                 "the higher of {cheap_yield}% and the 10-year Treasury, plus the home country's sovereign spread (the site's one "
+                 "hurdle). Compounding below NAV and Below fire-sale value "
                  "ask a price below an estimate of the net assets instead. The other lists keep the best {top} of the "
                  "combined ranking (of their own kind, for By kind). An AI "
                  "model (Gemini) then grades each listed company's moat and management from 1 to 5, from its own "
@@ -152,11 +152,11 @@ def _rule_values(cfg: Settings, hurdle: float, has_bench: bool, borrow_rate: flo
             f"{y} for {', '.join(sorted(only)).lower()}" for y, _, only in dividend_record.recessions() if only
         ),
         "min_pass": MIN_ALL_PASS, "the_list_n": THE_LIST_N, "the_list_grade": g(THE_LIST_MIN_GRADE),
-        "the_list_grade_sum": g(THE_LIST_MIN_GRADE_SUM), "the_list_cash_mgmt": g(THE_LIST_CASH_MGMT),
+        "the_list_cash_mgmt": g(THE_LIST_CASH_MGMT),
         "the_list_score": g(THE_LIST_MIN_SCORE),
         "the_list_sources": ", ".join(list_label(n) for n in THE_LIST_SOURCES[:-1])
         + " or " + list_label(THE_LIST_SOURCES[-1]),
-        "rate_min": g(intrinsic.RATE_MIN), "rate_max": g(intrinsic.RATE_MAX),
+        "rate_span": g(intrinsic.RATE_MAX - intrinsic.RATE_MIN),
         "wide_spread": g(intrinsic.WIDE_SPREAD),
         "reit_cover": g(sc.REIT_MIN_INTEREST_COVER), "reit_net_debt": g(sc.REIT_MAX_NET_DEBT_EBIT),
         "utility_cover": g(sc.UTILITY_MIN_INTEREST_COVER), "utility_net_debt": g(sc.UTILITY_MAX_NET_DEBT_EBIT),

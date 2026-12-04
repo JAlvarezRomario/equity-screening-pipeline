@@ -37,6 +37,16 @@ def test_the_rate_is_always_between_six_and_ten():
         intrinsic.discount_rate({})
 
 
+def test_the_rate_starts_from_the_one_hurdle():
+    # Dec 4, 2026: the Treasury, at least 6%, plus the country's sovereign spread, then up to 4 points of risk marks.
+    assert intrinsic.hurdle(4.86, 0.0) == 6.0 and intrinsic.hurdle(7.0, 1.5) == 8.5
+    assert intrinsic.hurdle(float("nan"), None) == 6.0 and intrinsic.hurdle(5.0, -0.3) == 6.0
+    rows = intrinsic.hurdle(pd.Series([4.0, 6.5]), pd.Series([2.0, float("nan")]))
+    assert rows.tolist() == [8.0, 6.5]
+    assert intrinsic.discount_rate(dict.fromkeys(intrinsic.MARKS, 2), base=8.5) == 12.5
+    assert intrinsic.discount_rate(dict.fromkeys(intrinsic.MARKS, 0), base=8.5) == 8.5
+
+
 def test_flat_earnings_are_a_perpetuity_and_growth_is_paid_for():
     assert intrinsic.equity_value(FLAT, 8.0) == pytest.approx(1250.0)  # 100 / 8%
     grown = FLAT | {"growth_1_5": 5.0, "growth_6_10": 5.0, "growth_terminal": 2.0}
@@ -99,15 +109,12 @@ def test_the_margin_takes_the_lower_pass_and_follows_the_price_and_the_exchange_
 
 
 def _facts(**over):
-    return {"lender": False, "moat": 4.5, "mgmt": 4.0, "spread": 0.0, "cyclical": False, "cycle": "ok", "ai": "ok",
+    return {"lender": False, "moat": 4.5, "mgmt": 4.0, "hurdle": 6.0, "cyclical": False, "cycle": "ok", "ai": "ok",
             "cap": math.nan} | over  # fmt: skip
 
 
 @pytest.mark.parametrize("over, mark, at_least", [
-    ({"moat": 3.0}, "moat_durability", 2), ({"moat": 3.5}, "moat_durability", 1),
-    ({"spread": 0.6}, "country_governance", 1), ({"spread": 1.6}, "country_governance", 2),
-    ({"mgmt": 3.0}, "country_governance", 1), ({"cyclical": True}, "earnings_stability", 1),
-    ({"cycle": "caution"}, "earnings_stability", 1), ({"ai": "caution"}, "disruption", 1),
+    ({"mgmt": 3.0}, "country_governance", 1), ({"ai": "caution"}, "disruption", 1),
     ({"ai": "fail"}, "disruption", 2), ({"lender": True}, "balance_sheet", 1),
 ])  # fmt: skip
 def test_a_risk_mark_is_at_least_what_the_findings_say(over, mark, at_least):
@@ -117,6 +124,21 @@ def test_a_risk_mark_is_at_least_what_the_findings_say(over, mark, at_least):
     assert got[mark] == at_least and sum(got.values()) == at_least
     high = _data() | {"marks": dict.fromkeys(intrinsic.MARKS, 2)}
     assert intrinsic.guarded(high, _facts(**over))["marks"][mark] == 2  # never lowered
+
+
+@pytest.mark.parametrize("over", [{"moat": 3.0}, {"moat": 3.5}, {"cyclical": True}, {"cycle": "caution"}])
+def test_risks_priced_elsewhere_do_not_also_floor_a_mark(over):
+    # Dec 4, 2026: a weak moat already loses growth for good, a cycle meets the earnings cap; one guard per risk.
+    data = _data() | {"marks": dict.fromkeys(intrinsic.MARKS, 0)}
+    assert intrinsic.guarded(data, _facts(**over))["marks"] == dict.fromkeys(intrinsic.MARKS, 0)
+
+
+def test_the_country_spread_raises_the_rate_not_the_mark():
+    data = _data() | {"marks": dict.fromkeys(intrinsic.MARKS, 0)}
+    assert intrinsic.guarded(data, _facts(hurdle=8.0))["marks"]["country_governance"] == 0
+    home = intrinsic.guarded_pass(data, 100.0, _facts())
+    risky = intrinsic.guarded_pass(data, 100.0, _facts(hurdle=8.0))
+    assert home["Rate"] == 6.0 and risky["Rate"] == 8.0 and risky["Base"] < home["Base"]
 
 
 def test_earnings_surplus_and_growth_for_good_are_guarded_and_claims_count_in_full():
@@ -172,11 +194,11 @@ def _marks(trap="none", reason="", **topics):
     ({"trap": "likely"}, {}, "likely"),
     ({"trap": "possible"}, {"trap": "possible"}, "possible"),
     (dict.fromkeys(("accounting", "debt_funding"), "possible"), dict.fromkeys(("accounting", "debt_funding"), "possible"), "possible"),
+    # Dec 4, 2026: "possible" marks no longer add up to likely, however many both passes share.
     (dict.fromkeys(("accounting", "debt_funding", "obsolescence"), "possible"),
-     dict.fromkeys(("accounting", "debt_funding", "obsolescence"), "possible"), "likely"),
-    (dict.fromkeys(("accounting", "debt_funding", "obsolescence"), "possible"), {"accounting": "possible"}, "possible"),
-    (dict.fromkeys(intrinsic.TRAP_PAIR, "possible"), dict.fromkeys(intrinsic.TRAP_PAIR, "possible"), "likely"),
-    (dict.fromkeys(intrinsic.TRAP_PAIR, "possible"), {"secular_decline": "possible"}, "possible"),
+     dict.fromkeys(("accounting", "debt_funding", "obsolescence"), "possible"), "possible"),
+    (dict.fromkeys(("secular_decline", "value_never_arrives"), "possible"),
+     dict.fromkeys(("secular_decline", "value_never_arrives"), "possible"), "possible"),
 ])  # fmt: skip
 def test_the_trap_verdict_is_worked_out_from_both_passes_marks(one, two, verdict):
     assert intrinsic.trap_of(_marks(**one), _marks(**two))[0] == verdict

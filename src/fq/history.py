@@ -48,6 +48,8 @@ def lag_raw(raw: pd.DataFrame, lag: int, cfg: Settings) -> pd.DataFrame:
         else:
             moved[col] = pd.Series(np.nan, index=raw.index, dtype=object if raw[col].dtype == object else float)
     out[list(moved)] = pd.DataFrame(moved, index=raw.index)
+    # The remembered inflation-shock margin (`fetch.remember_shock_margin`) may be newer than the lagged window.
+    out = out.drop(columns=[c for c in out.columns if c.startswith("Shock_")])
     return out
 
 

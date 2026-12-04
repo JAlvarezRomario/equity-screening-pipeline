@@ -206,6 +206,19 @@ def sovereign_spread(country) -> float:
     return 0.0 if spread is None else max(0.0, spread - table.get(industry_key("United States"), 0.0))
 
 
+@cache
+def debt_cost_floors() -> dict[str, float]:
+    """Statement currency (upper case) -> debt-cost floor (%) from `lists/debt_cost_floor.txt`; a currency not listed
+    takes `Settings.debt_cost_floor` (`metrics.capital._value_base`)."""
+    table = {}
+    for line in _read_lines("debt_cost_floor.txt"):
+        entry = line.split("#")[0].strip()
+        if ":" in entry:
+            currency, floor = entry.split(":", 1)
+            table[currency.strip().upper()] = float(floor)
+    return table
+
+
 def share_classes() -> dict[str, tuple[str, float]]:
     """Linked share classes from `lists/share_classes.txt`: ticker -> (sister ticker, sister/own ratio)."""
     links = {}

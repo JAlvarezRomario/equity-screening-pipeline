@@ -16,7 +16,11 @@ from test_grading import _graded, _grading_row
 
 
 def _ranked(cfg):
-    return apply_dual_ranking(calculate_metrics(make_raw(cfg), cfg), cfg)
+    # The List needs its tests to have had data (Dec 4, 2026); the synthetic statements hold no inflation shock.
+    ranked = apply_dual_ranking(calculate_metrics(make_raw(cfg), cfg), cfg)
+    return ranked.assign(Gross_Margin_Held=ranked["Gross_Margin_Held"].fillna(0.5),
+                         Accruals=ranked["Accruals"].fillna(2.0),
+                         FCF_Positive_Share=ranked["FCF_Positive_Share"].fillna(100.0))  # fmt: skip
 
 
 def _answer(verdict="pass", tag=None, topics=None):
@@ -397,7 +401,8 @@ def test_the_list_leaves_out_banks_insurers_and_reits(monkeypatch):
                                                                                          Grade_Mgmt=3.5))  # fmt: skip
     df = pd.DataFrame({"Ticker": ["OP", "BK", "IN", "RE", "V"], "EPV_Per_Share_Yield": [7.0, 9.0, 8.0, 7.5, 6.5],
                        "Business_Model": ["operating", "bank", "insurer", "operating", "client_cash"],
-                       "Rank_Group": [None, "financial", "financial", "real_estate", None]})  # fmt: skip
+                       "Rank_Group": [None, "financial", "financial", "real_estate", None],
+                       "Accruals": 2.0, "FCF_Positive_Share": 100.0, "Gross_Margin_Held": 0.5})  # fmt: skip
     assert hl.the_list(df, 200)["Ticker"].tolist() == ["OP", "V"]
 
 
@@ -415,7 +420,8 @@ def _sources(monkeypatch, frames):
 
 def _row(ticker, yield_, moat=3.5, mgmt=3.5, grade=True, check=True, **more):
     return {"Ticker": ticker, "EPV_Per_Share_Yield": yield_, "Grade_Moat": moat, "Grade_Mgmt": mgmt,
-            "Grade_Pass": grade, "Check_Pass": check, "Business_Model": "operating", "Rank_Group": "ranked", **more}  # fmt: skip
+            "Grade_Pass": grade, "Check_Pass": check, "Business_Model": "operating", "Rank_Group": "ranked",
+            "Accruals": 2.0, "FCF_Positive_Share": 100.0, "Gross_Margin_Held": 0.5, **more}  # fmt: skip
 
 
 def test_the_list_holds_one_grade_floor_and_a_failed_check_anywhere_keeps_a_company_out(monkeypatch):
@@ -455,10 +461,10 @@ def test_the_list_is_in_combined_rank_order_with_both_scores_at_least_the_median
     assert out.set_index("Ticker").loc["NORANK", "The_List_Why"] == "Compounding below NAV #2"
 
 
-def test_the_list_shows_the_best_twenty_five_from_its_five_sources_with_both_grades_above_3(monkeypatch):
+def test_the_list_shows_the_best_twenty_five_from_its_sources_with_both_grades_at_least_3(monkeypatch):
     # Nov 11, 2026 (user's choice): Boring businesses and Income feed it again; the raw scores still do not.
     rows = pd.DataFrame([_row(f"T{i}", 40.0 - i) for i in range(30)])
-    rows = pd.concat([rows, pd.DataFrame([_row("LOW", 99.0, moat=3.25, mgmt=3.0)])], ignore_index=True)
+    rows = pd.concat([rows, pd.DataFrame([_row("LOW", 99.0, moat=3.25, mgmt=2.75)])], ignore_index=True)
     boring = pd.DataFrame([_row("BORING", 98.0)])
     raw = pd.DataFrame([_row("RAW", 97.0)])
     hl = _sources(monkeypatch, {"Compounders": rows, "Shortlist": boring, "Income": boring, "Cheapest": raw})
@@ -562,23 +568,32 @@ def test_the_list_names_each_list_and_the_place_that_earned_the_seat(monkeypatch
     assert why["A"] == "Cheap and good #1" and why["B"] == "Cheap and good #2 · Compounding below NAV #1"
 
 
-def test_the_list_asks_every_member_the_bond_plus_country_risk_grades_above_3_no_ai_risk_nothing_breaking(monkeypatch):
+def test_the_list_asks_every_member_the_hurdle_grades_at_least_3_no_ai_risk_nothing_breaking(monkeypatch):
     # User's choices, Nov 10, 2026: the raw-score lists no longer feed it; every member, whatever its source, earns at
-    # least the 10-year Treasury plus its country's sovereign spread on the share price (Compounders get up to 1.5 pp
-    # credit for per-share compounding), clears the grade floor (both >= 3.0, sum >= 6.5), is past the AI screen, and
+    # least the site's one hurdle on the share price (Dec 4, 2026: the 10-year Treasury, at least 6%, plus its
+    # country's sovereign spread; no credit for compounding), clears the grade floor (both >= 3.0; Dec 4, 2026: no sum above 6), is past the AI screen, and
     # nothing is breaking now; a fallen share is no reason.
     cheap = pd.DataFrame([_row("OK", 9.0), _row("THIN", 4.4), _row("BLANK", None), _row("THREE", 8.0, moat=3.0, mgmt=3.0),
                           _row("SOFT", 8.5, industry="Software - Application"), _row("FELL", 8.2, Momentum_6M=-25.0),
                           _row("RISKY", 5.0, Sovereign_Spread=1.0), _row("BREAKS", 7.5, EPS_Rev_90d=-20.0),
                           _row("SALES", 7.2, Revenue_Change_Recent=-12.0)]).assign(Treasury_Yield=4.5)  # fmt: skip
-    comp = pd.DataFrame([_row("GROWS", 4.2), _row("BOND", 4.8),
+    comp = pd.DataFrame([_row("GROWS", 4.2), _row("BOND", 6.2), _row("UNDER_SIX", 5.5),
                          _row("COMP_GROW", 4.0, Per_Share_Compounding=10.0)]).assign(Treasury_Yield=4.5)  # fmt: skip
     raw = pd.DataFrame([_row("QUALITY", 12.0), _row("VALUE", 11.0)])
     sources = {"Cheap and good": cheap, "Compounders": comp, "Best businesses": raw, "Cheapest": raw}
     hl = _sources(monkeypatch, sources)
-    assert hl.the_list(pd.DataFrame(), 20)["Ticker"].tolist() == ["OK", "FELL", "BOND"]  # no rank: yield order
+    assert hl.the_list(pd.DataFrame(), 20)["Ticker"].tolist() == ["OK", "FELL", "THREE", "BOND"]  # no rank: yield order
     hl = _sources(monkeypatch, {"Cheap and good": cheap.assign(Treasury_Yield=7.5)})
-    assert hl.the_list(pd.DataFrame(), 20)["Ticker"].tolist() == ["OK", "FELL"]  # the bond moves the floor
+    assert hl.the_list(pd.DataFrame(), 20)["Ticker"].tolist() == ["OK", "FELL", "THREE"]  # the bond moves the floor
+
+
+def test_the_list_asks_every_test_it_relies_on_to_have_had_data(monkeypatch):
+    # Dec 4, 2026: a blank passes elsewhere; on The List it fails, except Beneish M (a data gap for a third).
+    nan = float("nan")
+    rows = pd.DataFrame([_row("FULL", 9.0), _row("NO_BENEISH", 8.8, Beneish_M=nan), _row("NO_ACCRUALS", 8.6, Accruals=nan),
+                         _row("NO_FCF", 8.4, FCF_Positive_Share=nan), _row("NO_MARGIN", 8.2, Gross_Margin_Held=nan)])  # fmt: skip
+    hl = _sources(monkeypatch, {"Cheap and good": rows.assign(Treasury_Yield=4.5)})
+    assert hl.the_list(pd.DataFrame(), 20)["Ticker"].tolist() == ["FULL", "NO_BENEISH"]
 
 
 def test_the_lists_mix_sets_its_shares_against_the_markets():

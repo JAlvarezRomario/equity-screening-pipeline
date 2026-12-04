@@ -70,3 +70,25 @@ def report(df: pd.DataFrame, cfg: S.Settings) -> list[str]:
     for message in warnings:
         log.warning(message)
     return warnings
+
+
+# Dec 4, 2026: `Gross_Margin_Held` needs a cost shock (US inflation >= 4%) in the window or remembered
+# (`fetch.remember_shock_margin`); blank, the list tests that read it pass everyone.
+PRICING_POWER_MIN_COVERAGE = 0.8
+
+
+def pricing_power_coverage(metrics: pd.DataFrame) -> float | None:
+    """Of the companies with a gross margin series (3 or more, `Gross_Margin_StdDev`, not financial), the share with a
+    `Gross_Margin_Held`; None when none has a series."""
+    if "Gross_Margin_Held" not in metrics.columns or "Gross_Margin_StdDev" not in metrics.columns:
+        return None
+    base = metrics["Gross_Margin_StdDev"].notna()
+    return float(metrics.loc[base, "Gross_Margin_Held"].notna().mean()) if base.any() else None
+
+
+def warn_pricing_power(metrics: pd.DataFrame) -> None:
+    """Log a warning when `pricing_power_coverage` falls under `PRICING_POWER_MIN_COVERAGE`."""
+    share = pricing_power_coverage(metrics)
+    if share is not None and share < PRICING_POWER_MIN_COVERAGE:
+        log.warning("Gross margin through inflation known for only %.0f%% of companies with margins: the lists' "
+                    "pricing-power test passes the rest untested (docs/method-notes.md)", share * 100)  # fmt: skip

@@ -24,7 +24,9 @@ reasons for it. The docstrings are the source of truth for each function.
 The design rests on three choices:
 
 1. **The scores are deterministic and auditable; AI stays at the edge.** Every score is arithmetic on reported
-   figures. An LLM grade only reorders what the lists show, and a test fails if the scoring code imports the LLM.
+   figures. AI judgements (a moat and management grade, checks of the numbers, estimates of net assets and of value per
+   share) decide which companies the lists show and order three of them, but never enter a score or rank, and a test
+   fails if the scoring code imports the LLM.
 2. **The pipeline is incremental and fault tolerant.** A planner fetches a company only when a report is due, its data is
    incomplete or more than 90 days old, within a per-run budget. Writes are atomic, and an optional stage that fails never blocks the site.
 3. **Evaluation is fixed in advance.** Each run's scores are tagged with a hash of the scoring code, and a
@@ -35,8 +37,8 @@ The design rests on three choices:
 | Benchmark | 11k+ tickers from 50+ index and market lists, about 70 countries |
 | Raw cache | 11k+ companies × about 480 columns (under 50 MB of parquet) |
 | Ranked table | 10k+ companies × about 870 columns |
-| Code | about 12,000 lines of Python, plus about 400 offline tests |
-| LLM spend so far | under $50, for about 400 graded companies |
+| Code | about 17,000 lines of Python, plus about 580 offline tests |
+| LLM spend so far | about $190: 1,100 graded companies, 2,300 checks of the numbers, 120 value estimates |
 
 ## System context
 
@@ -86,10 +88,10 @@ flowchart TB
     RAW -->|"copy per run date"| RA[("<code>snapshots/raw/</code><br/>dated archive")]
     CORE -->|"overwrite"| RK[("<code>ranked_‹label›.parquet</code><br/>1 row / ticker · ~870 cols")]
     CORE -->|"one per run date"| SN[("<code>snapshots/</code><br/>scores + method hash")]
-    RK --> HL["<code>highlights</code><br/>the 13 lists"]
+    RK --> HL["<code>highlights</code><br/>the 15 lists"]
     HL --> GR["<code>grading</code>"]
     GR <-->|"only when due"| GM(["Gemini"])
-    GR -->|"upsert"| GD[("<code>grades.parquet</code><br/>1 row / ticker")]
+    GR -->|"upsert"| GD[("<code>grades</code> · <code>checks</code> · <code>intrinsic</code><br/>parquet, 1 row / ticker (and kind)")]
     GD -->|"orders the lists,<br/>never the scores"| HL
     HL -->|"frozen once"| FW["<code>forward</code>"]
     Y -->|"month-end prices"| FW
@@ -166,8 +168,9 @@ sequenceDiagram
     Note over S: unchanged pages<br/>skipped
     opt benchmark, online, API key set
         P->>G: grade due (at most 60)
-        G->>Gm: 2 passes + synthesis
-        G->>D: grades.parquet
+        G->>Gm: grade: 2 passes + synthesis
+        G->>Gm: check of the numbers or the book
+        G->>D: grades, checks
         P->>S: rebuild changed pages
     end
     P->>D: published lists
@@ -192,8 +195,8 @@ Every command and option: `uv run fq --help`.
 
 ## Data model
 
-**Eight datasets. Two are protected:** the grades, which cost money to rebuild, and the forward test, which
-cannot be re-run once Yahoo drops a delisted company.
+**Ten datasets. Four are protected:** the grades, the checks and the value estimates, which cost money to rebuild,
+and the forward test, which cannot be re-run once Yahoo drops a delisted company.
 
 ```mermaid
 erDiagram
@@ -201,6 +204,8 @@ erDiagram
     RAW ||--o{ RAW_ARCHIVE : "copied per run date"
     RANKED ||--o{ SNAPSHOT : "scores per run date"
     RANKED ||--o| GRADE : "listed companies graded"
+    RANKED ||--o{ CHECK : "earnings or book checked"
+    RANKED ||--o| VALUE : "value per share estimated"
     GRADE ||--o| GRADE_GATE : "frozen with the cohort"
     COHORT }o--o{ LEDGER : "joined on Ticker"
     RAW {
@@ -238,6 +243,19 @@ erDiagram
         float Cost_USD
         datetime Graded_At
     }
+    CHECK {
+        string Ticker PK
+        string Kind PK "earnings or book"
+        bool Pass
+        float NAV_Base "book check only"
+        string Check_Hash
+    }
+    VALUE {
+        string Ticker PK
+        string Data_1 "appraiser's assumptions"
+        string Data_2 "sceptic's assumptions"
+        string Value_Hash
+    }
     GRADE_GATE {
         string Ticker PK
         bool Passes
@@ -264,8 +282,10 @@ erDiagram
 | RANKED | `data/ranked_<label>.parquet` | 10k+ rows | overwritten every rank | derived, rebuildable |
 | RAW_ARCHIVE | `data/snapshots/raw/<date>.parquet` | one file per date | one per run day | kept, so old dates can be rescored |
 | SNAPSHOT | `data/snapshots/<label>_<date>.parquet` | one file per date | one per day; a same-day run replaces it | kept |
-| GRADE | `data/grades.parquet` | about 400 rows | upsert when due, saved per company | kept: costly to rebuild |
-| GRADE_GATE, COHORT | `data/forward/` | about 400 rows each | frozen once | **never deleted** |
+| GRADE | `data/grades.parquet` | about 1,100 rows | upsert when due, saved per company | kept: costly to rebuild |
+| CHECK | `data/checks.parquet` | about 2,300 rows (ticker, kind) | upsert when due | kept: costly to rebuild |
+| VALUE | `data/intrinsic.parquet` | about 120 rows | by hand (`fq value`), capped in dollars | kept: costly to rebuild |
+| GRADE_GATE, CHECK_GATE, COHORT | `data/forward/` | one row per member | frozen once, Dec 30, 2026 | **never deleted** |
 | LEDGER | `data/forward/ledger.parquet` | one row per holding and month | appended each month-end | **never deleted** |
 
 Periods are relative (`TTM`, `Y0` = latest annual report, `Y1`, ...); real dates live in `PeriodEnd_<period>`. No
@@ -318,15 +338,16 @@ Gemini SDK is imported only inside the one function that calls it.
 
 ## The LLM boundary
 
-**The model grades; it does not score.**
+**The model judges; it does not score.**
 
 | Aspect | Design |
 |---|---|
 | Input | The company's description and statements, never its price, yields or the system's conclusions (scores, ranks, badges), so the grade judges the business, not the stock |
 | Process | Two independent grading passes (`gemini-4-argon`) averaged, then a synthesis by a cheaper model (`gemini-4-hydrogen`) |
-| Output | Moat and Management, 1 to 5. A gate keeps a company at the top of its list or moves it to the bottom. Scores and ranks are untouched |
-| Value per share | Two passes (appraiser, sceptic) give assumptions and risk marks, shown no price and given no search; `intrinsic.py` does the arithmetic; the lower value sets the margin of safety, which follows the price with no model call. It orders one list and enters no score |
-| Caching | One row per company, keyed on `Prompt_Hash` (prompt, models, passes, page format). Redone only when that hash, the latest annual report or the one-year age limit says so |
+| Output | Moat and Management, 1 to 5. A company below the bar stays on its list, shaded in a fold under it. Scores and ranks are untouched |
+| Checks of the numbers | One pass per listed company that clears the grade: are the earnings a normal year (cycle, one-offs, AI risk, idle cash), or does the book hold (with a fire-sale, going-concern and buyer's estimate of the net assets)? A fail shades the row like a grade fail; the net-asset estimate gates and orders the two discount-to-NAV lists |
+| Value per share | Two passes (appraiser, sceptic) give assumptions and risk marks, shown no price and given no search; `intrinsic.py` does the arithmetic; the lower value sets the margin of safety, which follows the price with no model call. The discount rate starts from the site's one yield hurdle. It orders one list and enters no score |
+| Caching | One row per company (and check kind), keyed on a hash of prompt, models, passes and input format. Redone only when that hash, the latest annual report or the one-year age limit says so |
 | Cost control | At most 60 grades per run, a `--dry-run` estimate before spending, tokens and `Cost_USD` stored per company; rewording the synthesis never re-runs the costly passes |
 
 
@@ -377,7 +398,7 @@ Gemini SDK is imported only inside the one function that calls it.
 ## Operations and testing
 
 - **Environment:** `uv` with a locked `uv.lock` (yfinance pinned); lint and format with Ruff.
-- **Tests:** about 400 tests on synthetic data, with no network. They cover method rules, extraction edge cases taken
+- **Tests:** about 580 tests on synthetic data, with no network. They cover method rules, extraction edge cases taken
   from real failures, the layer rules, agreement between the front page and company pages, and forward-test
   accounting.
 - **Schedule:** a monthly job refreshes prices and adds the month-end to the forward test. Deploying is always by

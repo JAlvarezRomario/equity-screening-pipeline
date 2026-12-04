@@ -463,7 +463,8 @@ class Settings:
     # Cash a business needs to operate (% of revenue); only the rest is spare and counts at face in Value.
     operating_cash_pct: float = 2.0
     # Debt counts at face in Value as far as its interest left the flows (`metrics.capital._value_base`): fully at an
-    # implied rate of at least this %, in proportion below it (5% of companies with debt pay under 1.8%).
+    # implied rate of at least this %, in proportion below it (5% of companies with debt pay under 1.8%). The ceiling:
+    # currencies whose borrowers pay less have a lower floor in `lists/debt_cost_floor.txt` (Dec 4, 2026).
     debt_cost_floor: float = 1.5
     # Value percentiles: this share within the company's Yahoo sector, the rest across the market; sectors with
     # fewer reference companies use the market only. 0 = market only (user's choice, Oct 20, 2026: the same owner

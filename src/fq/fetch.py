@@ -875,9 +875,56 @@ def fetch_universe(
             new[col] = pd.to_numeric(new[col], errors="coerce").mul(100).round(2)
 
     if existing is not None and not existing.empty:
+        if not new.empty:
+            new = remember_shock_margin(new, existing, inflation.table(cfg.data_dir / "inflation.json"), cfg)
         keep = existing[~existing["Ticker"].isin(new.get("Ticker", []))]
         new = pd.concat([keep, new], ignore_index=True)
     return new
+
+
+# The gross margin of the year US inflation peaked (Dec 4, 2026, user's choice): `metrics.quality._gross_margin_held`
+# compares today's margin with it. Yahoo serves about four annual reports, so the 2022 shock leaves the window with the
+# FY2026 reports; the cache keeps it from the row it replaces instead. Ratios, so the currency and its rate cancel.
+SHOCK_COLUMNS = ("Shock_Gross_Margin", "Shock_Inflation_US", "Shock_PeriodEnd")
+_HALF_YEAR = pd.Timedelta(days=182)  # a fiscal year is the calendar year it mostly covers, as `metrics.inflation`
+
+
+def _shock_candidates(row: pd.Series, series: dict, cfg: S.Settings) -> list[tuple[float, float, pd.Timestamp]]:
+    """(US inflation, gross margin %, period end) of each annual report in `row` and of its remembered shock."""
+    out = []
+    for p in cfg.annual_years:
+        end = pd.to_datetime(row.get(f"PeriodEnd_{p}"), errors="coerce")
+        gp, rev = _num(row.get(f"Gross Profit_{p}")), _num(row.get(f"Total Revenue_{p}"))
+        if pd.isna(end) or not (rev and rev > 0) or gp is None or np.isnan(gp):
+            continue
+        us = inflation.rate(series, "USD", int((end - _HALF_YEAR).year))
+        if us is not None:
+            out.append((us / 100, gp * 100 / rev, end))
+    margin, us = _num(row.get("Shock_Gross_Margin")), _num(row.get("Shock_Inflation_US"))
+    end = pd.to_datetime(row.get("Shock_PeriodEnd"), errors="coerce")
+    if margin is not None and us is not None and not (np.isnan(margin) or np.isnan(us)) and pd.notna(end):
+        out.append((us, margin, end))
+    return out
+
+
+def remember_shock_margin(new: pd.DataFrame, existing: pd.DataFrame | None, series: dict, cfg: S.Settings):
+    """`new` with `SHOCK_COLUMNS`: the annual report with the highest US inflation among those of the fetched row,
+    of the cached row it replaces (`existing`) and the shock that row remembered; the newest such report on a tie. A
+    company with no gross profit keeps them blank."""
+    old = (
+        {}
+        if existing is None or existing.empty
+        else {t: r for t, r in zip(existing["Ticker"], existing.to_dict("records"), strict=True)}
+    )
+    picked = []
+    for row in new.to_dict("records"):
+        found = _shock_candidates(pd.Series(row), series, cfg)
+        if row.get("Ticker") in old:
+            found += _shock_candidates(pd.Series(old[row["Ticker"]]), series, cfg)
+        best = max(found, key=lambda x: (x[0], x[2])) if found else (np.nan, np.nan, pd.NaT)
+        picked.append({"Shock_Gross_Margin": best[1], "Shock_Inflation_US": best[0], "Shock_PeriodEnd": best[2]})
+    shock = pd.DataFrame(picked, index=new.index)
+    return pd.concat([new.drop(columns=[c for c in SHOCK_COLUMNS if c in new.columns]), shock], axis=1)
 
 
 def _price_history(tickers: list[str]) -> tuple[pd.DataFrame, ...]:

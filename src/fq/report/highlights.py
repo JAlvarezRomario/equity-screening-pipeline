@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from fq import grading, intrinsic
-from fq.fx import FALLBACK_BORROW_RATE, FALLBACK_TREASURY_YIELD, get_borrow_rate, get_treasury_yield
+from fq.fx import FALLBACK_BORROW_RATE, get_borrow_rate, get_treasury_yield
 from fq.metrics.capital import NCAV_EXCLUDED_INDUSTRIES
 from fq.ranking import top_n
 from fq.report import screens as sc
@@ -207,7 +207,6 @@ THE_LIST = "The List"
 THE_LIST_SOURCES = ("Cheap and good", "Shortlist", "Compounders", "Ascending ROIC", "Income", "Below book")
 THE_LIST_N = 25  # a row cap, not a target (Nov 10, 2026); the page counts every qualifier
 THE_LIST_MIN_GRADE = 3.0  # moat and management both at least this, whatever the source list's own bar
-THE_LIST_MIN_GRADE_SUM = 6.5  # and their sum at least this (so at least one is above 3.0)
 THE_LIST_MIN_SCORE = 50.0  # Value and Quality both at least this: at least the median of the ranked companies
 # Net cash at least `Settings.net_cash_min_pct` of the market cap (the "net cash" pill's bar) needs management graded at
 # least this (user's choice, Nov 9, 2026, any country: cash a management never returns earns nothing for minority
@@ -226,22 +225,22 @@ def _is_false(values) -> pd.Series:
 
 
 def _graded_floor(rows: pd.DataFrame) -> pd.Series:
-    """Moat and management both at least `THE_LIST_MIN_GRADE` and their sum at least `THE_LIST_MIN_GRADE_SUM`, False
-    when ungraded: the floor every member of The List clears, whatever its source's bar."""
+    """Moat and management both at least `THE_LIST_MIN_GRADE`, False when ungraded: the floor every member of The List
+    clears, whatever its source's bar. Dec 4, 2026 (user's choice): the sum of at least 6.5 (one grade above 3) went;
+    the grades lean against cheap shares (with Quality held fixed, moat -0.39 and management -0.42 with Value), and the
+    187 graded companies it kept out had a median Value of 80 against 71, Quality 71 against 84, while The List already
+    asks Quality at least 50."""
     blank = pd.Series(np.nan, index=rows.index)
     moat = pd.to_numeric(rows.get("Grade_Moat", blank), errors="coerce")
     mgmt = pd.to_numeric(rows.get("Grade_Mgmt", blank), errors="coerce")
-    return (
-        (moat >= THE_LIST_MIN_GRADE) & (mgmt >= THE_LIST_MIN_GRADE) & ((moat + mgmt) >= THE_LIST_MIN_GRADE_SUM)
-    ).astype(bool)
+    return ((moat >= THE_LIST_MIN_GRADE) & (mgmt >= THE_LIST_MIN_GRADE)).astype(bool)
 
 
 def the_list_floor(rows: pd.DataFrame) -> pd.Series:
-    """The owner yield on the share price every member of The List must reach: the 10-year Treasury yield
-    (`Treasury_Yield`, else `fx.FALLBACK_TREASURY_YIELD`) plus the home country's sovereign spread
-    (`Sovereign_Spread`, `universe.sovereign_spread`; a blank counts as 0, the US)."""
-    bond = sc._num(rows, "Treasury_Yield").fillna(FALLBACK_TREASURY_YIELD)
-    return bond + sc._num(rows, "Sovereign_Spread").fillna(0.0)
+    """The owner yield on the share price every member of The List must reach: the site's one hurdle
+    (`screens.hurdle`: the 10-year Treasury, at least 6%, plus the home country's sovereign spread; Dec 4, 2026, was
+    the Treasury alone)."""
+    return sc.hurdle(rows)
 
 
 def the_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
@@ -256,7 +255,8 @@ def the_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
     (`Check_Earnings_Pass`); the kinds of `THE_LIST_LEFT_OUT`; net cash at least `Settings.net_cash_min_pct` % of
     market cap with management under `THE_LIST_CASH_MGMT`; an owner yield on the share price under `the_list_floor`
     (the 10-year Treasury, stored by `Highlights.compute`, plus the country's sovereign spread; a blank yield fails);
-    something breaking now (`screens.nothing_breaking`); an AI-fragile industry (`screens.ai_resilient`, the sources'
+    something breaking now (`screens.nothing_breaking`); a blank in `screens.REQUIRED_FIGURES` (Dec 4, 2026: a test
+    it relies on must have had data, `screens.fully_tested`); an AI-fragile industry (`screens.ai_resilient`, the sources'
     rule already, stated here so The List holds it whatever its sources do)."""
     parts = []
     for name in THE_LIST_SOURCES:
@@ -296,6 +296,7 @@ def the_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
         & (sc._num(both, "EPV_Per_Share_Yield") >= the_list_floor(both))
         & sc.ai_resilient(both)
         & sc.nothing_breaking(both)
+        & sc.fully_tested(both)
     ]
     if both.empty:
         return empty()
@@ -588,8 +589,8 @@ class Highlights:
 
     @classmethod
     def compute(cls, df: pd.DataFrame, cfg: Settings, bench: pd.DataFrame | None = None) -> Highlights:
-        frame = prepare(df, bench, cfg)
         treasury = get_treasury_yield(cfg.data_dir / "treasury_yield.json")
+        frame = prepare(df.assign(Treasury_Yield=treasury), bench, cfg)  # the value estimates' rate starts from it
         hurdle = sc.bond_hurdle(treasury)
         borrow = get_borrow_rate(cfg.data_dir / "borrow_rate.json")
         # Income's loan spread (shown) and The List's yield floor, kept by every subset

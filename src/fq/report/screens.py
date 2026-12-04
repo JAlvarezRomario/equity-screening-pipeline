@@ -7,8 +7,8 @@ from functools import cache
 import numpy as np
 import pandas as pd
 
-from fq import grading
-from fq.fx import FALLBACK_BORROW_RATE, FALLBACK_TREASURY_YIELD
+from fq import grading, intrinsic
+from fq.fx import FALLBACK_BORROW_RATE
 from fq.metrics.common import us_terms
 from fq.metrics.long_history import parse_history
 from fq.ranking import combined_order, rankable, top_n, trusted
@@ -57,10 +57,17 @@ MARGIN_COLUMNS = [
 ]
 
 
+def hurdle(df: pd.DataFrame) -> pd.Series:
+    """The one yield hurdle per row (`intrinsic.hurdle`, user's choice, Dec 4, 2026): the 10-year Treasury
+    (`Treasury_Yield`, stored by `Highlights.compute`; a frame without it counts the floor), at least
+    `BOND_HURDLE_FLOOR`, plus `Sovereign_Spread` (a blank counts as 0, the US)."""
+    return intrinsic.hurdle(_num(df, "Treasury_Yield"), _num(df, "Sovereign_Spread"))
+
+
 def cheap_bar(df: pd.DataFrame) -> pd.Series:
-    """The owner yield on the share price above `CHEAP_MIN_SHARE_YIELD` plus the home country's sovereign spread
-    (`Sovereign_Spread`, a blank counts as 0, the US); a blank yield fails."""
-    return _num(df, "EPV_Per_Share_Yield") > CHEAP_MIN_SHARE_YIELD + _num(df, "Sovereign_Spread").fillna(0.0)
+    """The owner yield on the share price above the hurdle (`hurdle`; `CHEAP_MIN_SHARE_YIELD` is its floor); a blank
+    yield fails."""
+    return _num(df, "EPV_Per_Share_Yield") > hurdle(df)
 
 
 def cheap_enough(df: pd.DataFrame) -> pd.DataFrame:
@@ -531,7 +538,7 @@ SHORTLIST_MAX_NET_DEBT_EQUITY = 50.0  # operating companies: net debt / common e
 SHORTLIST_LEADER_SHARE = 0.10  # an industry leader: in the top tenth of its Yahoo industry by size ...
 SHORTLIST_LEADER_MIN = 3  # ... and the top 3 always count, however small the industry
 # Greenblatt's bar: an after-tax earnings yield is worth having only above the 10-year Treasury, and never below 6%.
-BOND_HURDLE_FLOOR = 6.0
+BOND_HURDLE_FLOOR = intrinsic.HURDLE_FLOOR
 
 
 def bond_hurdle(treasury: float | None) -> float:
@@ -782,13 +789,13 @@ def ascending_roic_list(df: pd.DataFrame, n: int = 20) -> pd.DataFrame:
     `OPERATING_MIN_ROIC` (user's choice, Nov 15, 2026: without a level floor, recoveries from the 2021-22 trough passed
     as improvement, and members earned 7-10%) and the latest ROIC positive, whose operating margin and US-terms revenue held or grew (at most `OPERATING_MAX_DIP` single-year dip,
     newest >= oldest), that reinvest capital at >= `LIST_MIN_INCREMENTAL_ROIC` (non-blank), and whose owner yield on
-    the share price (`EPV_Per_Share_Yield`) is at least the 10-year Treasury (`Treasury_Yield`, fallback
-    `FALLBACK_TREASURY_YIELD`) plus `Sovereign_Spread`; outside `improver_avoid.txt`, sound balance sheet and nothing
+    the share price (`EPV_Per_Share_Yield`) is at least the hurdle (`hurdle`: the 10-year Treasury, at least
+    `BOND_HURDLE_FLOOR`, plus `Sovereign_Spread`; Dec 4, 2026, was the Treasury alone); outside `improver_avoid.txt`, sound balance sheet and nothing
     breaking now. Combined rank order, trusted as `ranking.top_n`. Display only."""
     s = Settings()
     years, k = s.annual_years, s.improver_min_years
     industry = df["industry"] if "industry" in df.columns else pd.Series(None, index=df.index, dtype=object)
-    bond = _num(df, "Treasury_Yield").fillna(FALLBACK_TREASURY_YIELD) + _num(df, "Sovereign_Spread").fillna(0.0)
+    bond = hurdle(df)
     keep = (
         ~_flag(df, "Financial_Mode")
         & ~kind(df).isin(KINDS)
@@ -1054,6 +1061,17 @@ def untested(row: pd.Series) -> list[str]:
     return [name for col, name in UNTESTED_FIGURES.items() if pd.isna(pd.to_numeric(row.get(col), errors="coerce"))]
 
 
+# The List's one rule for blanks (user's choice, Dec 4, 2026): a test it relies on must have had data. Beneish M is
+# left out: Yahoo lacks one of its eight inputs for about a third of eligible companies (561 of 1,798 on Dec 1), a gap
+# in the data, not the business, and accruals already test clean earnings (24 blank).
+REQUIRED_FIGURES = ("Accruals", "FCF_Positive_Share", "Gross_Margin_Held")
+
+
+def fully_tested(df: pd.DataFrame) -> pd.Series:
+    """True where none of `REQUIRED_FIGURES` is blank (a frame without the column fails it)."""
+    return pd.concat([_num(df, c).notna() for c in REQUIRED_FIGURES], axis=1).all(axis=1)
+
+
 def nothing_breaking(df: pd.DataFrame) -> pd.Series:
     """Nothing breaking now: analysts' EPS estimates not cut more than `Settings.estimate_cut_pct` in 90 days, no
     dividend cut paid in the last 12 months (`_dividend_held`), recent revenue and EBIT not down more than the
@@ -1109,7 +1127,7 @@ def _shortlist_gates(df: pd.DataFrame, hurdle: float = BOND_HURDLE_FLOOR) -> lis
         # dollars (`Sovereign_Spread`, `universe.sovereign_spread`; user's choice, Nov 7, 2026; a frame without it: the
         # US's): `Owner_Yield`, no growth credited, so growth is the margin of safety, not part of the hurdle (Graham,
         # Greenwald; Nov 7, 2026).
-        ("beats the bond", ~(num("Owner_Yield") < hurdle + num("Sovereign_Spread").fillna(0.0))),
+        ("beats the bond", ~(num("Owner_Yield") < intrinsic.hurdle(hurdle, num("Sovereign_Spread")))),
         ("durable returns",
          (num("ROIC_Norm") >= SHORTLIST_MIN_ROIC) & (num("Value_Score") >= SHORTLIST_MIN_VALUE)
          & (num("Quality_Score") >= SHORTLIST_MIN_QUALITY)),
