@@ -195,7 +195,8 @@ def _list_rows(h: Highlights, tab: Tab) -> list[dict]:
         if redundant:
             r["pills"] = [p for p in r["pills"] if p["label"] not in redundant]
         gp = grade_pill(row)
-        if not (has_grade_cols and gp["cls"] == "pill-grade"):
+        # Margin of safety keeps the tag beside its grade columns (user's choice, Dec 6, 2026).
+        if not (has_grade_cols and gp["cls"] == "pill-grade") or tab.key == "margin_of_safety":
             r["pills"].append(gp)
         if (check := check_pill(row)) is not None:
             r["pills"].append(check)
