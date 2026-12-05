@@ -118,7 +118,9 @@ def merge(archive: pd.DataFrame, new: pd.DataFrame, overwrite: bool = True) -> p
 
 def extend(frame: pd.DataFrame, rows: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     """Yahoo's statement `frame` with the archived `rows` of the same statement and currency put back. Returns the
-    frame and the period ends added or filled (ISO dates).
+    frame and the period ends restored whole (ISO dates): years Yahoo no longer serves. Filled cells of a served
+    year are not counted (Dec 5, 2026: seeded rows carry the concept's name where Yahoo serves an alias, so nearly
+    every year was "filled" with the same figure).
 
     - A period Yahoo serves keeps every value it serves; only its empty or missing items are filled.
     - An archived period becomes a column only when it is older than Yahoo's newest one and not within
@@ -150,12 +152,11 @@ def extend(frame: pd.DataFrame, rows: pd.DataFrame) -> tuple[pd.DataFrame, list[
                 continue
             out = out.reindex(out.index.union(gaps))
             out.loc[gaps, when] = values[gaps].to_numpy()
-        elif when < newest and min(abs((when - v).days) for v in valid) >= SAME_YEAR_DAYS:
+            continue
+        if when < newest and min(abs((when - v).days) for v in valid) >= SAME_YEAR_DAYS:
             out = out.reindex(out.index.union(values.index))
             out[when] = values.reindex(out.index)
-        else:
-            continue
-        touched.append(f"{when:%Y-%m-%d}")
+            touched.append(f"{when:%Y-%m-%d}")
     out = out[sorted(out.columns, reverse=True)]
     return out, sorted(touched, reverse=True)
 

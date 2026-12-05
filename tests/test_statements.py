@@ -53,7 +53,7 @@ def test_extend_puts_back_dropped_years_and_fills_empty_cells():
     assert out.loc["Total Revenue", pd.Timestamp("2026-12-31")] == 12.0  # Yahoo's value kept
     assert out.loc["Net Income", pd.Timestamp("2025-12-31")] == 1.0
     assert out.loc["Total Revenue", pd.Timestamp("2021-12-31")] == 6.0  # a dropped year back
-    assert touched == ["2025-12-31", "2021-12-31"]  # never a newer year, never a half-year beside a served one
+    assert touched == ["2021-12-31"]  # only a year restored whole; never a newer one or a half-year beside one
 
 
 def test_extend_leaves_a_failed_download_empty():
