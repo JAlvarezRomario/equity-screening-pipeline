@@ -341,9 +341,13 @@ def passing(df: pd.DataFrame, hurdle: float = 0.0) -> dict[str, list[str]]:
 
 def margin_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
     """Margin of safety: the companies of `passing` with a margin above zero (`MoS`, `intrinsic.add_margin`), the
-    largest first (`MoS_Order`). Against value traps (user's choices, Nov 29, 2026): the margin must be above zero in
-    the low case too (`MoS_Low`), the earnings check must not have failed on any list, neither pass may call it a
-    likely trap (`IV_Trap`; a company no pass was asked about is left out), and nothing may be breaking now."""
+    largest first (`MoS_Order`). Against value traps (user's choices, Nov 29, 2026): the earnings check must not have
+    failed on any list, neither pass may call it a likely trap (`IV_Trap`; a company no pass was asked about is left
+    out), and nothing may be breaking now. The low case (`MoS_Low`) is tested for banks and insurers only
+    (`intrinsic.LENDERS`), shown for the rest (user's choices, Dec 5, 2026: the rate tops out near 8-10% while the
+    market asks 12% or more of a lender's levered equity, so any lender below about 12x earnings showed a margin and
+    lenders took 14 of 20 places; the credit cycle their low case prices is their real risk). A "possible" trap stays
+    (Dec 5, 2026: leaving it out emptied the list, as every pass marks some point possible)."""
     if "MoS" not in df.columns or not df["MoS"].notna().any():
         return df.iloc[0:0].assign(MoS_Order=None, MoS_From=None, Grade_Pass=None, Check_Pass=None)
     lists = passing(df, hurdle)
@@ -351,7 +355,9 @@ def margin_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
     out = df[df["Ticker"].isin(lists) & ~df["Ticker"].isin(held_back) & (sc._num(df, "MoS") > 0)]
     failed = _is_false(out.get("Check_Earnings_Pass", pd.Series(None, index=out.index, dtype=object)))
     trap = out.get("IV_Trap", pd.Series(None, index=out.index, dtype=object))
-    out = out[(sc._num(out, "MoS_Low") > 0) & ~failed & trap.isin(("none", "possible")) & sc.nothing_breaking(out)]
+    lender = out.get("Business_Model", pd.Series(None, index=out.index, dtype=object)).isin(intrinsic.LENDERS)
+    survives = (sc._num(out, "MoS_Low") > 0) | ~lender
+    out = out[~failed & trap.isin(("none", "possible")) & survives & sc.nothing_breaking(out)]
     out = out.sort_values("MoS", ascending=False, kind="stable")
     return out.assign(MoS_Order=np.arange(1, len(out) + 1), MoS_From=[" · ".join(lists[t]) for t in out["Ticker"]],
                       Grade_Pass=True, Check_Pass=True).head(n)  # fmt: skip

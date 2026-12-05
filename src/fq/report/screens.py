@@ -44,9 +44,15 @@ GRADE_COLUMNS = [("Moat", "Grade_Moat", ".2f", 1, ""), ("Management", "Grade_Mgm
 THE_LIST_COLUMNS = [SHARE_YIELD_COLUMN, *GRADE_COLUMNS, *TOP_LIST_COLUMNS]
 
 # Margin of safety (Nov 29, 2026): the price against the lower of two AI estimates of value per share (`fq.intrinsic`).
+# Dec 5, 2026 (user's choice): the two margins first, then forward P/E, the owner yield on price, the dividend yield
+# and the statutory withholding a foreign investor bears, then the estimates.
 MARGIN_COLUMNS = [
     ("Margin of Safety", "MoS", ".0f", 1, "%"),
     ("Low-Case Margin", "MoS_Low", ".0f", 1, "%"),
+    ("Fwd P/E", "forwardPE", ".1f", 1, ""),
+    SHARE_YIELD_COLUMN,
+    ("Dividend Yield", "Dividend_Yield", ".1f", 1, "%"),
+    ("Dividend WHT", "Dividend_WHT", ".3g", 1, "%"),
     ("Price ($)", "currentPrice", ",.2f", 1, ""),
     ("Value ($)", "IV_1", ",.2f", 1, ""),
     ("Sceptic's Value ($)", "IV_2", ",.2f", 1, ""),

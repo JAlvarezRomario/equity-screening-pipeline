@@ -189,15 +189,17 @@ def _marks(trap="none", reason="", **topics):
 
 @pytest.mark.parametrize("one, two, verdict", [
     ({}, {}, "none"),
-    ({"accounting": "possible"}, {}, "possible"),
+    # Dec 5, 2026: a topic marked possible does not make it possible; the passes' own verdicts do.
+    ({"accounting": "possible"}, {}, "none"),
+    ({"trap": "possible"}, {}, "possible"),
     ({"accounting": "likely"}, {}, "likely"),
     ({"trap": "likely"}, {}, "likely"),
     ({"trap": "possible"}, {"trap": "possible"}, "possible"),
-    (dict.fromkeys(("accounting", "debt_funding"), "possible"), dict.fromkeys(("accounting", "debt_funding"), "possible"), "possible"),
+    (dict.fromkeys(("accounting", "debt_funding"), "possible") | {"trap": "possible"}, dict.fromkeys(("accounting", "debt_funding"), "possible"), "possible"),
     # Dec 4, 2026: "possible" marks no longer add up to likely, however many both passes share.
-    (dict.fromkeys(("accounting", "debt_funding", "obsolescence"), "possible"),
+    (dict.fromkeys(("accounting", "debt_funding", "obsolescence"), "possible") | {"trap": "possible"},
      dict.fromkeys(("accounting", "debt_funding", "obsolescence"), "possible"), "possible"),
-    (dict.fromkeys(("secular_decline", "value_never_arrives"), "possible"),
+    (dict.fromkeys(("secular_decline", "value_never_arrives"), "possible") | {"trap": "possible"},
      dict.fromkeys(("secular_decline", "value_never_arrives"), "possible"), "possible"),
 ])  # fmt: skip
 def test_the_trap_verdict_is_worked_out_from_both_passes_marks(one, two, verdict):
@@ -207,6 +209,7 @@ def test_the_trap_verdict_is_worked_out_from_both_passes_marks(one, two, verdict
 def test_a_trap_reason_is_kept_and_an_incomplete_checklist_is_refused():
     assert intrinsic.trap_of(_marks("none", "a"), _marks("Likely", "b")) == ("likely", "b")
     assert intrinsic.trap_of(_marks(), {"trap": "none"})[0] is None
+    assert intrinsic.trap_of(_marks(), _marks(trap=""))[0] is None  # no verdict of its own
     row = intrinsic.add_margin(
         _frame(), _stored(**dict(zip(("Data_1", "Data_2"), _two(**_marks("possible", "why")), strict=True)))
     ).iloc[0]
@@ -217,7 +220,7 @@ def test_a_trap_reason_is_kept_and_an_incomplete_checklist_is_refused():
     assert grading.why_unusable(_answer(partial), 10.0, 4.0, False) == "no trap verdict"
 
 
-def test_the_list_leaves_out_traps_bad_decades_and_failed_earnings_checks(monkeypatch):
+def test_the_list_leaves_out_traps_and_failed_earnings_checks(monkeypatch):
     import fq.report.highlights as hl
 
     names = list("ABCDEFG")
@@ -226,7 +229,9 @@ def test_the_list_leaves_out_traps_bad_decades_and_failed_earnings_checks(monkey
     df = pd.DataFrame({"Ticker": names, "MoS": 40.0, "MoS_Low": [5, -1, 5, 5, 5, 5, np.nan],
                        "IV_Trap": ["none", "none", "likely", "possible", None, "none", "none"],
                        "Check_Earnings_Pass": [True, True, True, None, True, False, True]})  # fmt: skip
-    assert hl.margin_list(df, 20)["Ticker"].tolist() == ["A", "D"]
+    assert hl.margin_list(df, 20)["Ticker"].tolist() == ["A", "B", "D", "G"]  # the low case is shown, not tested
+    banks = df.assign(Business_Model="bank")  # a lender must keep a positive low case (Dec 5, 2026)
+    assert hl.margin_list(banks, 20)["Ticker"].tolist() == ["A", "D"]
     assert hl.margin_list(df.assign(EBIT_Change_Recent=-60.0), 20).empty  # something breaking now
 
 

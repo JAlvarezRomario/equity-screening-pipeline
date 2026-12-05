@@ -219,9 +219,10 @@ TRAP_TOPICS = ("secular_decline", "flattered_earnings", "value_never_arrives", "
 
 
 def trap_marks(data: dict) -> dict[str, str] | None:
-    """A pass's mark on each of `TRAP_TOPICS`; None when one is missing or unreadable (the pass is asked again)."""
+    """A pass's mark on each of `TRAP_TOPICS`; None when one, or the pass's own verdict (`trap`, which `trap_of`
+    reads), is missing or unreadable (the pass is asked again)."""
     given = data.get("trap_topics")
-    if not isinstance(given, dict):
+    if not isinstance(given, dict) or str(data.get("trap") or "").strip().lower() not in TRAPS:
         return None
     marks = {t: str(given.get(t) or "").strip().lower() for t in TRAP_TOPICS}
     return marks if all(v in TRAPS for v in marks.values()) else None
@@ -232,16 +233,19 @@ def trap_of(one: dict, two: dict) -> tuple[str | None, str]:
     model said "possible" to 7 of 8, Want Want included). Likely: any topic, or a pass's own verdict, likely. Possible:
     any topic is. The reason is the worse pass's. None unless both passes gave every mark. Dec 4, 2026 (user's choice):
     "possible" marks no longer add up to likely (three in both passes, or decline with value kept from owners made 34
-    of 122 likely, the low case and the guards already pricing the same doubts; 2 now)."""
+    of 122 likely, the low case and the guards already pricing the same doubts; 2 now). Dec 5, 2026 (user's choice):
+    possible or none is each pass's own verdict, which weighs the seven points; a topic marked possible no longer
+    makes the company possible (every one of 126 passes marked some point possible, so none was ever "none"). A
+    likely topic still makes it likely. None also when a pass gives no readable verdict of its own."""
     marks = [trap_marks(d) for d in (one, two)]
     if any(m is None for m in marks):
         return None, ""
     said = [(str(d.get("trap") or "").strip().lower(), str(d.get("trap_reason") or "").strip()) for d in (one, two)]
-    reason = max(said, key=lambda x: TRAPS.index(x[0]) if x[0] in TRAPS else 0)[1]
+    reason = max(said, key=lambda x: TRAPS.index(x[0]))[1]
     every = [v for m in marks for v in m.values()]
     if "likely" in every or any(v == "likely" for v, _ in said):
         return "likely", reason
-    return ("possible" if "possible" in every or any(v == "possible" for v, _ in said) else "none"), reason
+    return ("possible" if any(v == "possible" for v, _ in said) else "none"), reason
 
 
 def add_margin(df: pd.DataFrame, stored: pd.DataFrame) -> pd.DataFrame:
