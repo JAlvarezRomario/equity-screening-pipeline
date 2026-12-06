@@ -103,16 +103,29 @@ def annual_slots(frame: pd.DataFrame, n_slots: int, newest: pd.Timestamp | None 
     return slots
 
 
+ANCHOR_CONCEPTS = ("Total Revenue", "Net Income", "Operating Cash Flow", "Total Assets")
+
+
+def _is_report(frame: pd.DataFrame, when) -> bool:
+    """The period holds a reported figure of at least one of `ANCHOR_CONCEPTS` (aliases and composites as everywhere),
+    not only a share count or a few cells: the placeholder column Yahoo serves for a year that has closed but is not
+    filed yet (DQ, 3288.T, THEON.AS: 1 to 8 cells of 76, no revenue)."""
+    return any(pd.notna(_value(frame, when, concept)) for concept in ANCHOR_CONCEPTS)
+
+
 def _annual_anchor(*statements: pd.DataFrame) -> pd.Timestamp | None:
-    """The newest annual period of the first statement that has one (income, then cash flow, then balance sheet).
+    """The newest annual period with a reported figure, from the first statement that has one (income, then cash flow,
+    then balance sheet). A newer column that is only a placeholder is left out: it would become Y0 and push every real
+    report one slot older. When no statement has a reported column, the newest column of the first one is kept.
 
     Each statement used to count its years from its own newest column, so a balance sheet with one more, nearly
     empty year (LOG.MC: Sep-25 shares only, no Sep-25 income statement) put every balance item one year off."""
-    for stmt in statements:
-        frame = _by_date(stmt)
-        if not frame.empty:
-            return frame.index[0]
-    return None
+    frames = [f for f in (_by_date(stmt) for stmt in statements) if not f.empty]
+    for frame in frames:
+        for when in frame.index:
+            if _is_report(frame, when):
+                return when
+    return frames[0].index[0] if frames else None
 
 
 def quarter_columns(quarterly: pd.DataFrame, rate: float) -> dict[str, float | str | None]:

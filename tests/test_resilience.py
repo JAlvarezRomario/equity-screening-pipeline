@@ -6,7 +6,7 @@ import pytest
 
 from conftest import make_raw
 from fq import health
-from fq.fetch import _annual_anchor, _contiguous_quarters, _statement_columns, annual_slots
+from fq.fetch import _annual_anchor, _by_date, _contiguous_quarters, _statement_columns, annual_slots
 from fq.metrics import calculate_metrics
 from fq.ranking import apply_dual_ranking
 from fq.report.format import period_label, report_periods
@@ -39,6 +39,34 @@ def test_statements_share_the_income_statement_years():
     assert anchor == pd.Timestamp("2024-09-30")
     slots = annual_slots(balance.T, 5, anchor)
     assert slots == {"Y0": pd.Timestamp("2024-09-30"), "Y1": pd.Timestamp("2023-09-30")}  # the newer year left out
+
+
+def test_a_placeholder_year_is_not_the_anchor():
+    # DQ, THEON.AS: Yahoo serves the year that just closed with a share count only, ahead of the real reports.
+    income = stmt(
+        ["2026-06-30", "2025-06-30", "2024-06-30", "2023-06-30"],
+        **{"Total Revenue": [None, 3, 2, 1], "Ordinary Shares Number": [9, 9, 9, 9]},
+    )
+    anchor = _annual_anchor(income, pd.DataFrame(), pd.DataFrame())
+    assert anchor == pd.Timestamp("2025-06-30")
+    slots = annual_slots(_by_date(income), 5, anchor)
+    assert slots == {
+        "Y0": pd.Timestamp("2025-06-30"),
+        "Y1": pd.Timestamp("2024-06-30"),
+        "Y2": pd.Timestamp("2023-06-30"),
+    }
+
+
+def test_a_real_balance_sheet_does_not_pull_the_anchor_to_a_placeholder_income_year():
+    income = stmt(["2026-06-30", "2025-06-30"], **{"Total Revenue": [None, 3], "Ordinary Shares Number": [9, 9]})
+    balance = stmt(["2026-06-30", "2025-06-30"], **{"Total Assets": [20, 10]})
+    assert _annual_anchor(income, pd.DataFrame(), balance) == pd.Timestamp("2025-06-30")  # income decides first
+
+
+def test_the_anchor_is_the_newest_column_when_there_is_no_report_at_all():
+    income = stmt(["2026-06-30", "2025-06-30"], **{"Ordinary Shares Number": [9, 9]})  # HAR.JO: no figures
+    assert _annual_anchor(income, pd.DataFrame()) == pd.Timestamp("2026-06-30")
+    assert _annual_anchor(pd.DataFrame(), pd.DataFrame()) is None
 
 
 def test_contiguous_quarters_detects_a_missing_quarter():
