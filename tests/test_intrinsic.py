@@ -248,6 +248,39 @@ def test_what_cannot_reach_the_list_is_not_paid_for():
     assert skip(ranked.assign(PeriodEnd_TTM="2026-09-30")) == {"C", "E"}  # new figures: A is asked again
 
 
+def test_the_earnings_cap_counts_the_latest_year_once():
+    row = pd.Series({"Owner_Earnings_Y1": 100e6, "Owner_Earnings_Y0": 100e6, "Owner_Earnings_TTM": 400e6,
+                     "PeriodEnd_Y0": "2025-12-31", "PeriodEnd_TTM": "2026-03-31"})  # fmt: skip
+    assert intrinsic.facts(row)["cap"] == pytest.approx(250.0)  # TTM shares three quarters with Y0: Y0 left out
+    later = row.copy()
+    later["PeriodEnd_TTM"] = "2026-09-30"  # half a year or more apart: Y0 holds quarters the TTM does not
+    assert intrinsic.facts(later)["cap"] == pytest.approx(100.0)  # 100, 100, 400: a spike, held at the median
+
+
+@pytest.mark.parametrize("record, cyclical, cap", [
+    ([60, 70, 80, 90, 100], False, 100.0),  # rose every year: the latest, not ~1.5 years back (was 80, the mean)
+    ([60, 70, 80, 90, 100], True, 80.0),  # a cyclical: the lower of median and mean
+    ([50, 50, 50, 50, 120], False, 50.0),  # a spike: the median
+])  # fmt: skip
+def test_the_earnings_cap_is_the_records_normal_level(record, cyclical, cap):
+    # Dec 6, 2026 (consultant review): the same normal level Value reads (`normalise._pick_level`), not the mean.
+    row = pd.Series({f"Owner_Earnings_{p}": v * 1e6 for p, v in zip(("Y3", "Y2", "Y1", "Y0", "TTM"), record, strict=True)}
+                    | {"PeriodEnd_Y0": "2025-12-31", "PeriodEnd_TTM": "2026-12-31", "Cyclical": cyclical})  # fmt: skip
+    assert intrinsic.facts(row)["cap"] == pytest.approx(cap)
+
+
+@pytest.mark.parametrize("nd_ebit, model, mark", [
+    (3.0, "plain", 0), (5.0, "plain", 1), (7.0, "plain", 2), (7.0, "bank", 1), (math.nan, "plain", 0),
+])  # fmt: skip
+def test_net_debt_floors_an_operating_companys_balance_sheet_mark(nd_ebit, model, mark):
+    # Dec 6, 2026: owner earnings are after interest, so the shares carry the debt; Quality's haircut thresholds.
+    f = intrinsic.facts(pd.Series({"NetDebt_to_EBIT": nd_ebit, "Business_Model": model}))
+    data = _data() | {"marks": dict.fromkeys(intrinsic.MARKS, 0)}
+    assert intrinsic.guarded(data, f)["marks"]["balance_sheet"] == mark
+    high = _data() | {"marks": dict.fromkeys(intrinsic.MARKS, 2)}
+    assert intrinsic.guarded(high, f)["marks"]["balance_sheet"] == 2  # never lowered
+
+
 def test_the_prompt_is_the_same_whatever_the_price(cfg):
     raw = make_raw(cfg)
     other = raw.copy()
@@ -498,3 +531,4 @@ def test_the_page_card_shows_both_estimates_and_the_spread():
     )
     assert card["breaks"] == ["One", "Two"] and card["marks"][0]["word"] == "some risk"
     assert value_line.card(row.drop("Grade_Listed")) is None
+

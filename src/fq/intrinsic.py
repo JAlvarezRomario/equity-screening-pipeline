@@ -2,7 +2,7 @@
 (`grading`, blind to the price), this module turns them into a value. Pure: no network, no model, no site.
 
 One equation for every kind of company: the cash a business can pay its owners is its earnings less what its growth
-needs, E x (1 - g / R), discounted at a rate of 6% to 10% set by five risk marks. Margin of safety (`margin_of_safety`)
+needs, E x (1 - g / R), discounted at the hurdle (`hurdle`) plus up to 4 points set by five risk marks. Margin of safety (`margin_of_safety`)
 is worked out from the lower of two passes at today's price, so a price refresh moves it with no model call. Nothing
 here enters Value, Quality, a rank or a flag."""
 
@@ -12,6 +12,10 @@ import json
 import math
 
 import pandas as pd
+
+from fq.metrics.common import _row_years
+from fq.metrics.normalise import _normal_level, growth_profile
+from fq.settings import GAINS_INSIDE_MODELS, Settings
 
 RATE_MIN, RATE_MAX = 6.0, 10.0  # %, USD, nominal (user's choice); in `grading.value_hash`, so never edited lightly
 # The one yield hurdle of the site (user's choice, Dec 4, 2026, replacing four bars): the 10-year Treasury, at least
@@ -83,7 +87,10 @@ def equity_value(case: dict, rate: float, moat: float = math.nan, lender: bool =
     g1 = min(max(g1, MIN_GROWTH), MAX_GROWTH_1_5)
     g2 = min(max(g2, MIN_GROWTH), MAX_GROWTH_6_10)
     gt = min(max(gt, MIN_GROWTH), MAX_TERMINAL)
-    rt = r2 if not math.isnan(moat) and moat >= STRONG_MOAT else (min(r2, rate) if r2 <= rate else (r2 + rate) / 2)
+    # Below a strong moat a return above the rate fades half-way to it for good. (`guarded` already zeroes terminal
+    # growth below `FULL_MOAT`, so on the published value this acts only in `guarded_pass`'s `plain` comparison.)
+    strong = not math.isnan(moat) and moat >= STRONG_MOAT
+    rt = r2 if strong or r2 <= rate else (r2 + rate) / 2
     g1 = min(g1, MAX_REINVEST * r1) if g1 > 0 and r1 > 0 else (0.0 if g1 > 0 else g1)
     g2 = min(g2, MAX_REINVEST * r2) if g2 > 0 and r2 > 0 else (0.0 if g2 > 0 else g2)
     gt = min(gt, MAX_REINVEST * rt) if gt > 0 and rt > 0 else (0.0 if gt > 0 else gt)
@@ -152,15 +159,24 @@ SURPLUS_COUNTED = 0.5  # of a positive surplus, with management at least GOOD_MG
 
 def facts(row, scale: float = 1.0) -> dict:
     """What the guards read from a prepared row: grades, the earnings check's topics and normal year, the country, the
-    cycle, the record's average earnings (millions, times `scale` to the exchange rate the answer was given at) and the
+    cycle, net debt / EBIT (operating companies), the record's normal earnings (millions, times `scale` to the exchange rate the answer was given at; Y0 out
+    where the TTM covers most of it, Dec 6, 2026) and the
     hurdle the discount rate starts from (`hurdle`, from `Treasury_Yield` and `Sovereign_Spread`). A missing grade
     counts as an ordinary one that earns no benefit."""
     lender = row.get("Business_Model") in LENDERS
     moat, mgmt = _num(row.get("Grade_Moat")), _num(row.get("Grade_Mgmt"))
     concept = "Net_Income_Clean" if lender else "Owner_Earnings"
-    seen = [_num(row.get(f"{concept}_{p}")) for p in ("Y3", "Y2", "Y1", "Y0", "TTM")]
-    seen = [v / 1e6 * scale for v in seen if not math.isnan(v)]
-    caps = [sum(seen) / len(seen)] if seen else []
+    # Y0 left out where the TTM shares most of its quarters (`_row_years`), so the latest year is not counted twice.
+    # The record's normal level, as Value reads it (Dec 6, 2026, was the plain mean, which held a company rising every
+    # year at its level of ~1.5 years ago): the latest for a steady climber, the median for a spike or a recovery, the
+    # lower of median and mean for a cyclical or a model whose profit holds market gains (`normalise._pick_level`).
+    profile = growth_profile(row, concept, _row_years(row, concept, ["Y3", "Y2", "Y1", "Y0", "TTM"], "Y0"))
+    mid_cycle = row.get("Cyclical") == True or row.get("Business_Model") in GAINS_INSIDE_MODELS  # noqa: E712
+    caps = [_normal_level(profile["vals"], profile["status"], mid_cycle) / 1e6 * scale] if profile["vals"] else []
+    nd_ebit = _num(row.get("NetDebt_to_EBIT"))
+    if lender or row.get("Financial_Mode") == True:  # noqa: E712  a lender's debt is its business
+        nd_ebit = math.nan
+    # In US dollars at the check's day rate, not today's: `scale` is then off by the move since the check (accepted).
     normal = _num(row.get("Check_Earnings_Normal_Owner_Earnings")) * scale
     if not lender and not math.isnan(normal):  # a lender's normal year there is after an inflation charge
         caps.append(normal)
@@ -171,14 +187,26 @@ def facts(row, scale: float = 1.0) -> dict:
     return {"lender": lender, "moat": 3.0 if math.isnan(moat) else moat, "mgmt": 3.0 if math.isnan(mgmt) else mgmt,
             "hurdle": hurdle(row.get("Treasury_Yield"), row.get("Sovereign_Spread")),
             "cyclical": row.get("Cyclical") == True,  # noqa: E712
-            "cycle": topics.get("Cycle"), "ai": topics.get("AI and robotics"),
+            "cycle": topics.get("Cycle"), "ai": topics.get("AI and robotics"), "net_debt_ebit": nd_ebit,
             "cap": min(caps) if caps else math.nan}  # fmt: skip
+
+
+def _leverage_mark(net_debt_ebit: float) -> int:
+    """The least balance-sheet mark an operating company's net debt / EBIT allows (Dec 6, 2026): 1 above Quality's
+    moderate haircut, 2 above its severe one, else 0. Owner earnings are after interest, so the shares carry the debt;
+    Quality's haircut moves the rank, not this value. Blank (a lender, no data) sets no floor."""
+    if math.isnan(net_debt_ebit):
+        return 0
+    if net_debt_ebit > Settings.leverage_haircut_operating_severe:
+        return 2
+    return int(net_debt_ebit > Settings.leverage_haircut_operating_moderate)
 
 
 def guarded(data: dict, f: dict) -> dict:
     """The assumptions as the arithmetic uses them: the model's, with each risk mark at least what the findings say
-    (country risk: management under `GOOD_MGMT`; AI risk: the earnings check's AI topic; a lender's balance sheet),
-    earnings at most the record and the earnings check's normal year, a positive surplus cut, and no growth for good
+    (country risk: management under `GOOD_MGMT`; AI risk: the earnings check's AI topic; a lender's balance sheet; an
+    operating company's net debt / EBIT, `_leverage_mark`), earnings at most the record's normal level and the
+    earnings check's normal year, a positive surplus cut, and no growth for good
     below a strong moat (`FULL_MOAT`). One guard per risk (user's choice, Dec 4, 2026): the sovereign spread is in the
     hurdle the rate starts from, the earnings cap prices the cycle and the missing growth for good prices a weak moat,
     so none of them also floors its mark (they did: country, earnings stability, moat durability)."""
@@ -188,7 +216,7 @@ def guarded(data: dict, f: dict) -> dict:
         "country_governance": int(f["mgmt"] < GOOD_MGMT),
         "earnings_stability": 0,
         "disruption": {"caution": 1, "fail": 2}.get(f["ai"], 0),
-        "balance_sheet": int(f["lender"]),
+        "balance_sheet": max(int(f["lender"]), _leverage_mark(f.get("net_debt_ebit", math.nan))),
     }
     cases = {}
     for name in CASES:
