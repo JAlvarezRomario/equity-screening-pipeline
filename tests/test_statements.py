@@ -1,5 +1,7 @@
 """The archive of annual statements: Yahoo's dropped years are kept and put back, nothing is ever deleted."""
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 
@@ -79,6 +81,22 @@ def test_the_extended_record_fills_the_slots_and_keeps_the_anchor(cfg):
     assert anchor == pd.Timestamp("2026-12-31")
     slots = fetch.annual_slots(fetch._by_date(out), cfg.n_years, anchor)
     assert slots["Y4"] == pd.Timestamp("2022-12-31") and len(slots) == cfg.n_years  # 2021 kept, not yet read
+
+
+def test_a_wider_window_fills_from_the_archive(cfg):
+    """Years from now the archive holds more reports than Yahoo serves; a larger `n_years` reads them, one per slot."""
+    wide = replace(cfg, n_years=8)
+    served = yahoo(["2030-12-31", "2029-12-31", "2028-12-31", "2027-12-31"], [14.0, 13.0, 12.0, 11.0])
+    kept = [f"{year}-12-31" for year in range(2026, 2021, -1)]  # five years Yahoo no longer serves
+    archived = statements.to_long("A", "income", yahoo(kept, [10.0, 9.0, 8.0, 7.0, 6.0]), "EUR", DAY1)
+    out, touched = statements.extend(served, archived)
+    anchor = fetch._annual_anchor(out)
+    slots = fetch.annual_slots(fetch._by_date(out), wide.n_years, anchor)
+    assert anchor == pd.Timestamp("2030-12-31")  # the archive never makes a newer Y0
+    assert list(slots) == [f"Y{k}" for k in range(8)]
+    assert len(touched) == 5  # all five put back
+    assert slots["Y7"] == pd.Timestamp("2023-12-31")  # 2022, the ninth report, is kept but not yet read
+    assert len(fetch.annual_slots(fetch._by_date(out), cfg.n_years, anchor)) == 5  # the scores still read five
 
 
 def test_save_and_load_round_trip(tmp_path):
