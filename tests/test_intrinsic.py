@@ -245,7 +245,9 @@ def test_what_cannot_reach_the_list_is_not_paid_for():
     none = pd.DataFrame()
     skip = lambda r: pipeline.hopeless(list("ABCDE"), frame, r, stored, none, none, now)  # noqa: E731
     assert skip(ranked) == {"A", "C", "E"}  # A has no margin, C and E failed; D was never asked, so it is
-    assert skip(ranked.assign(PeriodEnd_TTM="2026-09-30")) == {"C", "E"}  # new figures: A is asked again
+    # A newer twelve months alone does not ask A again (Dec 6, 2026: the guards re-read the TTM at every report)...
+    assert skip(ranked.assign(PeriodEnd_TTM="2026-09-30")) == {"A", "C", "E"}
+    assert skip(ranked.assign(PeriodEnd_Y0="2026-06-30")) == {"C", "E"}  # ...a new annual report does
 
 
 def test_the_earnings_cap_counts_the_latest_year_once():
@@ -532,3 +534,19 @@ def test_the_page_card_shows_both_estimates_and_the_spread():
     assert card["breaks"] == ["One", "Two"] and card["marks"][0]["word"] == "some risk"
     assert value_line.card(row.drop("Grade_Listed")) is None
 
+
+def test_a_waiting_budget_lets_a_call_start_once_the_calls_in_flight_settle():
+    import threading
+
+    b = grading.Budget(1.0, wait=True)
+    b.take(0.6)
+    started = threading.Event()
+    t = threading.Thread(target=lambda: (b.take(0.6), started.set()))
+    t.start()
+    assert not started.wait(0.2)  # waits: 0.6 in flight
+    b.settle(0.6, 0.1)
+    t.join(2)
+    assert started.is_set() and b.room(0.9) and not b.room(0.95)  # against what is spent: $0.10
+    b.settle(0.6, 0.6)
+    with pytest.raises(grading.BudgetSpent):  # nothing in flight and still no room: refused, not waited
+        b.take(0.6)

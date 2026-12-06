@@ -265,6 +265,10 @@ def grade_cmd(
         bool, typer.Option(help="Then check the numbers of the listed companies past the grade bar (earnings, book).")
     ] = True,
     checks_only: Annotated[bool, typer.Option(help="Only the checks of the numbers, no grading.")] = False,
+    max_usd: Annotated[
+        float,
+        typer.Option(help="Hard cap in USD on the grades and checks of this run, calls in flight included (0 = none)."),
+    ] = 0.0,
     data_dir: DataDirOpt = Path("data"),
     output_dir: OutDirOpt = Path("output"),
 ) -> None:
@@ -273,7 +277,7 @@ def grade_cmd(
     robotics, idle cash; the book on Balance sheet plays); `fq run -u benchmark` does this too, within `max_grades`."""
     _setup_logging()
     cfg = Settings(data_dir=data_dir, output_dir=output_dir, label=DEFAULT_BENCHMARK)
-    pipeline.grade_only(cfg, max_grades, dry_run, resynthesize, report, new_only, check, checks_only)
+    pipeline.grade_only(cfg, max_grades, dry_run, resynthesize, report, new_only, check, checks_only, max_usd)
 
 
 @app.command("value")

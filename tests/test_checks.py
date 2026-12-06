@@ -4,6 +4,7 @@ and management grade. Synthetic data, no network."""
 import json
 
 import pandas as pd
+import pytest
 
 from conftest import make_raw
 from fq import forward, grading
@@ -95,6 +96,34 @@ def test_the_earnings_check_fails_when_its_normal_year_is_well_below_the_years_s
     row = _grading_row()
     got = grading.check_baseline(row, grading.EARNINGS)
     assert set(got) == {"Avg_Margin", "Avg_Owner_Earnings"}
+
+
+def test_the_earnings_baseline_counts_the_latest_year_once():
+    row = _grading_row(**{"Owner_Earnings_Y1": 100e6, "Owner_Earnings_Y0": 100e6, "Owner_Earnings_TTM": 400e6,
+                          "operatingMargins_Y1": 10.0, "operatingMargins_Y0": 10.0, "operatingMargins_TTM": 40.0,
+                          "PeriodEnd_TTM": "2026-03-31"})  # fmt: skip
+    got = grading.check_baseline(row, grading.EARNINGS)  # TTM shares three quarters with Y0: Y0 left out
+    assert got == {"Avg_Margin": pytest.approx(25.0), "Avg_Owner_Earnings": pytest.approx(250.0)}
+    row["PeriodEnd_TTM"] = "2026-09-30"  # half a year or more apart: Y0 holds quarters the TTM does not
+    later = grading.check_baseline(row, grading.EARNINGS)
+    assert later == {"Avg_Margin": pytest.approx(20.0), "Avg_Owner_Earnings": pytest.approx(200.0)}
+
+
+def test_a_holding_on_any_book_list_gets_the_book_check(cfg, monkeypatch):
+    from types import SimpleNamespace
+
+    from fq import pipeline
+
+    held = "HELD"
+    df = pd.DataFrame({"Ticker": [held]})
+    h = SimpleNamespace(picks={"Deep discount": None}, check_pool=lambda: [],
+                        shown=lambda name: df if name == "Deep discount" else df.iloc[0:0])  # fmt: skip
+    seen = {}
+    monkeypatch.setattr(pipeline, "portfolio", lambda: frozenset({held}))
+    monkeypatch.setattr(pipeline, "watchlist", lambda: frozenset())
+    monkeypatch.setattr(grading, "checks_due", lambda candidates, *a: seen.setdefault("c", candidates) and [])
+    pipeline.check_companies(cfg, df, h, dry_run=True)
+    assert seen["c"] == [(held, grading.BOOK)]
 
 
 def test_the_cash_question_sees_what_the_owners_were_paid():

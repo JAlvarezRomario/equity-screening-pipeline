@@ -97,7 +97,7 @@ class _FakeClient:
     def __init__(self, reports):
         self.reports, self.prompts = list(reports), []
 
-    def call(self, client, model, prompt, max_out, label):
+    def call(self, client, model, prompt, max_out, label, budget=None):
         self.prompts.append((model, prompt))
         text = self.reports.pop(0) if model == grading.GRADE_MODEL else "## Overview\n\nSynthesis."
         return text, {"in": 10, "cached": 0, "out": 5, "usd": 0.01}
@@ -134,9 +134,10 @@ def test_the_grading_prompt_asks_for_dependency_and_caps_the_moat():
 
 def test_cost_follows_the_rates_in_force():
     before, after = pd.Timestamp("2026-11-30"), pd.Timestamp("2026-12-01")
-    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, before), 4) == 0.05
-    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, after), 4) == 0.10  # Argon doubles Dec 1
-    assert grading.estimate_usd(10, after) == 2 * grading.estimate_usd(10, before)
+    assert round(grading.cost_usd(grading.ARGON, 5000, 0, 4000, before), 4) == 0.05
+    assert round(grading.cost_usd(grading.ARGON, 5000, 0, 4000, after), 4) == 0.10  # Argon doubles Dec 1
+    assert round(grading.cost_usd(grading.GRADE_MODEL, 5000, 0, 4000, after), 4) == 0.075  # Neon: no dated change
+    assert grading.estimate_usd(10, after) == grading.estimate_usd(10, before)
 
 
 def _grading_row(**over):
@@ -293,7 +294,7 @@ def test_new_only_grades_never_graded_companies_and_rewrites_no_synthesis(cfg, m
     sent, rewritten = [], []
     monkeypatch.setattr(pipeline, "portfolio", lambda: set())
     monkeypatch.setattr(grading, "due", lambda candidates, *a: list(candidates))  # both due: OLD by age
-    monkeypatch.setattr(grading, "run", lambda todo, *a: sent.extend(todo) or pd.DataFrame({"Cost_USD": []}))
+    monkeypatch.setattr(grading, "run", lambda todo, *a, **k: sent.extend(todo) or pd.DataFrame({"Cost_USD": []}))
     monkeypatch.setattr(grading, "synthesis_due", lambda grades: ["OLD"])
     monkeypatch.setattr(grading, "resynthesize", lambda stale, *a: rewritten.extend(stale) or len(stale))
     h = SimpleNamespace(grade_pool=lambda: ["NEW", "OLD"])
@@ -400,3 +401,12 @@ def test_cheapest_walks_down_value_skipping_low_grades_and_holding_the_ungraded(
     assert out["Ticker"].tolist() == ["GOOD", "NEW", "GOOD2"]  # CASHY and LOW skipped, NEW waits for its grade
     assert out["Grade_Pass"].tolist() == [True, None, True]
     assert grading.passes_cheapest(np.nan, 3.0) is None and grading.passes_cheapest(3.0, 2.75) is False
+
+
+def test_a_grading_run_never_starts_a_company_past_its_dollar_cap(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(grading, "_client", lambda: None)
+    monkeypatch.setattr(grading, "_call", lambda *a, **k: calls.append(a) or ("", {}))
+    ranked = pd.DataFrame([_grading_row()])
+    out = grading.run(["ACM"], ranked, tmp_path / "grades.parquet", budget=grading.Budget(0.05))
+    assert out.empty and calls == []  # one pass's worst case alone is past $0.05

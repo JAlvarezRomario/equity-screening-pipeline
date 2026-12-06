@@ -322,13 +322,15 @@ def grade_companies(
     dry_run: bool = False,
     resynthesize_only: bool = False,
     new_only: bool = False,
+    budget: grading.Budget | None = None,
 ) -> int:
     """Grade the companies the highlight lists show (`Highlights.grade_pool`), and
     the holdings whose grade is missing or due
     (`grading.due`), at most `max_grades` (0 = no cap), from their rows (`grading.grade_input`, no price); then rewrite
     every synthesis written with an older synthesis prompt (`grading.resynthesize`, the cheap model only).
     `resynthesize_only` skips the grading; `new_only` grades only companies never graded and rewrites no synthesis
-    (no re-grade is spent). Returns how many grades or syntheses changed; never fails the report (an error is logged)."""
+    (no re-grade is spent); `budget` (`grading.Budget`) is a hard cap in USD on the grading. Returns how many grades or
+    syntheses changed; never fails the report (an error is logged)."""
     path = cfg.data_dir / "grades.parquet"
     now = pd.Timestamp.now()
     tickers = set(ranked["Ticker"])
@@ -348,7 +350,7 @@ def grade_companies(
     changed = 0
     if todo and not dry_run:
         try:
-            new = grading.run(todo, ranked, path)
+            new = grading.run(todo, ranked, path, budget=budget)
             log.info("Graded %d companies for $%.2f", len(new), new["Cost_USD"].sum() if len(new) else 0.0)
             changed += len(new)
         except Exception as exc:  # never lose the report to the grading
@@ -380,7 +382,7 @@ def check_notes(row: pd.Series, cfg: Settings, periods: list[str]) -> list[str]:
 
 
 def check_companies(cfg: Settings, ranked: pd.DataFrame, h: Highlights, max_checks: int = 0,
-                    dry_run: bool = False) -> int:  # fmt: skip
+                    dry_run: bool = False, budget: grading.Budget | None = None) -> int:  # fmt: skip
     """Check the companies the lists need (`Highlights.check_pool`: past their tab's moat and management bar, on
     their book on Balance sheet plays, their earnings elsewhere) and every holding (its book when it is a Balance
     sheet play, else its earnings), where missing or due (`grading.checks_due`), at most `max_checks` (0 = no cap).
@@ -388,7 +390,7 @@ def check_companies(cfg: Settings, ranked: pd.DataFrame, h: Highlights, max_chec
     path = cfg.data_dir / "checks.parquet"
     now = pd.Timestamp.now()
     tickers = set(ranked["Ticker"])
-    on_book = set(h.shown("Below book")["Ticker"]) if "Below book" in h.picks else set()
+    on_book = {t for name in sorted(grading.BOOK_LISTS) if name in h.picks for t in h.shown(name)["Ticker"]}
     held = [
         (t, grading.BOOK if t in on_book else grading.EARNINGS)
         for t in sorted(portfolio() | watchlist())
@@ -406,7 +408,7 @@ def check_companies(cfg: Settings, ranked: pd.DataFrame, h: Highlights, max_chec
     periods = report_periods(h.frame, cfg)
     notes = {t: check_notes(rows.loc[t], cfg, periods) for t in {t for t, _ in todo} if t in rows.index}
     try:
-        new = grading.run_checks(todo, ranked, notes, path)
+        new = grading.run_checks(todo, ranked, notes, path, budget=budget)
         log.info("Made %d checks for $%.2f", len(new), new["Cost_USD"].sum() if len(new) else 0.0)
         return len(new)
     except Exception as exc:  # never lose the report to the checks
@@ -630,13 +632,16 @@ def load_benchmark_run(cfg: Settings) -> tuple[pd.DataFrame, pd.DataFrame | None
 
 
 def grade_only(cfg: Settings, max_grades: int = 0, dry_run: bool = False, resynthesize_only: bool = False,
-               report: bool = True, new_only: bool = False, check: bool = True, checks_only: bool = False) -> None:  # fmt: skip
+               report: bool = True, new_only: bool = False, check: bool = True, checks_only: bool = False,
+               max_usd: float = 0.0) -> None:  # fmt: skip
     """`fq grade`: grades (or syntheses) alone, then the checks of the numbers (`check_companies`, unless `check` is
     off; `checks_only` skips the grading), then the site again from the cache when something changed. Without a
     cap it grades in waves: new grades move companies onto the lists filled from graded names (Cheapest, Best businesses),
     which are then due themselves, so the lists are recomputed and graded again until a wave changes nothing, at most
-    `GRADE_WAVES`. A cap (`max_grades`, also the checks' cap) or `dry_run` is one wave."""
+    `GRADE_WAVES`. A cap (`max_grades`, also the checks' cap) or `dry_run` is one wave. `max_usd` (0 = none) is one
+    hard cap in USD over the grades and checks of every wave (`grading.Budget`, calls in flight counted)."""
     ranked, bench = load_benchmark_run(cfg)
+    budget = grading.Budget(max_usd, wait=True) if max_usd > 0 else None
     waves = 1 if (max_grades or dry_run or resynthesize_only) else GRADE_WAVES
     checking = (check or checks_only) and not resynthesize_only
     changed = 0
@@ -647,13 +652,15 @@ def grade_only(cfg: Settings, max_grades: int = 0, dry_run: bool = False, resynt
         if not checks_only:
             h = Highlights.compute(ranked, cfg, bench)  # reads the grades saved so far
             n += grade_companies(cfg, ranked, h, max_grades=max_grades, dry_run=dry_run,
-                                 resynthesize_only=resynthesize_only, new_only=new_only)  # fmt: skip
+                                 resynthesize_only=resynthesize_only, new_only=new_only, budget=budget)  # fmt: skip
         if checking:
             h = Highlights.compute(ranked, cfg, bench)  # who is checked follows the grades just made
-            n += check_companies(cfg, ranked, h, max_checks=max_grades, dry_run=dry_run)
+            n += check_companies(cfg, ranked, h, max_checks=max_grades, dry_run=dry_run, budget=budget)
         changed += n
         if not n or checks_only:
             break
+    if budget is not None:
+        log.info("Grades and checks spent $%.2f of the $%.2f cap", budget.spent, budget.cap)
     if changed and report:
         write_report(cfg, offline=True)
 
@@ -661,12 +668,19 @@ def grade_only(cfg: Settings, max_grades: int = 0, dry_run: bool = False, resynt
 def hopeless(todo: list[str], frame: pd.DataFrame, ranked: pd.DataFrame, values: pd.DataFrame, grades: pd.DataFrame,
              checks: pd.DataFrame, now: pd.Timestamp) -> set[str]:  # fmt: skip
     """The due companies a valuation cannot put on the Margin of safety list, so it is not paid for: a failed earnings
-    check, or no margin after the guards from an answer due again only because the prompt changed."""
+    check, or no margin after the guards from an answer due again only because the prompt changed or a newer twelve
+    months came in (Dec 6, 2026: the guards re-read the record, TTM included, at every report, so a quarter is priced
+    without a call; a new annual report, grade or check still asks again)."""
     rows = frame.drop_duplicates("Ticker").set_index("Ticker")
     failed = rows.get("Check_Earnings_Pass", pd.Series(dtype=object)).map(lambda v: v is False or v == False)  # noqa: E712
     out = {t for t in todo if t in failed.index and bool(failed[t])}
     if not values.empty:
-        still = values.assign(Value_Hash=grading.value_hash())
+        ttm = ranked.drop_duplicates("Ticker").set_index("Ticker").get("PeriodEnd_TTM", pd.Series(dtype=object))
+        latest = pd.to_datetime(values["Ticker"].map(ttm), errors="coerce")
+        still = values.assign(
+            Value_Hash=grading.value_hash(),
+            TTM_End=latest.where(latest.notna(), pd.to_datetime(values["TTM_End"], errors="coerce")),
+        )
         only_prompt = set(todo) - set(grading.values_due(todo, ranked, still, grades, checks, now))
         mos = pd.to_numeric(rows.reindex(columns=["MoS"])["MoS"], errors="coerce")
         worth = pd.to_numeric(rows.reindex(columns=["IV"])["IV"], errors="coerce")

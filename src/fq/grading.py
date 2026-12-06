@@ -29,7 +29,8 @@ from fq import intrinsic
 log = logging.getLogger(__name__)
 
 PROMPT_DIR = Path(__file__).parent / "prompts"
-GRADE_MODEL = "gemini-4-argon"  # the two grading passes and the checks
+ARGON = "gemini-4-argon"  # grades, checks and values until Dec 6, 2026 (still current: the hash aliases below)
+GRADE_MODEL = "gemini-4-neon"  # the two grading passes, the checks and the values (user's choice, Dec 6, 2026)
 SYNTHESIS_MODEL = "gemini-4-hydrogen"  # the justification of the averaged grade (gemini-3.8-flash until Nov 29, 2026)
 THINKING = "medium"
 GRADE_OUTPUT_TOKENS = 32768
@@ -58,12 +59,14 @@ MOAT_LABEL = "Economic Moat Score"
 MGMT_LABEL = "Management Quality Score"
 
 # (start date, input, output, cached input) in USD per 1M tokens; thinking is billed as output.
-# Argon's introductory rates end Nov 30, 2026; Hydrogen has no dated change (Google's pricing page, Nov 29, 2026).
+# Argon's introductory rates end Nov 30, 2026; Neon and Hydrogen have no dated change (Google's pricing page, Nov 29,
+# 2026; Neon's rates as read that day, not read again Dec 6).
 RATES = {
-    GRADE_MODEL: ((pd.Timestamp("2000-01-01"), 2.00, 10.00, 0.10), (pd.Timestamp("2026-12-01"), 4.00, 20.00, 0.20)),
+    ARGON: ((pd.Timestamp("2000-01-01"), 2.00, 10.00, 0.10), (pd.Timestamp("2026-12-01"), 4.00, 20.00, 0.20)),
+    GRADE_MODEL: ((pd.Timestamp("2000-01-01"), 3.00, 15.00, 0.15),),
     SYNTHESIS_MODEL: ((pd.Timestamp("2000-01-01"), 1.50, 7.50, 0.075),),
 }
-EST_COST_USD = 0.10  # one company, both passes, at the introductory rates, measured on MA and AMR (Oct 30, 2026)
+EST_COST_USD = 0.34  # one company, both passes, on Neon: $0.17 a pass in the sample of Nov 29, 2026
 
 COLUMNS = ["Ticker", "Moat", "Management", "Moat_1", "Mgmt_1", "Moat_2", "Mgmt_2", "Synthesis", "Report_1",
            "Report_2", "Graded_At", "Y0_End", "Model", "Prompt_Hash", "Synthesis_Hash", "Tokens_In", "Tokens_Out",
@@ -72,8 +75,10 @@ COLUMNS = ["Ticker", "Moat", "Management", "Moat_1", "Mgmt_1", "Moat_2", "Mgmt_2
 # Nov 6, 2026: "1ab400c79f69" (before the synthesis had a hash of its own, Oct 31) was made with the grading prompt
 # replaced that day, and no stored grade carried it any more. "ca61a6316a06" (Nov 7, 2026, user's choice): the
 # price-free input before the management line on the whole record; its grades stay until due for another reason
-# (a new annual report, `MAX_AGE_DAYS`), so the line costs no re-grade.
-PASS_HASH_ALIASES: frozenset[str] = frozenset({"ca61a6316a06"})
+# (a new annual report, `MAX_AGE_DAYS`), so the line costs no re-grade. "480c15ce08bb" (Dec 6, 2026, user's choice):
+# Argon's passes under today's prompt, kept when the model became Neon (Neon for calls due anyway, no re-grade for
+# the model alone).
+PASS_HASH_ALIASES: frozenset[str] = frozenset({"ca61a6316a06", "480c15ce08bb"})
 # The same for syntheses (`synthesis_hash`): 3.8 Flash's texts under today's prompt, kept when the model became
 # Hydrogen (Nov 29, 2026). Empty it at the next change of the synthesis prompt.
 SYNTHESIS_HASH_ALIASES: frozenset[str] = frozenset({"7b822c5a7106"})
@@ -346,13 +351,19 @@ class Truncated(RuntimeError):
 
 class Budget:
     """A hard cap in USD over many threads (Nov 29, 2026: a sample overshot its cap because calls in flight were not
-    counted). Each attempt reserves its worst case first and settles to what it cost."""
+    counted). Each attempt reserves its worst case first and settles to what it cost. `wait` (Dec 6, 2026): an attempt
+    that does not fit while others are in flight waits for them to settle, and is refused only when it does not fit
+    with nothing in flight (a worst case is several times a call's real cost, so refusing at once left most of a cap
+    unspent)."""
 
-    def __init__(self, cap: float):
-        self.cap, self.spent, self.reserved, self._lock = cap, 0.0, 0.0, threading.Lock()
+    def __init__(self, cap: float, wait: bool = False):
+        self.cap, self.spent, self.reserved, self.wait = cap, 0.0, 0.0, wait
+        self._lock = threading.Condition()
 
     def take(self, usd: float) -> None:
         with self._lock:
+            while self.wait and self.reserved > 0 and self.spent + self.reserved + usd > self.cap:
+                self._lock.wait()
             if self.spent + self.reserved + usd > self.cap:
                 raise BudgetSpent(f"${self.spent:.2f} spent and ${self.reserved:.2f} in flight of ${self.cap:.2f}")
             self.reserved += usd
@@ -361,10 +372,13 @@ class Budget:
         with self._lock:
             self.reserved -= reserved
             self.spent += cost
+            self._lock.notify_all()
 
     def room(self, usd: float) -> bool:
+        """True while `usd` fits: beside the calls in flight, or (`wait`) once they settle at no more than their worst
+        case is not known, so then against what is spent alone."""
         with self._lock:
-            return self.spent + self.reserved + usd <= self.cap
+            return self.spent + (0.0 if self.wait else self.reserved) + usd <= self.cap
 
 
 def worst_usd(model: str, prompt: str, max_out: int) -> float:
@@ -417,7 +431,9 @@ def _call(client, model: str, prompt: str, max_out: int, label: str, budget: Bud
     raise RuntimeError(f"{label}: no answer after 3 attempts")
 
 
-def grade_company(client, ticker: str, company: str, page: str, today: pd.Timestamp) -> dict:
+def grade_company(
+    client, ticker: str, company: str, page: str, today: pd.Timestamp, budget: Budget | None = None
+) -> dict:
     """A first grading pass; when it clears the gate (`passes`), a second independent one and the two averaged; when it
     does not (`SECOND_PASS_ONLY_IF_GATE`), the first alone, with pass 2 left empty. Then the synthesis that justifies
     the grade. A pass whose report lacks either score is asked again once; without both scores the company stays
@@ -428,7 +444,7 @@ def grade_company(client, ticker: str, company: str, page: str, today: pd.Timest
         if n > 1 and SECOND_PASS_ONLY_IF_GATE and not passes(*grades[0]):
             break
         for _ in range(2):
-            text, use = _call(client, GRADE_MODEL, prompt, GRADE_OUTPUT_TOKENS, f"{ticker} pass {n}")
+            text, use = _call(client, GRADE_MODEL, prompt, GRADE_OUTPUT_TOKENS, f"{ticker} pass {n}", budget)
             usage.append(use)
             moat, mgmt = score_after(MOAT_LABEL, text), score_after(MGMT_LABEL, text)
             if moat is not None and mgmt is not None:
@@ -442,7 +458,7 @@ def grade_company(client, ticker: str, company: str, page: str, today: pd.Timest
     second = grades[1] if len(grades) > 1 else (float("nan"), float("nan"))
     report_2 = reports[1] if len(reports) > 1 else ""
     synthesis = _synthesis_prompt(company, ticker, moat, mgmt, reports[0], report_2)
-    text, use = _call(client, SYNTHESIS_MODEL, synthesis, SYNTHESIS_OUTPUT_TOKENS, f"{ticker} synthesis")
+    text, use = _call(client, SYNTHESIS_MODEL, synthesis, SYNTHESIS_OUTPUT_TOKENS, f"{ticker} synthesis", budget)
     usage.append(use)
     return {"Ticker": ticker, "Moat": moat, "Management": mgmt, "Moat_1": grades[0][0], "Mgmt_1": grades[0][1],
             "Moat_2": second[0], "Mgmt_2": second[1], "Synthesis": text, "Report_1": reports[0],
@@ -577,10 +593,12 @@ def resynthesize(tickers: list[str], ranked: pd.DataFrame, path: Path, workers: 
 # --- A grading run ------------------------------------------------------------------------------------------------
 
 
-def run(tickers: list[str], ranked: pd.DataFrame, path: Path, workers: int = WORKERS) -> pd.DataFrame:
+def run(tickers: list[str], ranked: pd.DataFrame, path: Path, workers: int = WORKERS,
+        budget: Budget | None = None) -> pd.DataFrame:  # fmt: skip
     """Grade `tickers` from their rows in `ranked` (`grade_input`: the business, never the price), saving each grade
     as it comes so an interrupted run keeps what it paid for. Returns the new grades; a company that fails is logged
-    and skipped."""
+    and skipped. With a `budget` (a hard cap in USD, `Budget`), a company starts only when the worst case of its two
+    passes and synthesis still fits, so no grade is left half paid for."""
     client = _client()
     today = pd.Timestamp.now().normalize()
     rows = ranked.drop_duplicates("Ticker").set_index("Ticker", drop=False)
@@ -592,7 +610,15 @@ def run(tickers: list[str], ranked: pd.DataFrame, path: Path, workers: int = WOR
             return None
         row = rows.loc[ticker]
         name = row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
-        result = grade_company(client, ticker, name, grade_input(row), today)
+        page = grade_input(row)
+        if budget is not None:
+            prompt = grade_prompt(name, ticker, page, today)
+            worst = 2 * worst_usd(GRADE_MODEL, prompt, GRADE_OUTPUT_TOKENS) + worst_usd(
+                SYNTHESIS_MODEL, prompt, SYNTHESIS_OUTPUT_TOKENS
+            )
+            if not budget.room(worst):
+                raise BudgetSpent(f"${budget.spent:.2f} spent of ${budget.cap:.2f}")
+        result = grade_company(client, ticker, name, page, today, budget)
         result["Y0_End"] = pd.to_datetime(row.get("PeriodEnd_Y0"), errors="coerce")
         with lock:  # save as we go
             new.append(result)
@@ -675,8 +701,9 @@ def nav_verdict(topics, base) -> bool | None:
 BOOK_TOLERANCE = 0.10
 # Check hashes still current although the prompt changed since (as `PASS_HASH_ALIASES` for grades): dab7f141da8e is
 # the book check of Nov 12, 2026, made when the prompt quoted 95%; its stored answers were re-read under the 10% rule
-# (`recheck_book_rule`), not asked again. Drop an alias once no check carries it.
-CHECK_HASH_ALIASES: frozenset[str] = frozenset({"dab7f141da8e"})
+# (`recheck_book_rule`), not asked again. Drop an alias once no check carries it. 6b6fc84d1dcf (earnings) and
+# 0e7a31e9d187 (book): Argon's checks under today's prompts, kept when the model became Neon (Dec 6, 2026).
+CHECK_HASH_ALIASES: frozenset[str] = frozenset({"dab7f141da8e", "6b6fc84d1dcf", "0e7a31e9d187"})
 # The earnings check's normal year (Nov 12, 2026): more than this below the average of the years shown, on the
 # operating margin or the owner earnings, fails it ("peak earnings"), the rule the prompt always stated, now measured.
 NORMAL_YEAR_MAX_GAP = 0.20
@@ -692,9 +719,7 @@ TOPIC_TAGS = {"Cycle": "peak earnings", "One-offs and accounting": "one-offs", "
               "Net assets vs book": "book overstated", "Eats the book": "book eroding",
               "Reaches shareholders": "value locked"}  # fmt: skip
 CHECK_WORKERS = 12  # checks made at once: one call each, waiting on the model, not this machine (Nov 8, 2026)
-EST_CHECK_USD = (
-    0.025  # one check, one Argon pass, at the introductory rates (measured on 5 checks, Nov 8, 2026: $0.022)
-)
+EST_CHECK_USD = 0.17  # one check, one Neon pass (sample of Nov 29, 2026)
 # The figures a check states or is measured against (Nov 12, 2026), millions of US dollars or %: the book check's
 # net asset estimate (low, base, high), its bridge from the book (JSON) and confidence, with the book and tangible
 # book it was compared with; the earnings check's normal year against the average of the years shown.
@@ -854,7 +879,9 @@ def check_baseline(row: pd.Series, kind: str, cfg=None) -> dict:
     """What a check's own figures are measured against (Nov 12, 2026), in the units of its input (millions of US
     dollars at today's rate; margins in %): the book check, the newest common equity and tangible book (`Book`,
     `Tangible_Book`); the earnings check, the average operating margin and owner earnings over the periods the input
-    shows (`Avg_Margin`, `Avg_Owner_Earnings`, as `grade_input` lists them)."""
+    shows (`Avg_Margin`, `Avg_Owner_Earnings`, as `grade_input` lists them), Y0 left out where the TTM covers most of
+    it."""
+    from fq.metrics.common import _row_years
     from fq.settings import Settings
 
     cfg = cfg or Settings()
@@ -873,7 +900,9 @@ def check_baseline(row: pd.Series, kind: str, cfg=None) -> dict:
     ]
 
     def mean(concept: str, scale: float) -> float:
-        values = [_num(row.get(f"{concept}_{p}")) * scale for p in shown if _present(row.get(f"{concept}_{p}"))]
+        # Y0 out where the TTM shares most of its quarters (`_row_years`): the latest year counts once (Dec 6, 2026).
+        periods = _row_years(row, concept, shown, cfg.latest)
+        values = [_num(row.get(f"{concept}_{p}")) * scale for p in periods if _present(row.get(f"{concept}_{p}"))]
         return sum(values) / len(values) if values else float("nan")
 
     return {"Avg_Margin": mean("operatingMargins", 1.0), "Avg_Owner_Earnings": mean("Owner_Earnings", 1e-6)}
@@ -1061,13 +1090,14 @@ def _clean_text(value) -> str:
 
 
 def check_company(client, ticker: str, company: str, figures: str, kind: str, today: pd.Timestamp,
-                  cash: bool = False, fragile: bool = False, baseline: dict | None = None) -> dict:  # fmt: skip
+                  cash: bool = False, fragile: bool = False, baseline: dict | None = None,
+                  budget: Budget | None = None) -> dict:  # fmt: skip
     """One check: one pass of `CHECK_MODEL`, asked once more when its answer has no readable verdict; without one the
     check is not made (an error), so it stays due. `baseline` is `check_baseline` (what `parse_check` measures)."""
     prompt = check_prompt(kind, company, ticker, figures, today, cash)
     usage = []
     for _ in range(2):
-        text, use = _call(client, CHECK_MODEL, prompt, CHECK_OUTPUT_TOKENS, f"{ticker} {kind} check")
+        text, use = _call(client, CHECK_MODEL, prompt, CHECK_OUTPUT_TOKENS, f"{ticker} {kind} check", budget)
         usage.append(use)
         parsed = parse_check(text, kind, fragile, baseline)
         if parsed is not None:
@@ -1163,10 +1193,10 @@ def attach_checks(df: pd.DataFrame, path: Path) -> pd.DataFrame:
 
 
 def run_checks(todo: list[tuple[str, str]], ranked: pd.DataFrame, notes: dict[str, list[str]], path: Path,
-               workers: int = CHECK_WORKERS) -> pd.DataFrame:  # fmt: skip
+               workers: int = CHECK_WORKERS, budget: Budget | None = None) -> pd.DataFrame:  # fmt: skip
     """Make the (ticker, kind) checks of `todo` from their rows in `ranked` (`check_input`) and `notes` (the data
     notes and warning flags by ticker, priced clauses taken out here), saving each as it comes. Returns the new
-    checks; a check that fails is logged and skipped (it stays due)."""
+    checks; a check that fails is logged and skipped (it stays due). With a `budget` (`Budget`), never past its cap."""
     client = _client()
     today = pd.Timestamp.now().normalize()
     rows = ranked.drop_duplicates("Ticker").set_index("Ticker", drop=False)
@@ -1181,7 +1211,7 @@ def run_checks(todo: list[tuple[str, str]], ranked: pd.DataFrame, notes: dict[st
         cash = kind == EARNINGS and asks_about_cash(row)
         figures = check_input(row, notes.get(ticker, []), kind, cash=cash)
         result = check_company(client, ticker, name, figures, kind, today, cash, ai_fragile(row),
-                               check_baseline(row, kind))  # fmt: skip
+                               check_baseline(row, kind), budget)  # fmt: skip
         result["Y0_End"] = pd.to_datetime(row.get("PeriodEnd_Y0"), errors="coerce")
         with lock:
             new.append(result)
@@ -1217,7 +1247,11 @@ VALUE_MODEL = GRADE_MODEL
 VALUE_OUTPUT_TOKENS = 32768
 VALUE_INPUT_VERSION = 1  # what `value_input` carries; bump it when that changes, so every value is redone
 VALUE_WORKERS = 12
-EST_VALUE_USD = 0.07  # one company, both passes, Argon's introductory rates ($0.05-0.08 on 5, Nov 29, 2026)
+EST_VALUE_USD = 0.35  # one company, both passes, on Neon (Argon: $0.05-0.08 on 5, Nov 29, 2026; Neon about 5x)
+# Value hashes still current although the prompt or model changed since (as `PASS_HASH_ALIASES`). Empty (Dec 6,
+# 2026): Argon's values were not kept when the model became Neon, because the valuation prompt changed the same day
+# (the hurdle and country_governance), which is meant to value every company again.
+VALUE_HASH_ALIASES: frozenset[str] = frozenset()
 VALUE_COLUMNS = ["Ticker", *[f"{c}_{n}" for n in (1, 2) for c in ("Low", "Base", "High", "Rate", "Data", "Report")],
                  "Shares_M", "Fin_Rate", "Y0_End", "TTM_End", "Graded_At", "Checked_At", "Valued_At", "Model",
                  "Value_Hash", "Tokens_In", "Tokens_Out", "Cost_USD"]  # fmt: skip
@@ -1493,7 +1527,7 @@ def values_due(candidates, ranked: pd.DataFrame, values: pd.DataFrame, grades: p
         shares, then = intrinsic.newest_shares(row), _num(s.get("Shares_M"))
         at = pd.to_datetime(s.get("Valued_At"), errors="coerce")
         if (
-            s.get("Value_Hash") != value_hash()
+            s.get("Value_Hash") not in {value_hash(), *VALUE_HASH_ALIASES}
             or pd.isna(at)
             or (now - at).days >= MAX_AGE_DAYS
             or newer(row.get("PeriodEnd_Y0"), s.get("Y0_End"))
