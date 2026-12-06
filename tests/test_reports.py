@@ -498,10 +498,11 @@ def test_treasury_guide_line_replaces_six_percent(cfg):
     assert 6 not in y_levels
     assert 15 in y_levels
 
-    # Check that the 10Y treasury line is dashed with width 1.5
+    # The 10Y treasury line is the bar to read against: thick, solid and over the bars; the owner yield is thinner, dashed
     ty_line = next(s for s in hlines if s.y0 == ty)
-    assert ty_line.line.dash == "dash"
-    assert ty_line.line.width == 1.5
+    assert ty_line.line.dash == "solid" and ty_line.line.width == 2.5 and ty_line.layer == "above"
+    owner = next(t for t in fig.data if t.name.startswith("Owner yield / share"))
+    assert owner.line.dash == "dash" and owner.line.width == 1.5 and owner.line.width < ty_line.line.width
 
     # Check annotation
     texts = [a.text for a in fig.layout.annotations if a.text]

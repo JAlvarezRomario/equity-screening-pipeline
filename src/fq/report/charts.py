@@ -91,9 +91,11 @@ def _line_label(fig: go.Figure, y: float, text: str, color: str) -> None:
                        text=text, showarrow=False, font=dict(size=11, color=color))  # fmt: skip
 
 
-def _guide(fig: go.Figure, y: float, text: str | None, color: str, dash: str = "dot", width: float = 1.0) -> None:
+def _guide(
+    fig: go.Figure, y: float, text: str | None, color: str, dash: str = "dot", width: float = 1.0, layer: str = "below"
+) -> None:
     """A horizontal guide line, labelled unless `text` is None."""
-    fig.add_hline(y=y, line=dict(color=color, dash=dash, width=width), layer="below")
+    fig.add_hline(y=y, line=dict(color=color, dash=dash, width=width), layer=layer)
     if text:
         _line_label(fig, y, text, color)
 
@@ -164,16 +166,17 @@ def company_chart_figure(
         fig.add_trace(go.Bar(x=years, y=capex_y, name="Capex yield", marker_color=c["capex"], hovertemplate=_PCT))
     fig.add_trace(go.Bar(x=years, y=div_y, name="Dividend yield", marker_color=c["dividends"], hovertemplate=_PCT))
     norm = pd.to_numeric(row.get("EPV_Per_Share_Yield"), errors="coerce")
-    # 10-year Treasury yield guide: distinct dash and visible color, tasteful and clear.
+    # The 10-year Treasury yield is the bar to read the earnings against (user's choice, Dec 6, 2026): a thick solid
+    # line over the bars; today's owner yield is the thinner dashed one, the figure to look at in detail afterwards.
     ty_label = None if pd.notna(norm) and abs(norm - treasury_yield) < 1.2 else f"10Y {treasury_yield:.2f}%"
-    _guide(fig, treasury_yield, ty_label, c["treasury"], dash="dash", width=1.5)
+    _guide(fig, treasury_yield, ty_label, c["treasury"], dash="solid", width=2.5, layer="above")
     # 15% hurdle guide
     h15_label = None if pd.notna(norm) and abs(norm - 15) < 1.5 else "15%"
     _guide(fig, 15, h15_label, c["guide"], dash="dot", width=1.0)
     if pd.notna(norm):
         fig.add_trace(go.Scatter(x=[years[0], years[-1]], y=[norm] * 2, mode="lines", showlegend=False,
                                  name=f"Owner yield / share, today ({norm:.1f}%)", hoverinfo="skip",
-                                 line=dict(color=c["power"], width=2.5)))  # fmt: skip
+                                 line=dict(color=c["power"], width=1.5, dash="dash")))  # fmt: skip
         _line_label(fig, norm, f"<b>Owner yield / share {norm:.1f}%</b>", c["power"])
     fig.update_layout(barmode="group", bargap=0.25, height=420, hovermode="x unified", legend=_LEGEND,
                       margin=dict(t=40, b=40, l=50, r=20))  # fmt: skip
