@@ -368,8 +368,8 @@ def _financing(df: pd.DataFrame, cfg: Settings) -> None:
     it does not carry past capital structures or past rates; Value divides it by `Value_Base` (debt and cash
     at face, `capital._value_base`), which reads what was taken out here: `Debt_Rate` (interest added back /
     average financial debt, leases out) and `Cash_Interest_Out`. Display only: `Net_Financing_Yield` (after
-    tax, % of `FCF_Base`), the interest on today's debt less the interest on today's cash, both at the last
-    year's rates. Financial and float mode keep net income: their interest is the business.
+    tax, % of `FCF_Base`), the interest on today's borrowings (leases out, as in `FCF_PreFin`) less the interest
+    on today's cash, both at the last year's rates. Financial and float mode keep net income: their interest is the business.
 
     `Leverage_Adjustment` (pp, Modigliani-Miller, display only): a share bought with the company's debt behind
     it must earn more than one without, by (`asset_required_return` - after-tax rate) x net debt / equity
@@ -406,10 +406,12 @@ def _financing(df: pd.DataFrame, cfg: Settings) -> None:
         # What the owner keeps: the same profit after the period's tax rate (bounded, `_period_metrics`), so a
         # high-tax country's pre-tax yield does not look as cheap as a low-tax one's.
         df[f"Aftertax_PreFin_Yield_{p}"] = df[f"Pretax_PreFin_Yield_{p}"] * after_tax
-    net = (expense.where(restate_expense, 0.0) - income.where(restate_income, 0.0)).where(operating)
+    # Today's interest on borrowings only (Dec 6, 2026): the leases' interest is already charged in the flow
+    # (`FCF_PreFin` keeps it), so taking all of IFRS interest expense here charged it twice.
+    now = financial_share["TTM"].where(_col(df, "Interest Expense_TTM").notna(), financial_share[cfg.latest])
+    net = (expense.where(restate_expense, 0.0) * now - income.where(restate_income, 0.0)).where(operating)
     df["Net_Financing_Yield"] = net * (1 - tax) * 100 / df["FCF_Base"]
     _, financial_rate = _year_on_balance(df, "Interest Expense", lambda p: _col(df, f"Financial_Debt_{p}"), cfg)
-    now = financial_share["TTM"].where(_col(df, "Interest Expense_TTM").notna(), financial_share[cfg.latest])
     df["Debt_Rate"] = (financial_rate * now).where(restate_expense)
     df["Cash_Interest_Out"] = restate_income
 

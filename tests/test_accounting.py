@@ -1,5 +1,6 @@
 """Accounting consistency: claims in EV, worst cases that must not read as missing, declining businesses."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -97,6 +98,15 @@ def test_ifrs_lease_interest_is_not_added_back_to_value(cfg):
         assert back[0] == pytest.approx(0.0, abs=1.0)
         assert back[1] == pytest.approx(1e7 * after_tax[1])  # the borrowings' half of the interest
     assert df.loc[1, "Debt_Rate"] == pytest.approx(2.5, rel=0.05)  # 10M on 400M of borrowings, not 20M on them
+    # Today's interest charges the borrowings' share only: the leases' share stays in the flow, so charging it here
+    # again took it twice from the yield a share earns (consultant review, Dec 6, 2026).
+    for p in cfg.fiscal_years:
+        raw.loc[:, f"Interest Expense_{p}"] = np.nan
+    none = calculate_metrics(raw, cfg)
+    extra = df["Net_Financing_Yield"] - none["Net_Financing_Yield"]
+    tax = df["Tax_Rate_TTM"].fillna(cfg.notional_tax_rate)
+    assert extra[0] == pytest.approx(0.0, abs=1e-9)
+    assert extra[1] == pytest.approx(1e7 * (1 - tax[1]) * 100 / df.loc[1, "FCF_Base"])
 
 
 def test_quarters_shared_by_ttm_and_latest_year_count_once(cfg):
