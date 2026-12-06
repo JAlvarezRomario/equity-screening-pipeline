@@ -3,10 +3,12 @@ and the backward and forward test's). Figures are embedded as interactive divs (
 is an input of each company page (`html.PAGE_INPUTS`): a change re-renders them all, so keep other charts out."""
 
 import logging
+from functools import cache
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import plotly.io as pio
 from plotly.subplots import make_subplots
 
 from fq.metrics.long_history import parse_history
@@ -19,9 +21,9 @@ PLOT_CONFIG = {"responsive": True, "displaylogo": False}
 
 
 # Every chart on a transparent background in the page's font, so it sits in its card in either theme (main.js
-# recolours text and grid lines when the theme changes).
+# recolours text and grid lines when the theme changes), in the "plotly_white" template (`TEMPLATE`).
+TEMPLATE = "plotly_white"
 PAGE_LAYOUT = dict(
-    template="plotly_white",
     paper_bgcolor="rgba(0,0,0,0)",
     plot_bgcolor="rgba(0,0,0,0)",
     autosize=True,
@@ -29,9 +31,26 @@ PAGE_LAYOUT = dict(
 )
 
 
-def _div(fig: go.Figure, div_id: str) -> str:
+@cache
+def _template() -> dict:
+    """`TEMPLATE` as plain JSON, worked out once per process. Setting it on each figure made Plotly copy and validate
+    its few hundred properties every time: about half of each chart's cost (Dec 6, 2026)."""
+    return pio.templates[TEMPLATE].to_plotly_json()
+
+
+def _html(fig: go.Figure, div_id: str, config: dict) -> str:
+    """The figure as an embedded div, with `PAGE_LAYOUT` and the template. The figure's own properties were validated
+    as it was built; only the template, added here as plain JSON, skips validation, so the JSON the browser receives
+    is the one `fig.update_layout(template=TEMPLATE)` and `fig.to_html` gave (user's condition, Dec 6, 2026: speed
+    only with identical charts; checked chart by chart on a sample of companies)."""
     fig.update_layout(**PAGE_LAYOUT)
-    return fig.to_html(full_html=False, include_plotlyjs=False, div_id=div_id, config=PLOT_CONFIG)
+    data = fig.to_dict()
+    data["layout"]["template"] = _template()
+    return pio.to_html(data, full_html=False, include_plotlyjs=False, div_id=div_id, config=config, validate=False)
+
+
+def _div(fig: go.Figure, div_id: str) -> str:
+    return _html(fig, div_id, PLOT_CONFIG)
 
 
 SCORE_COLORS = {"Value": "#2e86de", "Quality": "#10ac84"}
@@ -63,8 +82,7 @@ _PCT = "%{y:.1f}%"
 
 
 def _company_div(fig: go.Figure, div_id: str) -> str:
-    fig.update_layout(**PAGE_LAYOUT)
-    return fig.to_html(full_html=False, include_plotlyjs=False, div_id=div_id, config=COMPANY_CONFIG)
+    return _html(fig, div_id, COMPANY_CONFIG)
 
 
 def _line_label(fig: go.Figure, y: float, text: str, color: str) -> None:
