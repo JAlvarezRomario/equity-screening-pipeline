@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from fq import forward as fw
 from fq import grading, intrinsic
 from fq.report import dividend_record, index_charts, value_line
 from fq.report import screens as sc
@@ -69,7 +70,7 @@ def _write_index(index: str, out_dir: Path) -> None:
 
 # Full-ranking rows built into the page's table; the rest wait as inert text until a search, filter, sort or
 # "Show all" needs them (`main.js` `ensureAllRows`): ~6 MB of rows made phones parse for seconds.
-RANKING_EAGER_ROWS = 500
+RANKING_EAGER_ROWS = 200
 
 # The one sentence shown under the Highlights heading; `TOP_LIST_NOTE` follows it in a fold.
 TOP_LIST_LEAD = (
@@ -89,12 +90,12 @@ TOP_LIST_NOTE = ("Scores are percentiles (0 to 100). Every list leaves out suspe
                  "own kind in the By kind lists, holdings in Compounding below NAV. Cheap and good, Cheapest and Best "
                  "businesses are score rankings; the two named cheap also ask an owner yield on the share price above "
                  "the higher of {cheap_yield}% and the 10-year Treasury, plus the home country's sovereign spread (the site's one "
-                 "hurdle). Compounding below NAV and Below fire-sale value "
-                 "ask a price below an estimate of the net assets instead. The other lists keep the best {top} of the "
+                 "hurdle). Compounding below NAV "
+                 "asks a price below an estimate of the net assets instead. The other lists keep the best {top} of the "
                  "combined ranking (of their own kind, for By kind). An AI "
                  "model (Gemini) then grades each listed company's moat and management from 1 to 5, from its own "
-                 "knowledge and this site's figures. Companies with both grades at least {both} make the list (Boring "
-                 "businesses, Best businesses and Below fire-sale value set their own bars); the others are folded under the "
+                 "knowledge and this site's figures. Companies with both grades at least {both} make the list (Best "
+                 "businesses sets a higher bar); the others are folded under the "
                  "table and the next qualifying company takes their place. Cheap and good, Cheapest and Best "
                  "businesses walk down their ranking until at least {min_pass} pass every test. A grade changes no "
                  "score and no rank.")  # fmt: skip
@@ -164,14 +165,12 @@ def _rule_values(cfg: Settings, hurdle: float, has_bench: bool, borrow_rate: flo
 
 
 # Pills that merely repeat the tab's own identity or its leading columns are omitted on that tab (kept in the full ranking).
+# Note: Real estate & Utilities keeps the REIT and utility pills so readers can tell the two kinds apart.
 TAB_REDUNDANT_PILLS: dict[str, frozenset[str]] = {
     "compounders": frozenset({"★ compounder"}),
     "below_book": frozenset({"below NAV", "below book"}),
-    "deep_discount": frozenset({"below fire-sale value", "below NAV", "below book"}),
     "banks": frozenset({"bank"}),
     "insurers": frozenset({"insurer"}),
-    "real_estate": frozenset({"REIT"}),
-    "utilities": frozenset({"utility"}),
 }
 
 
@@ -195,8 +194,7 @@ def _list_rows(h: Highlights, tab: Tab) -> list[dict]:
         if redundant:
             r["pills"] = [p for p in r["pills"] if p["label"] not in redundant]
         gp = grade_pill(row)
-        # Margin of safety keeps the tag beside its grade columns (user's choice, Dec 6, 2026).
-        if not (has_grade_cols and gp["cls"] == "pill-grade") or tab.key == "margin_of_safety":
+        if not (has_grade_cols and gp["cls"] == "pill-grade"):
             r["pills"].append(gp)
         if (check := check_pill(row)) is not None:
             r["pills"].append(check)
@@ -207,7 +205,10 @@ def _list_rows(h: Highlights, tab: Tab) -> list[dict]:
                 r["why"].append({"label": seat, "cls": "pill-src",
                                  "why": f"Place {place} among {src}'s companies that pass every test of The List."})  # fmt: skip
         if tab.key == "margin_of_safety":
-            r["line"] = value_line.svg(row.get("currentPrice"), row.get("IV_1"), row.get("IV_2"))
+            r["line"] = value_line.svg(
+                row.get("currentPrice"), row.get("IV_1"), row.get("IV_2"),
+                spread=row.get("IV_Spread"), growth=row.get("IV_Growth"),
+            )
             r["why"] = [{"label": x, "cls": "pill-src", "why": f"Passes the grade and the check on {x}."}
                         for x in str(row.get("MoS_From") or "").split(" · ") if x]  # fmt: skip
             if row.get("IV_Trap") == "possible":
@@ -272,11 +273,20 @@ def list_mix(rows: pd.DataFrame, market: pd.DataFrame, top: int = 3) -> list[dic
 
 def tab_views(h: Highlights) -> list[dict]:
     """Every tab as the index page shows it, in `TABS` order: label, panel id, heading, group, prose macro, rows,
-    total (the stored `name` stays out of sight, `Tab.label`)."""
-    return [{"name": t.label or t.name, "panel": t.panel, "heading": t.label or t.heading or t.name, "key": t.key,
-             "group": t.group, "ranked": t.ranked, "rows": _list_rows(h, t), "total": h.total(t.name),
-             "headers": headers(t.columns), "funnel": h.funnel(t.name),
-             "mix": list_mix(h.shown(t.name), h.frame) if t.key == "the_list" else []} for t in TABS]  # fmt: skip
+    pass counts (base and zero-withholding), total (the stored `name` stays out of sight, `Tab.label`)."""
+    out = []
+    for t in TABS:
+        rows = _list_rows(h, t)
+        pass_count = sum(1 for r in rows if not r["extra"] and not r["fails"])
+        wht0_pass_count = sum(1 for r in rows if r["wht0"] and not r["fails"])
+        out.append({
+            "name": t.label or t.name, "panel": t.panel, "heading": t.label or t.heading or t.name, "key": t.key,
+            "group": t.group, "ranked": t.ranked, "rows": rows, "total": h.total(t.name),
+            "pass_count": pass_count, "wht0_pass_count": wht0_pass_count,
+            "headers": headers(t.columns), "funnel": h.funnel(t.name),
+            "mix": list_mix(h.shown(t.name), h.frame) if t.key == "the_list" else [],
+        })
+    return out
 
 
 def tab_groups(top: str) -> dict[str, dict[str, str]]:
@@ -292,6 +302,64 @@ def _newest_data(df: pd.DataFrame) -> str | None:
     )
     newest = stamps.max()
     return newest.strftime("%Y-%m-%d") if pd.notna(newest) else None
+
+
+def _span(values) -> dict[str, str] | None:
+    """Oldest and newest of `values` (dates or date strings) as YYYY-MM-DD, None when there is none."""
+    stamps = pd.to_datetime(pd.Series(list(values), dtype=object), errors="coerce").dropna()
+    if stamps.empty:
+        return None
+    return {"oldest": f"{stamps.min():%Y-%m-%d}", "newest": f"{stamps.max():%Y-%m-%d}"}
+
+
+def _saved_asof(path: Path) -> str | None:
+    """The `asof` date a saved rate file (`fx.get_treasury_yield`, `fx.get_borrow_rate`) records, None if unreadable."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("asof")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def data_freshness(df: pd.DataFrame, data_dir: Path, price_days: int = 7) -> dict[str, object]:
+    """When each block of the page's data was last updated, so the front page does not pass one date for all:
+    company figures (`Fetched_At`), prices (the newer of `Price_At` and `Fetched_At`, by company: the span of those
+    within `price_days` of the newest, and `prices_stale` the count of older ones), the AI
+    grades, checks and value estimates (their dates on the companies that have one), and the saved rates the lists
+    read."""
+
+    def col(name: str) -> pd.Series:
+        return df[name] if name in df.columns else pd.Series(dtype=object)
+
+    fetched = pd.to_datetime(col("Fetched_At"), errors="coerce")
+    priced = pd.to_datetime(col("Price_At"), errors="coerce").reindex(fetched.index)
+    prices = priced.where(priced >= fetched, fetched).dropna()
+    recent = prices >= prices.max() - pd.Timedelta(days=price_days) if len(prices) else prices.astype(bool)
+    checks = pd.concat([col(c) for c in df.columns if c.startswith("Check_") and c.endswith("_Date")] or [col("")])
+    return {
+        "statements": _span(fetched),
+        "prices": _span(prices[recent]),
+        "prices_stale": int((~recent).sum()),
+        "grades": _span(col("Grade_Date")),
+        "checks": _span(checks),
+        "estimates": _span(col("IV_Date")),  # not "values": Jinja would read dict.values
+        "treasury": _saved_asof(data_dir / "treasury_yield.json"),
+        "borrow": _saved_asof(data_dir / "borrow_rate.json"),
+    }
+
+
+def _day(when: pd.Timestamp) -> str:
+    return f"{when.day} {when:%B %Y}"
+
+
+def forward_dates() -> dict[str, str]:
+    """The forward test's dates for the front page (`forward.START`, `forward.FROZEN_ON`): it starts the day after
+    `START` (user's choice, Dec 4, 2026: the method is refined until Dec 30 and the test starts with 2027)."""
+    return {
+        "day": _day(fw.START + pd.Timedelta(days=1)),
+        "frozen": _day(fw.FROZEN_ON),
+        "close": _day(fw.last_close(fw.START)),
+        "started": pd.Timestamp.now().normalize() > fw.START,
+    }
 
 
 def build_site(
@@ -338,10 +406,12 @@ def build_site(
     df = h.frame
     periods = report_periods(df, cfg)
     # Companies a list shows (extras left out), holdings, watchlist, and each industry's best ranked carry their cards on their page.
+    places_map = h.places_structured()
     df = df.assign(
         Grade_Listed=df["Ticker"].isin(h.listed() | set(held or ()) | set(watched or ()) | set(sc.industry_best(df))),
         Grade_Shortlisted=df["Ticker"].isin(h.shown(SHORTLIST)["Ticker"]),
         On_Lists=df["Ticker"].map(h.places()),  # in the row, so a page follows its lists (fingerprint)
+        On_Lists_Links=df["Ticker"].map(lambda t: json.dumps(places_map[t]) if t in places_map else None),
     )
     columns = [c for c in summary_columns(df) if c[1] not in HIDDEN_IN_RANKING]
     has_bench = bench is not None and not bench.empty
@@ -358,6 +428,8 @@ def build_site(
             "statements_days": cfg.max_cache_age_days,
             "per_run": cfg.max_full_fetches,
             "price_days": cfg.price_refresh_days,
+            "ai_days": grading.MAX_AGE_DAYS,
+            **data_freshness(df, cfg.data_dir, cfg.price_refresh_days),
         },  # fmt: skip
         vq_corr=fmt(index_charts.map_correlation(df), "+.2f"),
         n_map=len(index_charts.map_points(df)),
@@ -386,6 +458,7 @@ def build_site(
         watched=watched,
         forward=forward,
         macro=macro,
+        forward_start=forward_dates(),
         held_slugs=sorted(slug(t) for t in held if t in set(df["Ticker"])),
         watched_slugs=sorted(slug(t) for t in watched if t in set(df["Ticker"])),
     )

@@ -1,0 +1,74 @@
+# UK, Crown Dependency and Bermuda companies of 50 M USD to 100 M USD beyond every other benchmark list (Yahoo Finance tickers: .L, prices in pence), primary listings only.
+# Built Nov 15, 2026 from Yahoo's screener (exchange LSE, market cap 50–100 M USD at cached GBP rate), net of every other benchmark list and of excluded_tickers.txt.
+# Kept when Yahoo's headquarters country pays no dividend withholding to non-residents (dividend_wht.txt: UK, Bermuda, Jersey, Guernsey, Isle of Man, Cyprus, Hong Kong, Singapore)
+# and Yahoo has at least 3 years of annual statements.
+# Left out: closed-end investment trusts, VCTs, funds and closed-end property vehicles (including DCI.L; PMI.L kept as an operating asset manager like TAM.L/POLN.L/BPM.L),
+# London IOB/CDIs (0*.L), WKS.L (already held via primary WKS.SI in singapore_50m.txt), and foreign-headquartered companies.
+# Refresh by hand quarterly.
+1947.L
+80M.L
+AOM.L
+ATC.L
+BGO.L
+BILN.L
+BMS.L
+CCT.L
+CFX.L
+CHH.L
+CLX.L
+CML.L
+COBR.L
+CRCL.L
+CREO.L
+CTG.L
+DOTL.L
+EAH.L
+EMAN.L
+ENW.L
+EST.L
+FLO.L
+G4M.L
+GATC.L
+GELN.L
+GEM.L
+HEMO.L
+IES.L
+JLP.L
+KETL.L
+KOD.L
+KOO.L
+LBG.L
+LINV.L
+MBH.L
+MOL.L
+MRK.L
+OHGR.L
+OMG.L
+PAT.L
+PCIP.L
+PMI.L
+PNS.L
+POLB.L
+PROC.L
+RE.L
+RLE.L
+SAAS.L
+SDG.L
+SFT.L
+SKL.L
+SMJ.L
+STAF.L
+SYS1.L
+TEK4.L
+TIME.L
+TOWN.L
+TRD.L
+TRU.L
+UPL.L
+VAST.L
+VLE.L
+WATR.L
+WINE.L
+WJG.L
+WRKS.L
+ZPHR.L

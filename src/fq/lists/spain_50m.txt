@@ -1,0 +1,17 @@
+# Spanish companies of 50 M USD and more beyond every other benchmark list (Yahoo Finance tickers: .MC), primary listings only.
+# Built Nov 15, 2026 from Yahoo's screener (exchange MCE, market cap >= 50 M USD at cached EUR rate), net of every other benchmark list.
+# Left out: Latibex lines (X*.MC) and foreign companies whose primary listing is elsewhere (CCEP.MC, MTS.MC, MFEA.MC).
+# Refresh by hand quarterly.
+ADZ.MC
+EZE.MC
+FACE.MC
+GGR.MC
+LGT.MC
+LIB.MC
+MAKS.MC
+SCO.MC
+YADV.MC
+YFID.MC
+YIPS.MC
+YLFG.MC
+YTCH.MC

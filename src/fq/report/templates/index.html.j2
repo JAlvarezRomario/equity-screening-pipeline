@@ -1,12 +1,12 @@
 {% extends "base.html.j2" %}
 {% set root = "" %}
 {% import "list_rules.html.j2" as texts %}
-{% macro ticker_cell(r) %}<td class="ticker"><a href="companies/{{ r.slug }}.html" target="_blank">{{ r.ticker }}</a>{% if r.ticker in held %} <span class="held" title="In the portfolio">held</span>{% endif %}{% if r.ticker in watched %} <span class="watched" title="In the watchlist">watch</span>{% endif %}{% for p in r.pills %} <span class="flag-tag{% if p.cls %} {{ p.cls }}{% endif %}" title="{{ p.why }}">{{ p.label }}</span>{% endfor %}</td>{% endmacro %}
+{% macro ticker_cell(r) %}<td class="ticker"><a href="companies/{{ r.slug }}.html" target="_blank">{{ r.ticker }}</a>{% if r.ticker in held or r.ticker in watched or r.pills %}<span class="ticker-pills">{% if r.ticker in held %}<span class="held" title="In the portfolio">held</span>{% endif %}{% if r.ticker in watched %}<span class="watched" title="In the watchlist">watch</span>{% endif %}{% for p in r.pills %}<span class="flag-tag{% if p.cls %} {{ p.cls }}{% endif %}" title="{{ p.why }}">{{ p.label }}</span>{% endfor %}</span>{% endif %}</td>{% endmacro %}
 {% macro th(h) %}<th{% if h.cls %} class="{{ h.cls }}"{% endif %} data-first="{{ h.first }}"{% if h.help %} data-help="{{ h.help }}"{% endif %}>{{ h.label }}</th>{% endmacro %}
 {% macro td(c) %}<td class="{{ c.cls }}"{% if c.s is not none %} style="--s:{{ c.s }}"{% endif %}{% if c.title %} title="{{ c.title }}"{% endif %}>{{ c.text }}</td>{% endmacro %}
 {% macro list_table(items, hdrs) %}{% set from_col = items and items[0].why is defined %}{% set line_col = items and items[0].line is defined %}
   <div class="table-responsive-wrapper list-scroll" tabindex="0">
-    <table class="summary-table">
+    <table class="summary-table sortable">
       <thead><tr><th>Ticker</th><th>Company</th>{% if from_col %}<th data-help="The lists it passes, and for The List its place there among the companies that pass every test.">From</th>{% endif %}<th>Country</th><th>Industry</th>{% for h in hdrs %}{{ th(h) }}{% endfor %}{% if line_col %}<th data-help="From 0 US dollars a share: the two estimates of value joined by a band, a solid vertical line at the price with 0% margin of safety, a dashed one with 30%, a dot at today's price.">Value line</th>{% endif %}</tr></thead>
       <tbody>
       {% for r in items %}
@@ -23,7 +23,7 @@
     <p class="muted">They pass every figure test of the list, but the AI grade of their moat or management falls short, or the AI check of their numbers finds them flattered (a cyclical peak, one-offs, AI risk, idle cash, or a book worth less than it shows): kept for reference, not replaced.</p>
     {{ list_table(low, hdrs) }}</details>{% endif %}{% endmacro %}
 {% macro ranking_row(r) %}
-        <tr{% if r.fails %} class="grade-fail"{% endif %}{% if r.ticker in held %} data-held="1"{% endif %}{% if r.ticker in watched %} data-watched="1"{% endif %}{% if r.compounder %} data-compounder="1"{% endif %}{% if r.operating %} data-operating="1"{% endif %}{% if r.q70 %} data-q70="1"{% endif %}{% if r.clean %} data-clean="1"{% endif %}{% if r.wht0 %} data-wht0="1"{% endif %}>
+        <tr{% if r.fails %} class="grade-fail"{% endif %}{% if r.ticker in held %} data-held="1"{% endif %}{% if r.ticker in watched %} data-watched="1"{% endif %}{% if r.compounder %} data-compounder="1"{% endif %}{% if r.operating %} data-operating="1"{% endif %}{% if r.q70 %} data-q70="1"{% endif %}{% if r.v70 %} data-v70="1"{% endif %}{% if r.listed %} data-listed="1"{% endif %}{% if r.clean %} data-clean="1"{% endif %}{% if r.wht0 %} data-wht0="1"{% endif %}>
           <td class="num">{{ r.rank }}</td>
           {{ ticker_cell(r) }}
           <td>{{ r.name }}</td><td>{{ r.country }}</td><td>{{ r.industry }}</td>
@@ -35,25 +35,21 @@
 <h1>Turning over the Rocks</h1>
 <p class="subtitle">{{ "{:,}".format(n_companies) }} listed companies{% if n_countries %} in {{ n_countries }} countries{% endif %}, measured with one yardstick: what a share earns for its owner against its price, and how good and lasting the business is.</p>
 <nav class="page-sections">
-  <a href="#highlights">Highlights</a><a href="#map" class="nav-map">Map</a>{% if industries.rows %}<a href="#industries">Industries</a>{% endif %}<a href="#ranking">Full ranking</a>{% if forward %}<a href="forward.html" title="The highlight lists frozen on 1 December 2026 (bought at the 30 November close), followed month by month against the S&amp;P 500 and the world market">{{ forward }} &rarr;</a>{% endif %}{% if macro %}<a href="macro.html" title="Historical 10-year US Treasury yield vs. S&amp;P 500 earnings yield since 1960">{{ macro }} &rarr;</a>{% endif %}
+  <a href="#highlights">Highlights</a><a href="#map" class="nav-map">Map</a>{% if industries.rows %}<a href="#industries">Industries</a>{% endif %}<a href="#ranking">Full ranking</a>{% if forward %}<a href="forward.html" title="{% if forward_start.started %}Started {{ forward_start.day }}{% else %}Starts {{ forward_start.day }}{% endif %}: the highlight lists as published on {{ forward_start.frozen }}, bought at the {{ forward_start.close }} close, followed month by month against the S&amp;P 500 and the world market">{{ forward }} &rarr;</a>{% endif %}{% if macro %}<a href="macro.html" title="Historical 10-year US Treasury yield vs. S&amp;P 500 earnings yield since 1960">{{ macro }} &rarr;</a>{% endif %}
 </nav>
-{% endblock %}
-{% block actions %}
-<button id="wht-toggle" class="pill" type="button" aria-pressed="false" title="Show only companies from countries that withhold no tax on dividends paid to non-resident individuals (statutory rate), in every list and the full ranking">No dividend tax</button>
-{% if held_slugs %}<button id="holdings-toggle" class="pill" type="button" aria-pressed="false" title="Show only the portfolio: its companies in the combined ranking, highlighted in the charts">Holdings</button>{% endif %}
-{% if watched_slugs %}<button id="watchlist-toggle" class="pill" type="button" aria-pressed="false" title="Show only the watchlist: its companies in the combined ranking, highlighted in the charts">Watchlist</button>{% endif %}
 {% endblock %}
 {% block content %}
 <script>window.FQ_HELD = {{ held_slugs | tojson }}; window.FQ_WATCHED = {{ watched_slugs | tojson }};</script>
 <div class="card intro">
-  <h2>How to read this page</h2>
-  <p class="meta">{% if data_date %}Data as of {{ data_date }}{% else %}{{ date }}{% endif %} &middot; {{ period }} &middot; {{ "{:,}".format(n_companies) }} companies, {{ "{:,}".format(n_ranked) }} ranked</p>
+  <p class="meta">{% if fresh.prices %}Prices as of {{ fresh.prices.newest }}{% if fresh.statements %} &middot; company figures read {{ fresh.statements.oldest }} to {{ fresh.statements.newest }}{% endif %} (each source's date under &ldquo;Data freshness&rdquo;){% elif data_date %}Data as of {{ data_date }}{% else %}{{ date }}{% endif %} &middot; {{ period }} &middot; {{ "{:,}".format(n_companies) }} companies, {{ "{:,}".format(n_ranked) }} ranked</p>
+  <details class="explain intro-details" open>
+  <summary class="intro-summary">How to read this page</summary>
   <ul class="plain-points">
     <li><span class="swatch swatch-v"></span><strong>Value</strong>: normalised owner earnings before interest over enterprise value (market cap plus debt, less spare cash). Higher is cheaper. Each company page also shows owner yield after interest on the share price.</li>
     <li><span class="swatch swatch-q"></span><strong>Quality</strong>: normalised return on capital, its steadiness and trend, per-share growth, and share-count reduction. Higher is better.</li>
     <li><strong>Combined</strong>: ordered by the weaker of the Value and Quality percentiles (0 to 100), so a company must be both cheap and good.</li>
     <li><strong>AI checks</strong>: Gemini grades each listed company's moat and management (1 to 5) and checks whether its earnings or book value hold up. Grades and checks filter the highlight lists; they change no score and no rank.</li>
-    <li><strong>What this is for</strong>: a starting point for your own research, not advice and not a buy list. Figures come from company reports via Yahoo Finance; the {% if forward %}<a href="forward.html">forward test</a>{% else %}forward test{% endif %} tracks the frozen lists.</li>
+    <li><strong>What this is for</strong>: a starting point for your own research, not advice and not a buy list. Figures come from company reports via Yahoo Finance; the {% if forward %}<a href="forward.html">forward test</a>{% else %}forward test{% endif %} {% if forward_start.started %}has tracked{% else %}will track{% endif %} the frozen lists from {{ forward_start.day }}.</li>
   </ul>
   <details class="explain">
   <summary>Precise definitions &amp; data freshness</summary>
@@ -64,13 +60,18 @@
   </dl>
   <h3 class="label fresh-head">How fresh the data is</h3>
   <ul class="plain-points fresh">
-    <li><strong>Company figures</strong> (statements, quarterly and annual): re-read after each company publishes a report and at least every {{ fresh.statements_days }} days (up to {{ fresh.per_run }} companies per rebuild).</li>
-    <li><strong>Prices</strong> (Value, yields, P/E, momentum): refreshed once {{ fresh.price_days }} days old.</li>
-    <li><strong>Forward test</strong>: monthly, marked at each month-end.</li>
-    <li><strong>Moat and management grades</strong> (AI): yearly, or when a new annual report lands.</li>
+    {%- macro span(s) %}{% if s %}{% if s.oldest == s.newest %}{{ s.newest }}{% else %}from {{ s.oldest }} to {{ s.newest }}{% endif %}{% else %}none yet{% endif %}{% endmacro %}
+    <li><strong>Company figures</strong> (statements, quarterly and annual): re-read after each company publishes a report and at least every {{ fresh.statements_days }} days (up to {{ fresh.per_run }} companies per rebuild), so companies are read on different days. <em>Read {{ span(fresh.statements) }}.</em></li>
+    <li><strong>Prices</strong> (Value, yields, P/E, momentum): refreshed once {{ fresh.price_days }} days old. <em>{% if fresh.prices %}Priced {{ span(fresh.prices) }}{% if fresh.prices_stale %}, except {{ fresh.prices_stale }} {{ "company" if fresh.prices_stale == 1 else "companies" }} with older prices (each dated on its page){% endif %}{% else %}None yet{% endif %}.</em></li>
+    <li><strong>Moat and management grades</strong> (AI): made when a company first reaches a list, then redone after {{ fresh.ai_days }} days or when a new annual report lands. <em>Made {{ span(fresh.grades) }}.</em></li>
+    <li><strong>Checks of earnings and book value</strong> (AI): made for the companies a list needs, redone like the grades. <em>Made {{ span(fresh.checks) }}.</em></li>
+    <li><strong>Value estimates</strong> (AI assumptions, arithmetic in code; Margin of safety): redone like the grades, and after a new grade, check or quarterly report. The margin itself uses today's price. <em>Made {{ span(fresh.estimates) }}.</em></li>
+    <li><strong>10-year Treasury and euro margin-loan rate</strong> (the hurdle and the Income spread): <em>as of {{ fresh.treasury or "unknown" }}{% if fresh.borrow and fresh.borrow != fresh.treasury %} and {{ fresh.borrow }}{% endif %}.</em></li>
+    <li><strong>Forward test</strong>: {% if forward_start.started %}started{% else %}starts{% endif %} on {{ forward_start.day }} (the lists as published on {{ forward_start.frozen }}, bought at the {{ forward_start.close }} close); then monthly, marked at each month-end.</li>
   </ul>
   <p>Systematic fundamental screening across all business models. Financials and holdings are evaluated on net income and book value against peer groups. {{ bench_note }}</p>
   <p class="muted">Value&ndash;Quality correlation: {{ vq_corr }} (Spearman, over the {{ "{:,}".format(n_map) }} profitable operating companies on the map below).</p>
+  </details>
   </details>
 </div>
 
@@ -83,12 +84,13 @@
   </details>
   <div class="tabs" role="tablist" aria-label="Highlights" hidden>
     {#- One block per group: its heading on top, its lists in a row below. -#}
-    {% for t in tabs %}{% if loop.first or t.group != loop.previtem.group %}{% if not loop.first %}</div></div>{% endif %}<div class="tab-set" role="presentation"><span title="{{ groups[t.group].note }}" class="tab-group" aria-hidden="true">{{ groups[t.group].heading }}</span><div class="tab-row" role="presentation">{% endif %}<button type="button" role="tab" data-panel="{{ t.panel }}"{% if t.key == 'the_list' %} class="tab-main"{% endif %}>{{ t.name }}</button>{% if loop.last %}</div></div>{% endif %}{% endfor %}
+    {% for t in tabs %}{% if loop.first or t.group != loop.previtem.group %}{% if not loop.first %}</div></div>{% endif %}<div class="tab-set" role="presentation"><span title="{{ groups[t.group].note }}" class="tab-group" aria-hidden="true">{{ groups[t.group].heading }}</span><div class="tab-row" role="presentation">{% endif %}<button type="button" role="tab" data-panel="{{ t.panel }}"{% if t.key == 'the_list' %} class="tab-main"{% endif %}>{{ t.name }}<span class="tab-count" data-base="{{ t.pass_count }}" data-wht0="{{ t.wht0_pass_count }}">{{ t.pass_count }}</span></button>{% if loop.last %}</div></div>{% endif %}{% endfor %}
   </div>
 
   {% for t in tabs %}
   <section class="tab-panel" id="{{ t.panel }}" role="tabpanel">
     <h3>{{ t.heading }}</h3>
+    <p class="tab-kicker"><strong>{{ groups[t.group].heading }}</strong> &mdash; {{ groups[t.group].note }}</p>
     {{ texts[t.key](rule) }}
     {% if t.funnel %}<details class="explain"><summary>Filter steps</summary><p class="list-funnel muted">{% for label, count in t.funnel %}{{ label }}: {{ "{:,}".format(count) }}{% if not loop.last %} &rarr; {% endif %}{% endfor %}.</p></details>{% endif %}
     {{ qualified(t.rows, t.total, t.ranked) }}
@@ -139,8 +141,10 @@
   <div class="table-filters">
     <input id="ranking-search" class="filter-input" type="search" placeholder="Search ticker, company, country or industry" aria-label="Search the ranking">
     <div class="quick-filters" role="group" aria-label="Quick filters">
+      <button type="button" class="pill pill-small qf-btn" data-qf="listed" aria-pressed="false" title="Show only companies that appear on at least one highlight list">On a list</button>
       <button type="button" class="pill pill-small qf-btn" data-qf="operating" aria-pressed="false" title="Show only operating, client-cash and float businesses (hide banks, insurers, holdings and utilities/REITs)">Operating only</button>
       <button type="button" class="pill pill-small qf-btn" data-qf="compounder" aria-pressed="false" title="Show only the Compounders: high, steady returns on capital and per-share growth, every trait at once">★ Compounders</button>
+      <button type="button" class="pill pill-small qf-btn" data-qf="v70" aria-pressed="false" title="Show only companies with Value score 70 or more">Value &ge; 70</button>
       <button type="button" class="pill pill-small qf-btn" data-qf="q70" aria-pressed="false" title="Show only companies with Quality score 70 or more">Quality &ge; 70</button>
       <button type="button" class="pill pill-small qf-btn" data-qf="clean" aria-pressed="false" title="Hide cyclical, peak-margin, distressed, earnings-collapse and suspect-data companies">Clean only</button>
     </div>

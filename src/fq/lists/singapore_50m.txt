@@ -1,0 +1,31 @@
+# Singapore companies of 50 M USD and more beyond every other benchmark list (Yahoo Finance tickers: .SI), primary listings only.
+# Built Nov 15, 2026 from Yahoo's screener (exchange SES, market cap >= 50 M USD at cached SGD rate), net of every other benchmark list.
+# Includes SGX-primary foreign-headquartered listings (C9Q.SI China, 42T.SI Israel, AYN.SI Taiwan) and WKS.SI (SGX primary).
+# Left out: SDRs (*D.SI), DCRU.SI (in excluded_tickers.txt), second counters (Z77.SI, NS8U.SI), and foreign secondary listings
+# (K6S.SI, S07.SI, NIO.SI, AVP.SI, 8A8.SI, BVA.SI, AMQ.SI, STG.SI, NC2.SI, HQU.SI, NPW.SI).
+# Refresh by hand quarterly.
+41B.SI
+42E.SI
+42T.SI
+9DC.SI
+AYN.SI
+BBP.SI
+BCY.SI
+BEZ.SI
+BHU.SI
+BIP.SI
+BMGU.SI
+BTP.SI
+C9Q.SI
+F86.SI
+K75.SI
+L02.SI
+MET.SI
+NXR.SI
+RXS.SI
+S08.SI
+TAP.SI
+URR.SI
+WKS.SI
+Y35.SI
+Y3D.SI

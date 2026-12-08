@@ -47,7 +47,7 @@ def test_holdings_are_marked(cfg):
     index = build_site(df, cfg, held=frozenset({held}))
     html = index.read_text(encoding="utf-8")
     table = html[html.index('id="ranking-table"') :]
-    assert table.count('data-held="1"') == 1 and 'id="holdings-toggle"' in html
+    assert table.count('data-held="1"') == 1
     # The one Holdings switch: the combined ranking filtered to the holdings, highlighted in the charts.
     assert f'window.FQ_HELD = ["{slug(held)}"]' in html
     assert "fq-holdings" in html  # the quadrant redraws on the switch
@@ -61,7 +61,7 @@ def test_watchlist_is_marked_and_highlighted(cfg):
     index = build_site(df, cfg, watched=frozenset({watched}))
     html = index.read_text(encoding="utf-8")
     table = html[html.index('id="ranking-table"') :]
-    assert table.count('data-watched="1"') == 1 and 'id="watchlist-toggle"' in html
+    assert table.count('data-watched="1"') == 1
     assert f'window.FQ_WATCHED = ["{slug(watched)}"]' in html
     assert "fq-watchlist" in html and "Watchlist" in html
     pages = {t: (index.parent / "companies" / f"{slug(t)}.html").read_text(encoding="utf-8") for t in df["Ticker"]}
@@ -356,24 +356,25 @@ def test_combined_ranking_shows_no_rank_columns_and_no_implied_return(cfg):
 def test_every_highlight_list_says_how_many_companies_qualified(cfg):
     html = build_site(_ranked(cfg), cfg).read_text(encoding="utf-8")
     panels = html[html.index('id="highlights"') :].split('id="map"')[0].split("<section")[1:]
-    # Nov 12, 2026: The List; Its five sources (Cheap and good, Boring businesses, Compounders, Income, Balance
-    # sheet plays), By kind (Banks and lenders, Insurers, Real estate, Utilities), Outside The List (Deep discount,
-    # Cheapest, Best businesses). Temporary trouble and Low beta retired Nov 11, 2026; Energy Nov 9, 2026.
-    assert len(panels) == 15  # Margin of safety since Nov 29, 2026
+    # Dec 6, 2026: Start here (The List, Margin of safety), By strategy (Cheap and good, Boring businesses,
+    # Compounders, Ascending ROIC, Income, Compounding below NAV), By kind (Banks and lenders, Insurers,
+    # Real estate & Utilities), Raw rankings (Cheapest, Best businesses).
+    assert len(panels) == 13
     assert all('class="list-count muted"' in p for p in panels)
-    walks = ("hl-top-1", "hl-top-2", "hl-top-3", "hl-deep-discount")
+    walks = ("hl-top-1", "hl-top-2", "hl-top-3")
     ranked = [p for p in panels if any(f'id="{i}"' in p for i in walks)]
-    assert len(ranked) == 4 and all("eligible companies" in p and "qualif" not in p for p in ranked)
+    assert len(ranked) == 3 and all("eligible companies" in p and "qualif" not in p for p in ranked)
     assert all("qualif" in p for p in panels if p not in ranked)
-    # The rows by one rule, whether a list feeds The List (Nov 12, 2026); some tabs shown by their plain label,
-    # stored under their frozen name.
-    groups = ("The List", "Its sources", "By kind", "Outside The List")  # no count to drift (Nov 15, 2026)
+    groups = ("Start here", "By strategy", "By kind", "Raw rankings")
     assert all(f'class="tab-group" aria-hidden="true">{g}<' in html for g in groups)
     assert html.count('class="tab-group"') == len(groups)  # each row once: its tabs are adjacent in `TABS`
+    assert html.count('class="tab-count"') == len(panels)  # live passing-count badge on every tab button
+    assert all('class="tab-kicker"' in p for p in panels)
     from fq.report import highlights as hl
 
     assert {t.name for t in hl.TABS if t.group == "sources"} == set(hl.THE_LIST_SOURCES)
     assert "Boring businesses" in html and 'id="hl-income"' in html
+    assert "Real estate &amp; Utilities" in html
     for gone in (
         "hl-repeaters",
         "hl-cannibals",
@@ -385,6 +386,8 @@ def test_every_highlight_list_says_how_many_companies_qualified(cfg):
         "hl-energy",
         "hl-trouble",
         "hl-low-beta",
+        "hl-deep-discount",
+        "hl-utilities",
     ):
         assert gone not in html
 
@@ -695,7 +698,7 @@ def test_net_net_pill_marks_net_current_assets_above_the_price_excluding_banks_a
     assert "net-net" not in [t["word"] for t in tags(row(industry="Residential Construction"))]
     assert "net-net" not in [t["word"] for t in tags(row(industry="Real Estate - Development"))]
     html = build_site(_ranked(cfg), cfg).read_text(encoding="utf-8")
-    assert 'data-panel="hl-asset-plays">Compounding below NAV</button>' in html
+    assert 'data-panel="hl-asset-plays">Compounding below NAV<' in html
 
 
 def test_list_filters_for_reinvestment_and_pricing_power(cfg):
@@ -734,8 +737,8 @@ def test_shortlist_applies_every_test_and_counts_its_funnel(cfg):
         ("Share_Reduction_Rate", -3.0),  # issuing shares
         ("Owner_Earnings_Compounding", -2.0),  # owner earnings shrinking
         ("FCF_Positive_Share", 50.0),  # profit not turned into cash
-        ("Beneish_M", -1.0),  # manipulation warning
         ("Accruals", 8.0),  # earnings well ahead of cash
+        ("Accruals", 9.0),  # second accruals failure (Beneish M dropped Dec 6, 2026)
         ("Incremental_ROIC", 4.0),  # growth that does not earn its keep
         ("NetDebt_to_EBIT", 5.0),  # leveraged (and interest cover below)
         ("EPS_Rev_90d", -12.0),  # estimates cut
@@ -768,7 +771,7 @@ def test_shortlist_applies_every_test_and_counts_its_funnel(cfg):
     assert funnel[0] == len(df) and funnel[-1] == len(picked)
     assert all(a >= b for a, b in zip(funnel, funnel[1:], strict=False))
     html = build_site(_ranked(cfg), cfg).read_text(encoding="utf-8")
-    assert 'data-panel="hl-shortlist">Boring businesses</button>' in html and 'class="list-funnel muted"' in html
+    assert 'data-panel="hl-shortlist">Boring businesses<' in html and 'class="list-funnel muted"' in html
 
 
 def test_industry_leader_is_the_top_tenth_and_always_the_top_three():
@@ -840,7 +843,7 @@ def test_dividend_withholding_lookup_and_switch(cfg, monkeypatch):
     df["country"] = "United States"
     df.loc[0, "country"] = "Singapore"
     html = build_site(df, cfg).read_text(encoding="utf-8")
-    assert 'id="wht-toggle"' in html and html.count('data-wht0="1"') >= 1
+    assert html.count('data-wht0="1"') >= 1
 
 
 def test_bond_hurdle_and_owner_led_pill_and_zero_withholding_badge():
@@ -971,7 +974,7 @@ def test_ai_screen_applies_to_every_list_the_score_lists_too(cfg):
     df.loc[software, "industry"] = "Software - Application"
     h = Highlights.compute(df, cfg)
     # User's choice, Nov 9, 2026: the three score rankings leave out AI-fragile industries too (unscreened Nov 4-9).
-    assert set(RANKED_TABS) == {"Cheap and good", "Cheapest", "Best businesses", "Deep discount"}  # + Nov 11, 2026
+    assert set(RANKED_TABS) == {"Cheap and good", "Cheapest", "Best businesses"}  # Deep discount retired Dec 6, 2026
     assert all(t.ai_screen for t in TABS)
     for name in ("Cheap and good", "Cheapest", "Best businesses"):
         assert not {df.loc[fragile, "Ticker"], df.loc[software, "Ticker"]} & set(h.shown(name)["Ticker"]), name
@@ -999,3 +1002,51 @@ def test_the_list_mix_ignores_an_absurd_market_cap_in_the_market_weights():
     market = pd.DataFrame({"country": ["Japan", "Japan", "United States"], "currency": ["JPY", "JPY", "USD"],
                            "Market Cap": [59000.0 * 1000, 10.0, 90.0]})  # fmt: skip
     assert "Japan 100% (market 10%)" in list_mix(mine, market)[0]["text"]
+
+
+def test_highlight_tables_are_sortable_and_company_pages_link_back_to_tabs(cfg):
+    from fq.report.links import slug
+
+    df = _ranked(cfg)
+    index_path = build_site(df, cfg)
+    html = index_path.read_text(encoding="utf-8")
+    hl_block = html[html.index('id="highlights"') :].split('id="map"')[0]
+    assert 'class="summary-table sortable"' in hl_block
+    assert 'class="ticker-pills"' in hl_block
+    assert 'data-qf="listed"' in html and 'data-qf="v70"' in html
+    # A company on a highlight list gets a clickable link back to that tab's hash on its company page.
+    first_ticker = df.loc[df["Rank"].notna(), "Ticker"].iloc[0]
+    page = (index_path.parent / "companies" / f"{slug(first_ticker)}.html").read_text(encoding="utf-8")
+    assert 'href="../index.html#hl-' in page
+
+
+def test_value_card_flags_pre_checklist_estimates():
+    from fq.report import value_line
+
+    base = pd.Series({
+        "Grade_Listed": True, "currentPrice": 10.0, "IV_1": 20.0, "IV_2": 18.0, "IV": 18.0,
+        "MoS": 44.0, "IV_Rate": 9.0, "IV_Spread": 11.0, "IV_Date": "2026-11-28",
+        "IV_Data_1": "{}", "IV_Data_2": "{}",
+    })
+    assert value_line.card(base)["pre_checklist"] is True
+    assert value_line.card(base.combine_first(pd.Series({"IV_Trap": "possible"})))["pre_checklist"] is False
+
+
+def test_data_freshness_dates_each_block(tmp_path):
+    """The front page dates each block on its own: figures and prices as ranges, AI work by its stored dates."""
+    from fq.report.html import data_freshness
+
+    df = pd.DataFrame({
+        "Fetched_At": ["2026-10-01 08:00", "2026-11-20 09:00"],
+        "Price_At": [None, "2026-12-01 10:00"],
+        "Grade_Date": ["2026-11-02", None],
+        "Check_Earnings_Date": [None, "2026-11-05"],
+        "Check_Book_Date": ["2026-11-07", None],
+    })  # fmt: skip
+    (tmp_path / "treasury_yield.json").write_text('{"asof": "2026-12-03", "yield": 4.5}', encoding="utf-8")
+    f = data_freshness(df, tmp_path)
+    assert f["statements"] == {"oldest": "2026-10-01", "newest": "2026-11-20"}
+    assert f["prices"] == {"oldest": "2026-12-01", "newest": "2026-12-01"} and f["prices_stale"] == 1  # Oct 1: failed
+    assert f["grades"] == {"oldest": "2026-11-02", "newest": "2026-11-02"}
+    assert f["checks"] == {"oldest": "2026-11-05", "newest": "2026-11-07"}
+    assert f["estimates"] is None and f["borrow"] is None and f["treasury"] == "2026-12-03"
