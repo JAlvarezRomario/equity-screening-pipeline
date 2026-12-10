@@ -39,20 +39,23 @@ uv run python .claude/skills/screen-outperform/scripts/screen.py --top 15 --min-
 uv run python .claude/skills/screen-outperform/scripts/screen.py --set portfolio --top 10
 ```
 
-## Scoring Prior (v2 — calibrated on 52 analyses, Dec 10, 2026)
-After Batch 2 (20 screened tickers), comparing `year10` passers vs. rejects revealed three sharp empirical separators:
-- **Real compounding velocity:** `year10` passers had median `Revenue_Per_Share_CAGR = 19.9%` and `Per_Share_Compounding = 18.9%` vs. `12.6%` / `10.4%` for rejects.
-- **Excess-cash hoarding is a trap above ~35%:** `year10` passers had median `Excess_Cash / MarketCap = 12.9%` vs. `28.6%` for rejects (`8066.T` 62%, `KARE.AT` 56%, `1585.HK` 49%, `2869.HK` 49% all failed `year10` because idle cash hoarding signals exhausted reinvestment runway).
-- **ROIC floor:** sub-10% ROIC (`JSG.L` at 8.3%) failed `year10` despite high headline yield.
+## Scoring Prior (v3 — calibrated on 73 analyses, Dec 10, 2026)
+Across 73 analysed companies (Batch 1 blind, Batch 2 graded screened, Batch 3 ungraded screened), the empirical separators between `year10` passers and rejects were:
+- **Earnings smoothness & trajectory:** `year10` passers had median `Owner_Smoothness = 0.60` vs. `0.45` (rejects), `Owner_Trend = +0.91` vs. `0.00`, and `ROIC_Trend = +3.37` vs. `+0.93`. Lumpy contract peaks (`BBW.SI`), seismic/refining cycles (`PSD.TO`, `TUPRS.IS`), and operational breakdowns (`HEM.ST`, `3962.T`) show up immediately in low smoothness or flat/negative trend.
+- **Fundable growth (`(1 - payout) × ROIC + buybacks`):** passers averaged `13.5%` vs. `11.7%` for rejects; high-payout cash cows with moderate ROIC (`TUPRS.IS`, `PSD.TO`, `0837.HK`) cannot retain enough capital to clear 1.5x real USD in 10 years.
+- **Excess-cash hoarding is a trap above ~35%:** passers had median `Excess_Cash / MarketCap = 12.9%` vs. `28.6%` for rejects (`8066.T` 62%, `KARE.AT` 56%, `1585.HK` 49%, `2869.HK` 49%).
+- **Vetting matters:** ungraded stocks in Batch 3 had a ~70% qualitative reject rate (unapplied splits like `3193.T`, VIEs like `YB`, one-off contracts, commodity refiners) vs. ~25–30% for graded/checked stocks.
 
-Accordingly, `screen.py` v2 applies:
-1. **Hard Gates:** `Data_Suspect != True`, `Distress != True`, `Effective_MarketCap >= $50m`, `ROIC_Norm >= 10%`, `Revenue_Per_Share_CAGR >= 10%` (or `Per_Share_Compounding >= 12%`), clean `Beneish_M <= -1.78`, `FCF_Conversion >= 0.65`, `NetDebt_to_EBIT <= 4.0`, `Quality_Score >= 65`, `EPV_Per_Share_Yield` in `[8%, 45%]` (or `NAV/Price` in `[0.85, 3.5]` for NAV-lens models), no failed earnings/book check, no Moat/Management grade `< 3.25`, and automatic exclusion of all tickers in `output/analyses/history.json`.
+Accordingly, `screen.py` v3 applies:
+1. **Hard Gates:** `Data_Suspect != True`, `Distress != True`, `Accounting_Flag != True` (operating), `Effective_MarketCap >= $50m`, `ROIC_Norm >= 10%`, `Revenue_Per_Share_CAGR >= 8%` (or `Per_Share_Compounding >= 10%`), clean `Beneish_M <= -1.78`, `FCF_Conversion >= 0.65`, `NetDebt_to_EBIT <= 4.0`, `Quality_Score >= 65`, `EPV_Per_Share_Yield` in `[8%, 45%]` (or `NAV/Price` in `[0.85, 3.5]` for NAV-lens models), no failed earnings/book check, no Moat/Management grade `< 3.25`, and automatic exclusion of all tickers in `output/analyses/history.json`.
 2. **Composite Prior (0–100):**
    - **40% Cheapness:** `EPV_Per_Share_Yield` (8%–18%+), `Value_Score`, and a modest cushion bonus for healthy net cash (capped at 25% of mcap) — or `Effective_NAV_to_Price` for NAV-lens.
-   - **38% Year-10 Runway:** `Revenue_Per_Share_CAGR` (10%–28%, 45%), `Per_Share_Compounding` (10%–26%, 40%), `Share_Reduction_Rate` (15%) — or `NAV_Compounding` for NAV-lens.
-   - **22% Quality & Durability:** `Quality_Score`, `ROIC_Norm`, Moat/Management average, passed-check bonus, minus penalties for `Peak_Margin` (−6 pts), `Cyclical` (−4 pts), and **idle cash hoarding `Excess_Cash / MarketCap > 35%` (−6 pts)**.
+   - **38% Year-10 Runway & Smoothness:** `Revenue_Per_Share_CAGR` (25%), `Per_Share_Compounding` (25%), `Fundable_G = (1 - payout) × ROIC + buybacks` (20%), `Owner_Smoothness` (15%), `Owner_Trend` (10%), `Share_Reduction_Rate` (5%) — or `NAV_Compounding` for NAV-lens.
+   - **22% Quality & Durability:** `Quality_Score`, `ROIC_Norm`, `ROIC_Trend`, Moat/Management average.
+   - **Vetting Bonuses:** `+6 pts` for graded Moat/Mgmt `>= 3.5`, `+4 pts` for passed earnings/book check (so pre-vetted stocks naturally rise above ungraded ones without excluding ungraded gems).
+   - **Penalties:** `Peak_Margin` (−6 pts), `Cyclical` (−5 pts), idle cash hoarding `Excess_Cash / MarketCap > 35%` (−6 pts), and high-inflation FX drag `Excess_Inflation_10Y > 5%` (−6 pts).
 3. **Closed-loop workflow with `history.py`:**
-   - `screen.py --top 20 --graded-only --line` → select only **new** tickers blindly.
+   - `screen.py --top 20 --line` → select only **new** tickers blindly (graded/checked rise to the top automatically; pass `--graded-only` to restrict strictly to graded firms).
    - Run `outperform-15y` on the new batch.
    - `history.py refresh --exclude <new batch>` → live-price refresh prior `OUTPERFORM CANDIDATE` and `WATCH` tickers (never re-appraising, never touching `REJECT`s).
    - `history.py report --batch <new batch>` → combined ranked table of the new batch + all active `OUTPERFORM CANDIDATE`s (including any promoted `WATCH`es).

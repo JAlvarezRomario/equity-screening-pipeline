@@ -36,10 +36,11 @@ NEEDED_COLS = [
     "Ticker", "shortName", "country", "sector", "industry", "Business_Model",
     "Quality_Score", "Value_Score", "Rank",
     "EPV_Per_Share_Yield", "Owner_Yield", "Effective_NAV_to_Price", "NAV_to_Price",
-    "Excess_Cash", "Effective_MarketCap",
-    "ROIC_Norm", "Per_Share_Compounding", "Revenue_Per_Share_CAGR",
-    "Owner_Earnings_Compounding", "Share_Reduction_Rate", "NAV_Compounding",
-    "Book_Per_Share_Compounding",
+    "Dividend_Yield", "Excess_Cash", "Effective_MarketCap",
+    "ROIC_Norm", "ROIC_Trend", "Per_Share_Compounding", "Revenue_Per_Share_CAGR",
+    "Owner_Earnings_Compounding", "Owner_Smoothness", "Owner_Trend",
+    "Share_Reduction_Rate", "NAV_Compounding", "Book_Per_Share_Compounding",
+    "Excess_Inflation_10Y", "Peak_Margin_Ratio",
     "Beneish_M", "FCF_Conversion", "NetDebt_to_EBIT",
     "Data_Suspect", "Accounting_Flag", "Cyclical", "Peak_Margin", "Distress",
 ]
@@ -79,7 +80,7 @@ def score_universe(
     min_nav_to_price: float = 0.85,
     min_mcap_m: float = 50.0,
     min_roic: float = 10.0,
-    min_rev_cagr: float = 10.0,
+    min_rev_cagr: float = 8.0,
     graded_only: bool = False,
     exclude_done: bool = True,
     max_per_country: int = 5,
@@ -132,14 +133,16 @@ def score_universe(
     if "Effective_MarketCap" in df and min_mcap_m > 0:
         ok &= pd.to_numeric(df["Effective_MarketCap"], errors="coerce").fillna(0) >= min_mcap_m * 1e6
 
-    # Operating-company forensic, quality & Year-10 runway gates (v2 calibrated on 52 analyses)
+    # Operating-company forensic, quality & Year-10 runway gates (v3 calibrated on 73 analyses)
     rev_cagr_raw = pd.to_numeric(df.get("Revenue_Per_Share_CAGR"), errors="coerce")
     psc_raw = pd.to_numeric(df.get("Per_Share_Compounding"), errors="coerce")
     roic_raw = pd.to_numeric(df.get("ROIC_Norm"), errors="coerce")
+    acct_ok = (df["Accounting_Flag"] != True) if "Accounting_Flag" in df else pd.Series(True, index=df.index)  # noqa: E712
     op_ok = (
         (pd.to_numeric(df["Quality_Score"], errors="coerce") >= min_quality)
         & (roic_raw >= min_roic)
         & ((rev_cagr_raw >= min_rev_cagr) | (psc_raw >= min_rev_cagr + 2.0))
+        & acct_ok
         & (pd.to_numeric(df.get("Beneish_M"), errors="coerce").isna() | (pd.to_numeric(df.get("Beneish_M"), errors="coerce") <= -1.78))
         & (pd.to_numeric(df.get("FCF_Conversion"), errors="coerce").fillna(0) >= 0.65)
         & (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce").isna() | (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce") <= 4.0))
@@ -194,12 +197,20 @@ def score_universe(
     nav_cheap = 0.75 * _clip_norm(nav_r_c, 0.85, 1.60) + 0.25 * val_score
     cheap_score = np.where(is_nav_c, nav_cheap, op_cheap)
 
-    # 2. Year-10 real compounding & cannibalism score (0..1, weight 0.38)
-    # Batch-2 empirical finding: year10 passers had median Rev CAGR 19.9% & PSC 18.9% vs 12.6% / 10.4% for rejects
-    rev_cagr = _clip_norm(cand.get("Revenue_Per_Share_CAGR"), 10.0, 28.0).fillna(0.2)
-    psc = _clip_norm(cand.get("Per_Share_Compounding"), 10.0, 26.0).fillna(0.2)
+    # 2. Year-10 real compounding, fundable growth & earnings durability (0..1, weight 0.38)
+    # Calibrated on 73 analyses: year10 passers had higher Rev CAGR, PSC, Owner_Smoothness (0.60 vs 0.45),
+    # Owner_Trend (+0.91 vs 0.00), ROIC_Trend (+3.37 vs +0.93), and Fundable_G (13.5% vs 11.7%)
+    rev_cagr = _clip_norm(cand.get("Revenue_Per_Share_CAGR"), 8.0, 26.0).fillna(0.2)
+    psc = _clip_norm(cand.get("Per_Share_Compounding"), 8.0, 25.0).fillna(0.2)
     buyback = _clip_norm(cand.get("Share_Reduction_Rate"), 0.0, 5.0).fillna(0.0)
-    op_growth = 0.45 * rev_cagr + 0.40 * psc + 0.15 * buyback
+    div_y = pd.to_numeric(cand.get("Dividend_Yield"), errors="coerce").fillna(0.0)
+    payout_proxy = (div_y / epv_y.replace(0, np.nan)).clip(0.0, 1.0).fillna(0.3)
+    roic_cap = pd.to_numeric(cand.get("ROIC_Norm"), errors="coerce").clip(0.0, 60.0).fillna(12.0)
+    fundable_g = (1.0 - payout_proxy) * roic_cap + pd.to_numeric(cand.get("Share_Reduction_Rate"), errors="coerce").clip(0.0, 6.0).fillna(0.0)
+    fundable_s = _clip_norm(fundable_g, 6.0, 22.0).fillna(0.2)
+    smooth_s = _clip_norm(cand.get("Owner_Smoothness"), 0.30, 0.85).fillna(0.4)
+    trend_s = _clip_norm(cand.get("Owner_Trend"), -0.20, 1.50).fillna(0.4)
+    op_growth = 0.25 * rev_cagr + 0.25 * psc + 0.20 * fundable_s + 0.15 * smooth_s + 0.10 * trend_s + 0.05 * buyback
 
     nav_g = pd.to_numeric(cand.get("NAV_Compounding"), errors="coerce").combine_first(
         pd.to_numeric(cand.get("Book_Per_Share_Compounding"), errors="coerce")
@@ -207,25 +218,31 @@ def score_universe(
     nav_growth = _clip_norm(nav_g, 6.0, 18.0).fillna(0.3)
     growth_score = np.where(is_nav_c, nav_growth, op_growth)
 
-    # 3. Quality, moat & durability score (0..1, weight 0.22)
+    # 3. Quality, moat, trend & vetting durability score (0..1, weight 0.22)
     q_s = _clip_norm(cand.get("Quality_Score"), 65.0, 95.0).fillna(0.4)
     roic_s = _clip_norm(cand.get("ROIC_Norm"), 12.0, 40.0).fillna(0.3)
+    roic_trend_s = _clip_norm(cand.get("ROIC_Trend"), -1.0, 5.0).fillna(0.4)
     grade_avg = (pd.to_numeric(cand["Moat"], errors="coerce") + pd.to_numeric(cand["Management"], errors="coerce")) / 2.0
-    grade_s = _clip_norm(grade_avg, 3.0, 4.5).fillna(0.45)  # neutral prior if ungraded
-    check_bonus = np.where(
-        (cand["Earn_Pass"] == True) | (cand["Book_Pass"] == True), 0.05, 0.0  # noqa: E712
-    )
-    qual_score = np.clip(0.45 * q_s + 0.25 * roic_s + 0.30 * grade_s + check_bonus, 0.0, 1.0)
+    grade_s = _clip_norm(grade_avg, 3.0, 4.5).fillna(0.35)  # ungraded carries higher qualitative-trap risk (Batch 3)
+    qual_score = np.clip(0.35 * q_s + 0.25 * roic_s + 0.15 * roic_trend_s + 0.25 * grade_s, 0.0, 1.0)
 
-    # Penalties: peak margins, cyclicality, and extreme idle cash hoarding (>35% of mcap on operating firms)
+    # Vetting bonuses (Batch 3: ungraded firms had ~70% qualitative reject rate vs ~25-30% for vetted firms)
+    vet_bonus = np.zeros(len(cand), dtype=float)
+    vet_bonus += np.where(grade_avg >= 3.5, 0.06, 0.0)
+    vet_bonus += np.where((cand["Earn_Pass"] == True) | (cand["Book_Pass"] == True), 0.04, 0.0)  # noqa: E712
+
+    # Penalties: peak margins, cyclicality, extreme idle cash hoarding (>35%), and high-inflation FX drag (>5%)
     penalty = np.zeros(len(cand), dtype=float)
     if "Peak_Margin" in cand:
         penalty += np.where(cand["Peak_Margin"] == True, 0.06, 0.0)  # noqa: E712
     if "Cyclical" in cand:
-        penalty += np.where(cand["Cyclical"] == True, 0.04, 0.0)  # noqa: E712
+        penalty += np.where(cand["Cyclical"] == True, 0.05, 0.0)  # noqa: E712
     penalty += np.where((~is_nav_c) & (cash_pct > 0.35), 0.06, 0.0)
+    if "Excess_Inflation_10Y" in cand:
+        exc_inf = pd.to_numeric(cand["Excess_Inflation_10Y"], errors="coerce").fillna(0.0)
+        penalty += np.where(exc_inf > 0.05, 0.06, 0.0)
 
-    cand["Prior_Score"] = (0.40 * cheap_score + 0.38 * growth_score + 0.22 * qual_score - penalty) * 100.0
+    cand["Prior_Score"] = (0.40 * cheap_score + 0.38 * growth_score + 0.22 * qual_score + vet_bonus - penalty) * 100.0
     cand["Lens_Hint"] = np.where(is_nav_c, "nav", "earnings")
     cand["Cash_Pct"] = (cash_pct * 100.0).round(1)
     cand = cand.sort_values("Prior_Score", ascending=False)
