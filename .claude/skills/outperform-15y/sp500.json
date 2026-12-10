@@ -1,0 +1,17 @@
+{
+  "as_of": "2026-11-25",
+  "level": 7183,
+  "trailing_pe": 24.5,
+  "dividend_yield_pct": 1.4,
+  "cape": 37.9,
+  "treasury_10y_pct": 4.85,
+  "wht_pct": 15,
+  "wht_note": "US withholding a foreign holder bears inside an Irish UCITS S&P 500 fund (treaty rate); 30% statutory if held directly. One yardstick: keep 15 unless the user changes it.",
+  "scenarios": {
+    "bear": {"eps_growth_pct": 5.5, "exit_pe": 16},
+    "base": {"eps_growth_pct": 7.0, "exit_pe": 20},
+    "bull": {"eps_growth_pct": 8.0, "exit_pe": 23}
+  },
+  "sources": "REFERENCES/Price-Blind Value Investing Framework.md: Exent/multpl (Nov 25, 2026 close: level, CAPE, P/E, 10Y), J.P. Morgan (dividend yield, Sep 30, 2026); scenarios = that document's bear/base/bull simulation (15Y TSR 4.36% / 7.21% / 9.10% before withholding).",
+  "refresh": "When as_of is more than 3 months old: one web search for the S&P 500 trailing P/E and dividend yield; update level, trailing_pe, dividend_yield_pct, cape, as_of. Leave the scenarios unless the user asks."
+}

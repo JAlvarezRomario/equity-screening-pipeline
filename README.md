@@ -118,6 +118,13 @@ The full design is in [ARCHITECTURE.md](ARCHITECTURE.md): the [data flow](ARCHIT
   crawls public index constituent tables (S&P 500, DAX 40, EURO STOXX 50, FTSE 100, IBEX 35, OMXS30) with
   rate-limit throttling and retries, validates HTML table headers and expected constituent row-count bounds,
   normalises symbols to Yahoo Finance tickers, and reports constituent additions and removals against `src/fq/lists/`.
+- **Companion 15-year price-blind appraisal skill (`outperform-15y`).** Located in
+  [`.claude/skills/outperform-15y/`](.claude/skills/outperform-15y/SKILL.md), this agent skill consumes the
+  pipeline's stored outputs (statements, peer base rates, payment-level dividend recession history, and paid AI
+  grades/checks/value notes) completely blind to the share price, appraises 15-year total return per share through
+  owner-earnings and/or NAV lenses with optional excess-cash cushion, then reveals the live USD price to compute
+  IRRs, Monte Carlo probabilities of beating the S&P 500 by ≥ 4 points/year, a maximum buy price, and a post-reveal
+  cross-check against the pipeline's AI values and peer multiples.
 - **Built by one person with an AI coding agent,** under written rules, the key ones enforced by tests.
   [How it is developed →](ARCHITECTURE.md#how-the-project-is-developed)
 
@@ -132,6 +139,15 @@ uv run fq run -u "AAPL,MSFT,SAP.DE"      # any Yahoo tickers
 uv run fq run -u benchmark               # the full benchmark (hours on the first run)
 uv run fq indices                        # crawl public index tables (Scrapy) and diff against lists/
 uv run pytest                            # tests (no network)
+uv run pytest .claude/skills/outperform-15y/tests  # skill tests (no network)
+```
+
+For a price-blind 15-year appraisal of specific tickers from the stored benchmark cache (via the `outperform-15y` skill):
+
+```
+uv run python .claude/skills/outperform-15y/scripts/dossier.py MSFT KLAC          # step 1: price-free dossier
+uv run python .claude/skills/outperform-15y/scripts/returns.py check <appraisal>  # check Year-10 gate (blind)
+uv run python .claude/skills/outperform-15y/scripts/reveal.py MSFT                # step 2: reveal live price & IRRs
 ```
 
 The grade needs `GEMINI_API_KEY` in the environment and is skipped without it. Every command and option:
@@ -151,6 +167,7 @@ The grade needs `GEMINI_API_KEY` in the environment and is skipped without it. E
 | `src/fq/crawlers.py` | Auxiliary, opt-in Scrapy spider auditing public index constituent tables against `lists/` |
 | `src/fq/lists/` | Index lists, business-model overrides, exclusions (text, not code) |
 | `tests/` | Tests on synthetic data |
+| `.claude/skills/outperform-15y/` | Companion 15-year price-blind appraisal skill (`SKILL.md`, `references/method.md`, scripts, tests) |
 | `docs/img/` | The screenshots above |
 
 ## Data source and terms

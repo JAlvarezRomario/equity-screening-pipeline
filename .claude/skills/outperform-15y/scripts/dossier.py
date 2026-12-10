@@ -1,0 +1,725 @@
+"""Step 1 of outperform-15y: a price-free dossier per ticker, from the pipeline's stored output only (no network).
+
+    uv run python .claude/skills/outperform-15y/scripts/dossier.py TICKER [TICKER ...] [--set benchmark]
+
+Prints each dossier and saves it to output/analyses/.work/<TICKER>_dossier.md. Built from `grading.value_input` (the
+statements, payout, price-free facts, flags and holders the valuation passes see; tested to carry no price) and
+`grading._research` (the moat and management reports and the earnings and book checks, price talk stripped), plus
+the forensic gates, the per-share owner-earnings record and the cross-border frictions, the outside view (peer
+percentiles and base rates from the benchmark's price-free columns) and the words of the pipeline's two AI value
+passes (Dec 10, 2026). Never the price, market cap, a yield, Value, Rank, the margin of safety, beta, momentum or
+the AI passes' figures.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+from fq import grading, intrinsic
+from fq.metrics.common import _row_years
+from fq.report import dividend_record
+from fq.settings import Settings
+from fq.universe import dividend_wht, sovereign_spread
+
+ROOT = Path(__file__).resolve().parents[4]
+WORK = ROOT / "output" / "analyses" / ".work"
+PERIODS = ("Y4", "Y3", "Y2", "Y1", "Y0", "TTM")
+
+# label, column, format, suffix; all read from the statements (no price). Checked with the price doubled where it matters.
+# Percentages (`Accruals`, `SBC_to_Revenue`, `Equity_to_Assets`, `FCF_Positive_Share`) are stored in % points in parquet.
+GATES = (
+    ("Beneish M-score (manipulation; > -1.78 is the danger zone)", "Beneish_M", ".2f", ""),
+    ("Altman Z (book-equity form in this pipeline; low = distress)", "Altman_Z", ".2f", ""),
+    ("Accruals (net income less cash, / assets)", "Accruals", "+.1f", "%"),
+    ("FCF conversion (free cash / net income)", "FCF_Conversion", ".2f", "x"),
+    ("Years with positive free cash flow", "FCF_Positive_Share", ".0f", "%"),
+    ("Net debt / EBIT", "NetDebt_to_EBIT", ".2f", "x"),
+    ("Interest coverage (EBIT / interest)", "Interest_Coverage", ".1f", "x"),
+    ("Equity / assets", "Equity_to_Assets", ".1f", "%"),
+    ("SBC / revenue", "SBC_to_Revenue", ".1f", "%"),
+)
+# Only economics not already printed verbatim in `grading.value_input` (with explicit units).
+ECONOMICS = (
+    ("ROIC excluding goodwill", "ROIC_Ex_Goodwill", ".1f", "%"),
+    ("Gross margin, standard deviation", "Gross_Margin_StdDev", ".2f", " pp"),
+    ("Per-share growth used by Quality (real, US terms, R²-shrunk)", "Per_Share_Compounding", "+.1f", "%/yr"),
+    ("Revenue per share, CAGR", "Revenue_Per_Share_CAGR", "+.1f", "%/yr"),
+    ("Share count, yearly reduction rate", "Share_Reduction_Rate", "+.2f", "%/yr"),
+)
+TEXT_FLAGS = (("Data_Suspect", "Suspect_Reasons"), ("Accounting_Flag", "Accounting_Reasons"))
+
+
+def _num(v) -> float:
+    out = pd.to_numeric(v, errors="coerce")
+    return float(out) if pd.notna(out) else math.nan
+
+
+def _fmt(v: float, spec: str, suffix: str = "") -> str:
+    return "n/a" if math.isnan(v) else f"{v:{spec}}{suffix}"
+
+
+def load_rows(tickers: list[str], set_name: str) -> pd.DataFrame:
+    path = ROOT / "data" / f"ranked_{set_name}.parquet"
+    if not path.exists():
+        sys.exit(f"{path} not found: run the pipeline for this set first (the skill never runs it).")
+    return pd.read_parquet(path, filters=[("Ticker", "in", tickers)])
+
+
+def findings(ticker: str) -> tuple[pd.Series | None, dict]:
+    grades = grading.load(ROOT / "data" / "grades.parquet")
+    checks = grading.load_checks(ROOT / "data" / "checks.parquet")
+    g = grades[grades["Ticker"] == ticker]
+    c = checks[checks["Ticker"] == ticker] if not checks.empty else checks
+    by_kind = {k: c[c["Kind"] == k].iloc[-1] for k in grading.CHECK_KINDS if not c.empty and (c["Kind"] == k).any()}
+    return (None if g.empty else g.iloc[-1]), by_kind
+
+
+def with_findings(row: pd.Series, grade, checks: dict) -> pd.Series:
+    """The row with the fields `intrinsic.facts` reads from the report's attach step."""
+    extra = {"Grade_Moat": _num(grade.get("Moat")) if grade is not None else math.nan,
+             "Grade_Mgmt": _num(grade.get("Management")) if grade is not None else math.nan}  # fmt: skip
+    e = checks.get(grading.EARNINGS)
+    extra["Check_Earnings_Normal_Owner_Earnings"] = _num(e.get("Normal_Owner_Earnings")) if e is not None else math.nan
+    extra["Check_Earnings_Topics"] = e.get("Topics") if e is not None else None
+    return pd.concat([row, pd.Series(extra)])
+
+
+def per_share_record(row: pd.Series) -> list[str]:
+    out = ["| Period | End | Owner earnings, $m | Shares, m | OE per share, $ |", "|---|---|---|---|---|"]
+    for p in PERIODS:
+        oe, sh = _num(row.get(f"Owner_Earnings_{p}")), _num(row.get(f"Ordinary Shares Number_{p}"))
+        end = row.get(f"PeriodEnd_{p}")
+        end = f"{pd.to_datetime(end):%Y-%m}" if pd.notna(pd.to_datetime(end, errors="coerce")) else ""
+        if math.isnan(oe) and math.isnan(sh):
+            continue
+        ps = oe / sh if sh > 0 and not math.isnan(oe) else math.nan
+        out.append(f"| {p} | {end} | {_fmt(oe / 1e6, ',.0f')} | {_fmt(sh / 1e6, ',.1f')} | {_fmt(ps, '.4g')} |")
+    return out
+
+
+NAV_MODELS = frozenset({"holding", "bank", "insurer", "asset_heavy", "float"})  # NAV lens suggested
+LOW_PARENT_SHARE = 0.7  # below this share of the consolidated business, group earnings may not measure the parent
+DA_COLUMNS = (
+    "Depreciation And Amortization",
+    "Depreciation Amortization Depletion",
+    "Depreciation",
+    "Reconciled Depreciation",
+)  # first one present per period; miners report the depletion form only
+
+
+def _da(row: pd.Series, p: str) -> float:
+    for c in DA_COLUMNS:
+        v = _num(row.get(f"{c}_{p}"))
+        if not math.isnan(v):
+            return abs(v)
+    return math.nan
+
+
+def _check_topics(checks: dict) -> dict[str, str]:
+    e = checks.get(grading.EARNINGS)
+    try:
+        return {t["name"]: t["status"] for t in json.loads(e.get("Topics") or "[]")} if e is not None else {}
+    except (TypeError, KeyError, ValueError):
+        return {}
+
+
+def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float]:
+    """The skill's own reading of growth capex and the cycle; the pipeline is not changed (Dec 10, 2026, after HCC).
+
+    Owner earnings should add back the capex that bought growth. Where the pipeline added none in a period (for
+    example, no `Depreciation And Amortization` column, only the depletion form), capex above D&A is shown as growth
+    capex and added back: D&A stands in for maintenance, a proxy the analyst must judge (a new mine or plant raises
+    D&A; inflation makes old D&A too low). Then the margin record and the through-cycle average at today's share
+    count, for the analyst's reasoning on where the cycle stands and what 15 years of it may bring. Returns the lines
+    and the through-cycle owner earnings per share (NaN when the block is not shown).
+    """
+    if row.get("Business_Model") in NAV_MODELS or _num(row.get("Parent_Share")) < LOW_PARENT_SHARE:
+        return [], math.nan  # group capex is not the parent's: the NAV lens reads these
+    distinct = set(_row_years(row, "Owner_Earnings", list(PERIODS), "Y0"))
+    rows, adj, margins_distinct = [], [], []
+    for p in PERIODS:
+        oe, rev, ebit = (
+            _num(row.get(f"Owner_Earnings_{p}")),
+            _num(row.get(f"Total Revenue_{p}")),
+            _num(row.get(f"EBIT_{p}")),
+        )
+        if math.isnan(oe):
+            continue
+        capex, da = abs(_num(row.get(f"Capital Expenditure_{p}"))), _da(row, p)
+        added = _num(row.get(f"Growth_Capex_Owner_{p}"))
+        added = 0.0 if math.isnan(added) else added
+        extra = max(0.0, capex - da) if added == 0 and not (math.isnan(capex) or math.isnan(da)) else 0.0
+        mg = ebit / rev * 100 if rev > 0 else math.nan
+        in_avg = p in distinct
+        rows.append((p, rev, mg, capex, da, added, extra, oe + extra, in_avg))
+        if in_avg:
+            adj.append(oe + extra)
+            if not math.isnan(mg):
+                margins_distinct.append(mg)
+    topics = _check_topics(checks)
+    cyclical = row.get("Cyclical") == True or topics.get("Cycle") not in (None, "ok")  # noqa: E712
+    adds = any(r[6] > 0 for r in rows)  # the skill changes the pipeline's owner earnings somewhere
+    if not rows or not (cyclical or adds):
+        return [], math.nan
+    m = 1e6
+    lines = ["", "## Cycle and growth capex (the skill's reading; the pipeline is unchanged)",
+             "| Period | Revenue, $m | Operating margin, % | Capex, $m | D&A, $m | Growth capex the pipeline added, $m | Capex above D&A added here, $m | Owner earnings, adjusted, $m | Per share now, $ |",
+             "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    skipped_y0 = False
+    for p, rev, mg, capex, da, added, extra, a, in_avg in rows:
+        tag = p if in_avg else f"{p}*"
+        skipped_y0 = skipped_y0 or not in_avg
+        lines.append(f"| {tag} | {_fmt(rev / m, ',.0f')} | {_fmt(mg, '.1f')} | {_fmt(capex / m, ',.0f')} | {_fmt(da / m, ',.0f')} "
+                     f"| {added / m:,.0f} | {extra / m:,.0f} | {a / m:,.0f} | {_fmt(a / m / shares_m if shares_m > 0 else math.nan, '.3g')} |")  # fmt: skip
+    if skipped_y0:
+        lines.append("*(Y0* excluded from the summary averages below because TTM overlaps most of its quarters.)*")
+    s = pd.Series(adj, dtype=float) / m
+    margins = pd.Series(margins_distinct, dtype=float)
+    ps = lambda v: _fmt(v / shares_m if shares_m > 0 else math.nan, ".3g")  # noqa: E731
+    e = checks.get(grading.EARNINGS)
+    check_margin = _num(e.get("Normal_Margin")) if e is not None else math.nan
+    now = margins.iloc[-1] if not margins.empty else math.nan
+    lines += [f"- Adjusted owner earnings over distinct periods (n={len(s)}): mean {s.mean():,.0f} $m (${ps(s.mean())}/share now), "
+              f"median {s.median():,.0f} $m (${ps(s.median())}), low {s.min():,.0f}, high {s.max():,.0f}",
+              f"- Operating margin over distinct periods: mean {_fmt(margins.mean(), '.1f')}%, median {_fmt(margins.median(), '.1f')}%, "
+              f"range {_fmt(margins.min(), '.1f')}% to {_fmt(margins.max(), '.1f')}%; latest {_fmt(now, '.1f')}% "
+              f"(rank {int((margins <= now).sum())} of {len(margins)}, 1 = lowest)",
+              f"- Earnings check's normal operating margin (AI estimate): {_fmt(check_margin, '.1f')}{'' if math.isnan(check_margin) else '%'}",
+              f"- Cyclical flag: {bool(row.get('Cyclical'))}; earnings check's cycle topic: {topics.get('Cycle', 'n/a')}",
+              "- Capacity: a record taken before a capacity step (a new mine, plant or fleet) understates today's normal "
+              "level; one taken mostly in a boom overstates it. Read the dividend long record for past booms (specials).",
+              "- **Write the cycle reasoning** (SKILL.md, step 2b): where the cycle stands today, what 15 years of it "
+              "may bring, and the start you choose from it."]  # fmt: skip
+    return lines, s.mean()
+
+
+def nav_lens_reasons(row: pd.Series, checks: dict) -> list[str]:
+    """Why the NAV lens should be written alongside (or instead of) earnings; empty when earnings suffice."""
+    out = []
+    if row.get("Business_Model") in NAV_MODELS:
+        out.append(f"measured as `{row.get('Business_Model')}`: its value compounds in net assets")
+    share = _num(row.get("Parent_Share"))
+    if share < LOW_PARENT_SHARE:
+        out.append(
+            f"holders own {share:.0%} of the consolidated business: group earnings, debt and capex are not the parent's"
+        )
+    e = checks.get(grading.EARNINGS)
+    if e is not None and e.get("Pass") == False:  # noqa: E712
+        try:
+            topics = {t["name"]: t["status"] for t in json.loads(e.get("Topics") or "[]")}
+        except (TypeError, KeyError, ValueError):
+            topics = {}
+        if topics.get("One-offs and accounting") == "fail":
+            out.append("the earnings check failed on accounting: the statements' earnings may not be the economic ones")
+    return out
+
+
+def _common(row: pd.Series, p: str) -> float:
+    """Common equity (preferred out) for period `p`, falling back to stockholders' equity."""
+    v = _num(row.get(f"Common Stock Equity_{p}"))
+    return v if not math.isnan(v) else _num(row.get(f"Stockholders Equity_{p}"))
+
+
+def book_record(row: pd.Series) -> list[str]:
+    out = ["| Period | End | Common equity, $m | Book / share, $ | Tangible book / share, $ |", "|---|---|---|---|---|"]
+    for p in PERIODS:
+        eq, sh = _common(row, p), _num(row.get(f"Ordinary Shares Number_{p}"))
+        tb = _num(row.get(f"Tangible Book Value_{p}"))
+        if math.isnan(eq) or not sh > 0:
+            continue
+        end = pd.to_datetime(row.get(f"PeriodEnd_{p}"), errors="coerce")
+        end = f"{end:%Y-%m}" if pd.notna(end) else ""
+        out.append(f"| {p} | {end} | {eq / 1e6:,.0f} | {eq / sh:.4g} | {_fmt(tb / sh, '.4g')} |")
+    return out
+
+
+def nav_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float]:
+    """The net-asset side, every figure with its source; returns the lines and the suggested NAV per share."""
+    lines = ["", "## Net asset value (the NAV lens)", *book_record(row),
+             f"- Book value per share plus dividends, yearly growth (record): {_fmt(_num(row.get('NAV_Compounding')), '+.1f')}%",
+             f"- Share of the consolidated business owned by holders (`Parent_Share`): {_fmt(_num(row.get('Parent_Share')), '.2f')}"]  # fmt: skip
+    b = checks.get(grading.BOOK)
+    suggested = math.nan
+    if b is not None and shares_m > 0:
+        per = {k: _num(b.get(k)) / shares_m for k in ("NAV_Low", "NAV_Base", "NAV_High", "Book")}
+        lines += ["- Book check (AI estimate from the statements plus the model's own knowledge; NOT in the statements):",
+                  f"  - net assets if closed ${_fmt(per['NAV_Low'], '.4g')}/share; going concern ${_fmt(per['NAV_Base'], '.4g')}; "
+                  f"to a buyer of the assets ${_fmt(per['NAV_High'], '.4g')}; reported book ${_fmt(per['Book'], '.4g')}",
+                  f"  - confidence {b.get('Confidence') or 'n/a'}; pass {b.get('Pass')}"]  # fmt: skip
+        try:
+            bridge = json.loads(b.get("Bridge") or "[]")
+        except (TypeError, ValueError):
+            bridge = []
+        for item in bridge if isinstance(bridge, list) else []:
+            if isinstance(item, dict):
+                amt = _num(item.get("amount"))
+                lines.append(
+                    f"  - bridge: {item.get('item')}: {_fmt(amt, '+,.0f')} $m ({_fmt(amt / shares_m, '+.3g')}/share)"
+                )
+        suggested = per["NAV_Base"]
+    else:
+        lines.append("- No book check stored: anchor NAV on reported book per share.")
+        eq = _common(row, "TTM")
+        eq = eq if not math.isnan(eq) else _common(row, "Y0")
+        suggested = eq / 1e6 / shares_m if shares_m > 0 else math.nan
+    return lines, suggested
+
+
+def load_passes() -> pd.DataFrame:
+    """The pipeline's two AI value passes (`data/intrinsic.parquet`), the latest row per ticker; empty when absent."""
+    path = ROOT / "data" / "intrinsic.parquet"
+    if not path.exists():
+        return pd.DataFrame(columns=["Ticker"])
+    return pd.read_parquet(path, columns=["Ticker", "Data_1", "Data_2", "Valued_At", "Shares_M"]).drop_duplicates(
+        "Ticker", keep="last"
+    )
+
+
+PASS_NAMES = {1: "Appraiser", 2: "Sceptic"}
+
+
+def ai_passes_block(ticker: str, passes: pd.DataFrame) -> list[str]:
+    """The words of the pipeline's two value passes, blind (user's choice, Dec 10, 2026): the case, what breaks it,
+    the five risk marks with reasons and the trap marks. Never their cases, values or rates: those wait for the
+    reveal, so they cannot anchor the appraisal's numbers."""
+    lines = ["", "## The pipeline's AI value passes: their words only (numbers at the reveal)"]
+    hit = passes[passes["Ticker"] == ticker] if not passes.empty else passes
+    if hit.empty:
+        return [*lines, "- No AI value passes stored for this ticker."]
+    s = hit.iloc[-1]
+    for n, title in PASS_NAMES.items():
+        try:
+            d = json.loads(s.get(f"Data_{n}") or "{}")
+        except (TypeError, ValueError):
+            d = {}
+        if not isinstance(d, dict) or not d:
+            lines.append(f"### {title}: unreadable")
+            continue
+        clean = grading.strip_prices
+        lines += [f"### {title} (confidence {clean(d.get('confidence')) or 'n/a'}; "
+                  f"known through {clean(d.get('known_through')) or 'n/a'})",
+                  f"- Case: {clean(d.get('case_for'))}"]  # fmt: skip
+        lines += [f"- Breaks it: {clean(b)}" for b in d.get("breaks") or [] if clean(b)]
+        marks, reasons = d.get("marks") or {}, d.get("reasons") or {}
+        for k in intrinsic.MARKS:
+            m = _num(marks.get(k))
+            label = {0: "low", 1: "some", 2: "high"}.get(int(m), "n/a") if not math.isnan(m) else "n/a"
+            lines.append(f"- Risk, {k.replace('_', ' ')}: {label}. {clean(reasons.get(k))}")
+        traps = intrinsic.trap_marks(d)
+        if traps:
+            lines.append(f"- Value-trap verdict: {d.get('trap')}. {clean(d.get('trap_reason'))}")
+            lines.append("- Trap topics: " + "; ".join(f"{t.replace('_', ' ')} {v}" for t, v in traps.items()))
+    return lines
+
+
+# Price-free columns of the universe; the yield percentiles (Owner, EPV, after-tax) carry the price and stay out.
+QUALITY_PCTS = (
+    ("Return quality (the scored ROIC blend)", "Pct_Return_Quality"),
+    ("ROIC, normal level", "Pct_ROIC_Norm"),
+    ("ROIC, steadiness", "Pct_ROIC_Variability"),
+    ("ROIC, trend", "Pct_ROIC_Trend"),
+    ("Return on incremental capital", "Pct_Incremental_ROIC"),
+    ("Per-share growth", "Pct_Per_Share_Compounding"),
+    ("Share count reduction", "Pct_Share_Reduction_Rate"),
+    ("Gross profitability", "Pct_Gross_Profitability_Avg"),
+    ("Gross margin steadiness", "Pct_Gross_Margin_StdDev"),
+    ("Worst revenue year", "Pct_Revenue_Worst_Change"),
+    ("FCF conversion", "Pct_FCF_Conversion"),
+    ("Net debt / EBIT", "Pct_NetDebt_to_EBIT"),
+    ("SBC / revenue", "Pct_SBC_to_Revenue"),
+    ("Equity / assets", "Pct_Equity_to_Assets"),
+)
+BASE_RATES = (
+    ("Per-share growth used by Quality, %/yr (real, US terms, R²-shrunk)", "Per_Share_Compounding"),
+    ("Owner earnings per share, %/yr (real, US terms, R²-shrunk)", "Owner_Earnings_Compounding"),
+    ("Revenue per share, CAGR %/yr (real, US terms)", "Revenue_Per_Share_CAGR"),
+    ("ROIC, normal level, %", "ROIC_Norm"),
+    ("Operating margin, average, %", "operatingMargins_Avg"),
+)
+UNIVERSE_COLUMNS = ("Ticker", "industry", "sector", "Business_Model", "Rank_Group", "Quality_Score", "Quality_Rank",
+                    *(c for _, c in QUALITY_PCTS), *(c for _, c in BASE_RATES))  # fmt: skip
+MIN_PEERS = 15
+ROIC_BAND = 5.0  # points either side, for "companies with a similar ROIC"
+
+
+def load_universe(set_name: str = "benchmark") -> pd.DataFrame:
+    """The benchmark universe, price-free columns only (an allowlist), for the outside view."""
+    path = ROOT / "data" / f"ranked_{set_name}.parquet"
+    if not path.exists():
+        return pd.DataFrame(columns=list(UNIVERSE_COLUMNS))
+    import pyarrow.parquet as pq
+
+    have = set(pq.read_schema(path).names)
+    return pd.read_parquet(path, columns=[c for c in UNIVERSE_COLUMNS if c in have])
+
+
+def peers(row: pd.Series, universe: pd.DataFrame) -> tuple[pd.DataFrame, str]:
+    """The company's industry in the same scoring group, or its sector when the industry has under `MIN_PEERS`."""
+    same = universe[universe["Rank_Group"] == row.get("Rank_Group")] if "Rank_Group" in universe else universe
+    for col in ("industry", "sector"):
+        v = row.get(col)
+        if isinstance(v, str) and col in same:
+            hit = same[same[col] == v]
+            if len(hit) >= MIN_PEERS:
+                return hit, f"{col} {v}"
+    return same, f"scoring group {row.get('Rank_Group')}"
+
+
+def _dist(s: pd.Series) -> tuple[float, float, float, int]:
+    s = pd.to_numeric(s, errors="coerce").dropna()
+    if s.empty:
+        return math.nan, math.nan, math.nan, 0
+    q = s.quantile([0.1, 0.5, 0.9])
+    return float(q.iloc[0]), float(q.iloc[1]), float(q.iloc[2]), len(s)
+
+
+def outside_view_block(row: pd.Series, universe: pd.DataFrame) -> tuple[list[str], float]:
+    """Where the company stands among its peers, and the base rates a 15-year case is checked against (user's choice,
+    Dec 10, 2026). Price-free: `universe` holds `UNIVERSE_COLUMNS` only. Returns the lines and the peers' P90 of
+    per-share growth (NaN without peers)."""
+    lines = ["", "## Outside view (benchmark universe, price-free)"]
+    q_rank = _num(row.get("Quality_Rank"))
+    q_n = (
+        int(pd.to_numeric(universe["Quality_Rank"], errors="coerce").notna().sum()) if "Quality_Rank" in universe else 0
+    )
+    lines.append(f"- Quality score {_fmt(_num(row.get('Quality_Score')), '.1f')} / 100; Quality rank "
+                 f"{_fmt(q_rank, '.0f')} of {q_n} ranked operating companies (scoring group: {row.get('Rank_Group')})")  # fmt: skip
+    pcts = [f"{lab} {_fmt(_num(row.get(c)), '.0f')}" for lab, c in QUALITY_PCTS if not math.isnan(_num(row.get(c)))]
+    if pcts:
+        lines.append("- Percentile within its scoring group (100 = best on that criterion): " + "; ".join(pcts))
+    group, label = peers(row, universe)
+    roic = _num(row.get("ROIC_Norm"))
+    similar = universe.iloc[0:0]
+    if not math.isnan(roic) and {"ROIC_Norm", "Rank_Group"} <= set(universe.columns):
+        near = (pd.to_numeric(universe["ROIC_Norm"], errors="coerce") - roic).abs() <= ROIC_BAND
+        similar = universe[(universe["Rank_Group"] == row.get("Rank_Group")) & near]
+    lines += [f"- Base rates, P10 / P50 / P90 (n). Peers: {label}; similar ROIC: {row.get('Rank_Group')} companies "
+              f"with a normal ROIC within ±{ROIC_BAND:g} points of {_fmt(roic, '.1f')}%",
+              "| Measure | This company | Peers P10 / P50 / P90 (n) | Similar ROIC P10 / P50 / P90 (n) |",
+              "|---|---|---|---|"]  # fmt: skip
+    p90_growth = math.nan
+    for lab, c in BASE_RATES:
+        a, b = _dist(group.get(c, pd.Series(dtype=float))), _dist(similar.get(c, pd.Series(dtype=float)))
+        if c == "Per_Share_Compounding":
+            p90_growth = a[2]
+        fmt = lambda d: f"{_fmt(d[0], '.1f')} / {_fmt(d[1], '.1f')} / {_fmt(d[2], '.1f')} ({d[3]})"  # noqa: E731
+        lines.append(f"| {lab} | {_fmt(_num(row.get(c)), '.1f')} | {fmt(a)} | {fmt(b)} |")
+    pl = _num(row.get("Inflation_Local"))
+    infl_note = f" (add home inflation ~{pl:.1f}%/yr when comparing nominal local `g1_5`)" if not math.isnan(pl) else ""
+    lines += [f"- These records span about 5 years (the statement archive began Dec 4, 2026): they bound growth for "
+              f"years 1–5, not 15. Growth base rates above are **real (US terms, R²-shrunk)**{infl_note}. A base-case "
+              f"real growth above the peers' P90 needs a stated runway (SKILL.md, step 4)."]  # fmt: skip
+    return lines, p90_growth
+
+
+SHARES_DRIFT = 0.10  # live share count this far from the pipeline's: re-base the per-share starts
+SHARES_JUMP = 0.25  # this far: a split or a change of basis (as `intrinsic.SPLIT_JUMP`)
+
+
+def live_facts(ticker: str) -> dict:
+    """Price-free facts from Yahoo now (Dec 10, 2026, user's request: check what may have changed since the pipeline's
+    fetch): splits, the share count, and the newest quarterly and annual report dates. Never the price or market cap.
+    `error` is set when Yahoo cannot be reached; the dossier then says so and goes on."""
+    try:
+        import logging
+
+        import yfinance as yf
+
+        logging.getLogger("yfinance").setLevel(logging.ERROR)
+        tk = yf.Ticker(ticker)
+        splits = tk.splits
+        out = {
+            "splits": [(pd.Timestamp(d).tz_localize(None), float(r)) for d, r in splits.items()] if len(splits) else [],
+            "shares": _num(tk.fast_info.get("shares")),
+            "error": None,
+        }
+        for key, frame in (("latest_quarter", "quarterly_balance_sheet"), ("latest_annual", "balance_sheet")):
+            try:
+                cols = getattr(tk, frame).columns
+                out[key] = max(pd.to_datetime(cols)) if len(cols) else pd.NaT
+            except Exception:
+                out[key] = pd.NaT
+        return out
+    except Exception as e:  # network, Yahoo changes: never fatal
+        return {"splits": [], "shares": math.nan, "latest_quarter": pd.NaT, "latest_annual": pd.NaT, "error": str(e)}
+
+
+def _date(v) -> pd.Timestamp:
+    d = pd.to_datetime(v, errors="coerce")
+    return d.tz_localize(None) if pd.notna(d) and d.tzinfo else d
+
+
+def freshness_block(row: pd.Series, live: dict | None, grade, passes: pd.DataFrame) -> tuple[list[str], list[str]]:
+    """What may have changed since the pipeline's fetch: the live facts against the stored ones. Returns the lines
+    and the flags (each a thing to settle with Yahoo's figures or one of the allowed searches before appraising)."""
+    lines = ["", "## Data freshness (Yahoo now against the pipeline's stored data; price-free)"]
+    if live is None:
+        return [*lines, "- Live check skipped (`--offline`)."], []
+    if live.get("error"):
+        return [*lines, f"- Live check unavailable ({live['error'][:80]}); appraise on the stored data and say so."], []
+    flags = []
+    fetched, ttm_end, y0_end = (
+        _date(row.get("Fetched_At")),
+        _date(row.get("PeriodEnd_TTM")),
+        _date(row.get("PeriodEnd_Y0")),
+    )
+    stored = intrinsic.newest_shares(row)
+    live_m = live["shares"] / 1e6 if live["shares"] > 0 else math.nan
+    recent = [(d, r) for d, r in live["splits"] if pd.notna(ttm_end) and d > ttm_end - pd.Timedelta(days=730)]
+    lines.append(f"- Pipeline fetched {fetched:%Y-%m-%d}; its TTM ends {ttm_end:%Y-%m-%d}, its latest annual {y0_end:%Y-%m-%d}"
+                 if pd.notna(fetched) and pd.notna(ttm_end) and pd.notna(y0_end) else "- Pipeline dates incomplete")  # fmt: skip
+    lines.append(f"- Shares: statements {_fmt(stored, ',.1f')} m; Yahoo now {_fmt(live_m, ',.1f')} m")
+    if recent:
+        lines.append("- Splits in the last two years: " + "; ".join(f"{d:%Y-%m-%d} x{r:g}" for d, r in recent))
+    for d, r in live["splits"]:
+        if pd.notna(fetched) and d > fetched:
+            flags.append(
+                f"split x{r:g} on {d:%Y-%m-%d}, after the pipeline's fetch: its per-share figures are on the old basis"
+            )
+    gap = live_m / stored - 1 if stored > 0 and live_m > 0 else math.nan
+    if not math.isnan(gap) and abs(gap) > SHARES_JUMP:
+        flags.append(f"share count {gap:+.0%} against the statements: a split or a change of basis; per-share starts "
+                     "must be re-based on Yahoo's count")  # fmt: skip
+    elif not math.isnan(gap) and abs(gap) > SHARES_DRIFT:
+        flags.append(f"share count {gap:+.0%} against the statements (issuance, buyback or merger): find out why, "
+                     "and divide by today's count")  # fmt: skip
+    for key, mine, what in (("latest_quarter", ttm_end, "quarter"), ("latest_annual", y0_end, "annual report")):
+        newer = live.get(key)
+        if pd.notna(newer) and pd.notna(mine) and newer > mine + pd.Timedelta(days=20):
+            flags.append(f"a newer {what} ({newer:%Y-%m-%d}) than the pipeline holds ({mine:%Y-%m-%d}): read its "
+                         "headline figures (revenue, earnings, guidance) with a search")  # fmt: skip
+    g_end = _date(grade.get("Y0_End")) if grade is not None else pd.NaT
+    if pd.notna(g_end) and pd.notna(y0_end) and g_end < y0_end - pd.Timedelta(days=20):
+        flags.append(f"the moat and management grade read the annual report to {g_end:%Y-%m-%d}, not the latest")
+    hit = passes[passes["Ticker"] == row.get("Ticker")] if not passes.empty else passes
+    if not hit.empty and stored > 0:
+        then = _num(hit.iloc[-1].get("Shares_M"))
+        if then > 0 and abs(stored / then - 1) > intrinsic.SPLIT_JUMP:
+            flags.append(f"the AI value passes were written on {then:,.1f} m shares: an old basis, so the pipeline "
+                         "shows no AI value for them")  # fmt: skip
+    lines += [f"- **Flag:** {f}" for f in flags] or ["- Consistent: nothing found that changed since the fetch."]
+    if flags:
+        lines.append("- Settle the flags first (Yahoo's figures above, then the allowed searches); state in "
+                     "`lens_notes` which stored figures you replaced and with what.")  # fmt: skip
+    return lines, flags
+
+
+def pending(ticker: str, grade, checks: dict, passes: pd.DataFrame, nav_needed: bool) -> list[str]:
+    """What the pipeline has not yet produced for `ticker`. Never a reason to stop (user, Dec 10, 2026): the verdict
+    stands on what is there, and the memo names each missing piece and what it would settle."""
+    out = []
+    if grade is None:
+        out.append(
+            "moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches"
+        )
+    if grading.EARNINGS not in checks:
+        out.append("earnings check: no AI normal year; the start is the record's normal level only")
+    if grading.BOOK not in checks and nav_needed:
+        out.append("book check: the NAV lens starts at reported book, with no named bridge items")
+    if passes.empty or not (passes["Ticker"] == ticker).any():
+        out.append("AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal")
+    return out
+
+
+def dividend_record_block(row: pd.Series) -> list[str]:
+    """Payment-level dividend resilience (specials stripped, 2009/2020/2015 recession falls, recent cuts), price-free."""
+    if not (isinstance(row.get("DPS_Payments"), str) or isinstance(row.get("DPS_Payments_FX"), str)):
+        return []
+    try:
+        rec = dividend_record.dividend_record(pd.DataFrame([row])).iloc[0]
+    except Exception:
+        return []
+    unbroken = _num(rec.get("Dividend_Unbroken_Years"))
+    if math.isnan(unbroken):
+        return []
+    whole = bool(rec.get("Dividend_Record_Whole"))
+    g10 = _num(rec.get("Regular_DPS_Growth_10Y"))
+    cut_now = bool(rec.get("Dividend_Cut_Recent"))
+    fall = _num(rec.get("Recession_Dividend_Fall"))
+    note = rec.get("Recession_Dividend_Note")
+    covered, due = _num(rec.get("Recessions_Covered")), _num(rec.get("Recessions_Due"))
+    lines = ["", "## Long dividend record (payment-level, specials stripped; price-free)"]
+    lines.append(
+        f"- Unbroken regular dividend years: {unbroken:.0f} ({'whole record' if whole else 'broken earlier'}); "
+        f"10-year regular DPS growth: {_fmt(g10, '+.1f', '%/yr')}; recent 12m cut: {'YES' if cut_now else 'no'}"
+    )
+    if isinstance(note, str) and note.strip():
+        lines.append(
+            f"- Through recessions ({int(covered)} of {int(due)} covered): {note} "
+            f"(worst fall {_fmt(fall, '+.0f', '%')})"
+        )
+    elif not math.isnan(due) and due > 0:
+        lines.append(f"- Through recessions: 0 of {int(due)} covered (dividend history too short)")
+    return lines
+
+
+def _research_block(grade, checks: dict, ticker: str, compact: bool) -> str:
+    """Stored AI research, price-free. In `compact` mode, omits `Report_1` and `Report_2` when `Synthesis` is
+    present and the two passes agreed within <0.5 points (full reports are always saved to `.work/<T>_dossier.md`)."""
+    if not compact or grade is None:
+        return grading._research(grade, checks)
+    has_syn = isinstance(grade.get("Synthesis"), str) and bool(grade["Synthesis"].strip())
+    m1, m2 = _num(grade.get("Moat_1")), _num(grade.get("Moat_2"))
+    g1, g2 = _num(grade.get("Mgmt_1")), _num(grade.get("Mgmt_2"))
+    disagreed = (not math.isnan(m1) and not math.isnan(m2) and abs(m1 - m2) >= 0.5) or (
+        not math.isnan(g1) and not math.isnan(g2) and abs(g1 - g2) >= 0.5
+    )
+    if not has_syn or disagreed:
+        return grading._research(grade, checks)
+    slim = grade.copy()
+    slim["Report_1"] = ""
+    slim["Report_2"] = ""
+    note = (
+        f"*(First and second grading reports omitted in compact output: passes agreed within <0.5; "
+        f"full reports saved in `output/analyses/.work/{ticker}_dossier.md` or pass `--full`.)*"
+    )
+    return note + "\n\n" + grading._research(slim, checks)
+
+
+def dossier(
+    row: pd.Series,
+    set_name: str,
+    universe: pd.DataFrame | None = None,
+    passes: pd.DataFrame | None = None,
+    live: dict | None = None,
+    compact: bool = False,
+) -> str:
+    ticker = row["Ticker"]
+    grade, checks = findings(ticker)
+    full = with_findings(row, grade, checks)
+    f = intrinsic.facts(full)
+    shares_m = intrinsic.newest_shares(row)
+    normal_m = f["cap"]
+    check_m = _num(full.get("Check_Earnings_Normal_Owner_Earnings"))
+    record_m = intrinsic.facts(full.drop(labels=["Check_Earnings_Normal_Owner_Earnings"]))["cap"]
+    nav_reasons = nav_lens_reasons(row, checks)
+    nav_lines, nav_ps = nav_block(row, checks, shares_m)
+    cycle_lines, cycle_m = cycle_block(row, checks, shares_m)
+    div_lines = dividend_record_block(row)
+    universe = load_universe() if universe is None else universe
+    passes = load_passes() if passes is None else passes
+    outside_lines, peer_p90 = outside_view_block(row, universe)
+    todo = pending(ticker, grade, checks, passes, bool(nav_reasons))
+    fresh_lines, fresh_flags = freshness_block(row, live, grade, passes)
+    country = row.get("country")
+    wht = dividend_wht(ticker, country)
+    spread = sovereign_spread(country)
+    pl, pu = _num(row.get("Inflation_Local")), _num(row.get("Inflation_US"))
+    ppp = ((1 + pu / 100) / (1 + pl / 100) - 1) * 100 if not (math.isnan(pl) or math.isnan(pu)) else math.nan
+    name = row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
+    excess_m = _num(row.get("Excess_Cash")) / 1e6
+    excess_ps = excess_m / shares_m if shares_m > 0 and excess_m > 0 else 0.0
+    no_surplus_model = row.get("Business_Model") in NAV_MODELS or f["lender"]
+    surplus_haircut = 0.0 if no_surplus_model else (intrinsic.SURPLUS_COUNTED if f["mgmt"] >= intrinsic.GOOD_MGMT else 0.0)
+    surplus_ps_suggested = round(excess_ps * surplus_haircut, 4) if excess_ps > 0 else 0.0
+
+    lines = [f"# {name} ({ticker}): price-free dossier", "",
+             f"Set: {set_name}. Country: {country}. Industry: {row.get('industry')}. Model: {row.get('Business_Model')}."
+             f" Statements in {row.get('financialCurrency')}, shown in US dollars at today's rate.", "",
+             *(["## Pending (not blocking: appraise on what is here and name these in the memo)",
+                *[f"- {p}" for p in todo], ""] if todo else []),
+             *fresh_lines[1:], "",
+             "## Starting point (computed, price-free)",
+             f"- Normal owner earnings, the record's normal level: {_fmt(record_m, ',.1f')} $m (${_fmt(record_m / shares_m if shares_m > 0 else math.nan, '.4g')}/share)",
+             f"- Normal owner earnings, the earnings check's normal year (AI estimate; may draw on the model's memory): "
+             f"{_fmt(check_m, ',.1f')} $m (${_fmt(check_m / shares_m if shares_m > 0 else math.nan, '.4g')}/share)",
+             f"- Suggested start (the lower of the two, as the pipeline's own values use): ${_fmt(normal_m / shares_m if shares_m > 0 else math.nan, '.4g')}/share",
+             f"- Excess cash (beyond operating needs): {_fmt(excess_m if excess_m > 0 else 0.0, ',.1f')} $m "
+             f"(${excess_ps:.4g}/share; suggested terminal cushion ${surplus_ps_suggested:.4g}/share "
+             f"after management haircut: 50% if mgmt >= {intrinsic.GOOD_MGMT:g}, 0% below, 0 for lenders/holdings)",
+             f"- Shares now: {_fmt(shares_m, ',.2f')} m",
+             f"- Moat {_fmt(f['moat'], '.2f')} / 5, management {_fmt(f['mgmt'], '.2f')} / 5"
+             + ("" if grade is not None else " (not graded: defaults of 3)"),
+             f"- Earnings check: cycle {f['cycle'] or 'n/a'}, AI and robotics {f['ai'] or 'n/a'}"
+             + (f"; pass {checks[grading.EARNINGS].get('Pass')}" if grading.EARNINGS in checks else " (no check)"),
+             *(["", "**Write the NAV lens too** (`nav` in the appraisal; see SKILL.md):", *[f"- {r}" for r in nav_reasons]] if nav_reasons else []),
+             *outside_lines,
+             "", "## Cross-border frictions",
+             f"- Statutory dividend withholding: {_fmt(wht, '.0f')}% (lists/dividend_wht.txt; before treaties)",
+             f"- Sovereign spread over the US: {spread:.2f}%",
+             f"- Inflation: home {_fmt(pl, '.1f')}%, US {_fmt(pu, '.1f')}%; relative-PPP drift of the home currency "
+             f"against the dollar: {_fmt(ppp, '+.2f')}% a year (recent inflation; judge the 15-year figure)",
+             "", "## Owner earnings per share, record", *per_share_record(row), *cycle_lines, *nav_lines, *div_lines,
+             "", "## Forensic gates", *[f"- {lab}: {_fmt(_num(row.get(c)), s, suf)}" for lab, c, s, suf in GATES]]  # fmt: skip
+    if row.get("Distress") == True:  # noqa: E712
+        lines.append("- **Distress flag set**")
+    for flag, reasons in TEXT_FLAGS:
+        if row.get(flag) == True:  # noqa: E712
+            lines.append(f"- **{flag}**: {grading.strip_prices(row.get(reasons))}")
+    review = grading.strip_prices(row.get("Model_Review")) if isinstance(row.get("Model_Review"), str) else ""
+    if review:
+        lines.append(f"- Model review: {review}")
+    lines += [f"- Leverage haircuts in Quality: moderate above {Settings.leverage_haircut_operating_moderate:g}x, "
+              f"severe above {Settings.leverage_haircut_operating_severe:g}x net debt / EBIT"]  # fmt: skip
+    lines += ["", "## Economics (additional to statements below)", *[f"- {lab}: {_fmt(_num(row.get(c)), s, suf)}" for lab, c, s, suf in ECONOMICS]]
+    lines += ["", "## Statements and facts (as the valuation passes see them)", "", grading.value_input(row)]
+    lines += ai_passes_block(ticker, passes)
+    research = _research_block(grade, checks, ticker, compact=compact)
+    lines += ["", "## Research already paid for (price talk removed)", "", research or "(none stored)"]
+    lines += [
+        "",
+        "## For the appraisal file",
+        "```json",
+        json.dumps(
+            {
+                "ticker": ticker,
+                "set": set_name,
+                "us_inflation_pct": pu,
+                "wht_pct": wht,
+                "ppp_drift_suggested_pct": round(ppp, 2) if not math.isnan(ppp) else None,
+                "oe_ps0_usd_suggested": round(normal_m / shares_m, 6)
+                if shares_m > 0 and normal_m == normal_m
+                else None,
+                "oe_ps0_usd_through_cycle": round(cycle_m / shares_m, 6)
+                if shares_m > 0 and cycle_m == cycle_m
+                else None,
+                "surplus_cash_ps_usd_suggested": surplus_ps_suggested,
+                "nav_ps0_usd_suggested": round(nav_ps, 4) if nav_ps == nav_ps else None,
+                "primary_lens_suggested": "both" if nav_reasons else "earnings",
+                "pending": todo,
+                "freshness_flags": fresh_flags,
+                "peer_growth_p90_pct_real": round(peer_p90, 2) if peer_p90 == peer_p90 else None,
+            },
+            indent=1,
+        ),  # fmt: skip
+        "```",
+    ]
+    return "\n".join(str(x) for x in lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("tickers", nargs="+")
+    ap.add_argument("--set", default="benchmark", choices=["benchmark", "portfolio", "test", "custom"])
+    ap.add_argument("--offline", action="store_true", help="Skip the live Yahoo check of splits, shares and reports.")
+    ap.add_argument(
+        "--full",
+        action="store_true",
+        help="Print full Report_1 and Report_2 to stdout even when passes agreed (always saved to .work/<T>_dossier.md).",
+    )
+    a = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")  # report text carries non-cp1252 characters
+    tickers = [t.strip().upper() for t in a.tickers]
+    rows = load_rows(tickers, a.set)
+    WORK.mkdir(parents=True, exist_ok=True)
+    universe, passes = load_universe(), load_passes()  # once for all tickers; the outside view is the benchmark's
+    for t in tickers:
+        hit = rows[rows["Ticker"] == t]
+        if hit.empty:
+            print(f"## {t}: not in data/ranked_{a.set}.parquet (check the ticker suffix, or the set)\n")
+            continue
+        live = None if a.offline else live_facts(t)
+        full_text = dossier(hit.iloc[0], a.set, universe, passes, live, compact=False)
+        (WORK / f"{t}_dossier.md").write_text(full_text, encoding="utf-8")
+        out_text = full_text if a.full else dossier(hit.iloc[0], a.set, universe, passes, live, compact=True)
+        print(out_text, "\n\n" + "=" * 80 + "\n")
+
+
+if __name__ == "__main__":
+    main()

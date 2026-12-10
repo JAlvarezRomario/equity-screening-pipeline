@@ -1,0 +1,379 @@
+"""Step 2 of outperform-15y: the price, once the appraisal is written. Refuses to run before.
+
+    uv run python .claude/skills/outperform-15y/scripts/reveal.py TICKER [--set benchmark]
+
+Reads output/analyses/.work/<TICKER>_appraisal.json (written blind, from the dossier), fetches the latest live price
+in US dollars from Yahoo Finance (falling back to the pipeline's stored price if offline, or with `--stored-price`),
+and works out the 15-year IRR of each case against the S&P 500's (`returns.py`, one engine), the
+chance of beating the index by `MARGIN` points a year, the highest price that still does, and a verdict. The pipeline's
+own AI values and margin of safety are shown last, as a cross-check only. Saves <TICKER>_reveal.json beside it.
+The appraisal is never to be edited after this has run (the reveal records its hash).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import returns  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[4]
+SKILL = Path(__file__).resolve().parents[1]
+WORK = ROOT / "output" / "analyses" / ".work"
+MARGIN = 4.0  # points a year over the S&P 500 base case (user, Dec 10, 2026)
+BEAR_SLACK = 1.0  # the bear case may fall this far below the S&P 500 base case ("roughly match the index")
+STALE_DAYS = 7
+SP_STALE_DAYS = 92
+CROSS = ["Ticker", "IV", "IV_Low", "IV_High", "IV_Rate", "MoS", "MoS_Low", "IV_Trap", "IV_Trap_Reason", "On_Lists",
+         "IV_1", "IV_2", "IV_Data_1", "IV_Data_2"]  # fmt: skip
+PASS_NAMES = {1: "Appraiser", 2: "Sceptic"}
+MIN_PEERS = 15
+PRICE_JUMP = 0.25  # live against stored price: beyond this, suspect a split or a change of basis
+
+
+def _num(v) -> float:
+    out = pd.to_numeric(v, errors="coerce")
+    return float(out) if pd.notna(out) else math.nan
+
+
+def _q(s: pd.Series) -> dict:
+    s = pd.to_numeric(s, errors="coerce").dropna()
+    if s.empty:
+        return {"p10": math.nan, "p50": math.nan, "p90": math.nan, "n": 0}
+    q = s.quantile([0.1, 0.5, 0.9])
+    return {"p10": float(q.iloc[0]), "p50": float(q.iloc[1]), "p90": float(q.iloc[2]), "n": int(len(s))}
+
+
+def peer_multiples(row: pd.Series, universe: pd.DataFrame) -> dict:
+    """Today's price / owner earnings (100 / `Owner_Yield`) and price / NAV (100 / `NAV_to_Price`) across the peers:
+    the company's industry in its scoring group, or its sector below `MIN_PEERS`. Loss-makers and negative NAVs are
+    left out (no multiple). A check on the exit multiple chosen blind; it never changes it."""
+    same = universe[universe["Rank_Group"] == row.get("Rank_Group")]
+    group, label = same, f"scoring group {row.get('Rank_Group')}"
+    for col in ("industry", "sector"):
+        v = row.get(col)
+        if isinstance(v, str):
+            hit = same[same[col] == v]
+            if len(hit) >= MIN_PEERS:
+                group, label = hit, f"{col} {v}"
+                break
+    oy = pd.to_numeric(group["Owner_Yield"], errors="coerce")
+    nav = pd.to_numeric(group["NAV_to_Price"], errors="coerce")
+    return {"peers": label, "p_oe": _q(100 / oy[oy > 0]), "p_nav": _q(100 / nav[nav > 0])}  # both stored in %
+
+
+def ai_passes(ticker: str, cross: dict, rate_now: float, price: float) -> list[dict]:
+    """Each AI value pass at today's exchange rate: its own low / base / high per share (`data/intrinsic.parquet`,
+    before the pipeline's guards), the base after the guards (`IV_1`, `IV_2`, as the site uses), its rate, price over
+    each, and its base-case growth (after the guards, `IV_Data_n`)."""
+    path = ROOT / "data" / "intrinsic.parquet"
+    if not path.exists():
+        return []
+    from fq import intrinsic
+
+    hit = pd.read_parquet(path, filters=[("Ticker", "==", ticker)])
+    if hit.empty:
+        return []
+    s = hit.iloc[-1]
+    rate_then = _num(s.get("Fin_Rate"))
+    out = []
+    for n, name in PASS_NAMES.items():
+        own = {k: intrinsic.today(_num(s.get(f"{k}_{n}")), rate_then, rate_now) for k in ("Low", "Base", "High")}
+        guarded = _num(cross.get(f"IV_{n}"))
+        try:
+            data = json.loads(cross.get(f"IV_Data_{n}") or s.get(f"Data_{n}") or "{}")
+        except (TypeError, ValueError):
+            data = {}
+        base = ((data.get("cases") or {}).get("base") or {}) if isinstance(data, dict) else {}
+        out.append({"pass": name, **{k.lower(): v for k, v in own.items()}, "base_guarded": guarded,
+                    "rate": _num(s.get(f"Rate_{n}")),
+                    "price_to": {k: price / v if v > 0 else math.nan for k, v in {**own, "Guarded": guarded}.items()},
+                    "growth": {k: _num(base.get(k)) for k in ("growth_1_5", "growth_6_10", "growth_terminal")}})  # fmt: skip
+    return out
+
+
+def cross_check(ticker: str, set_name: str) -> dict:
+    """The pipeline's own AI values, margin of safety and lists for `ticker` (blank when not there)."""
+    path = ROOT / "output" / set_name / "full_analysis.csv"
+    if not path.exists():
+        return {}
+    from pyarrow import csv  # the file has text cells spanning lines
+
+    head = pd.read_csv(path, nrows=0).columns
+    cols = [c for c in CROSS if c in head]
+    df = csv.read_csv(path, parse_options=csv.ParseOptions(newlines_in_values=True),
+                      convert_options=csv.ConvertOptions(include_columns=cols)).to_pandas()  # fmt: skip
+    hit = df[df["Ticker"] == ticker]
+    return {} if hit.empty else {k: (None if pd.isna(v) else v) for k, v in hit.iloc[0].to_dict().items()}
+
+
+def _fx_to_usd(currency: str | None) -> float | None:
+    """Live USD value of one unit of `currency` (handling minor units like GBp), falling back to saved/table rates."""
+    if not currency or currency == "USD":
+        return 1.0
+    from fq import fx
+
+    base, units = fx.MINOR_UNITS.get(currency, (currency, 1))
+    if base == "USD":
+        return 1.0 / units
+    try:
+        import yfinance as yf
+
+        hist = yf.Ticker(f"{base}=X").history(period="5d", interval="1d", auto_adjust=False)
+        close = hist["Close"].dropna() if not hist.empty and "Close" in hist else pd.Series(dtype=float)
+        if not close.empty and float(close.iloc[-1]) > 0:
+            return (1.0 / float(close.iloc[-1])) / units
+    except Exception:
+        pass
+    cache_path = ROOT / "data" / "fx_rates.json"
+    if cache_path.is_file():
+        try:
+            saved = json.loads(cache_path.read_text(encoding="utf-8")).get("rates", {})
+            if base in saved and saved[base] > 0:
+                return float(saved[base]) / units
+        except (OSError, ValueError):
+            pass
+    rate = fx.FALLBACK_RATES.get(base)
+    return (rate / units) if rate else None
+
+
+def live_price_usd(ticker: str, currency: str | None) -> tuple[float | None, pd.Timestamp | None]:
+    """Fetch the latest closing/last price for `ticker` from Yahoo Finance, converted to USD."""
+    try:
+        import logging
+
+        import yfinance as yf
+
+        logging.getLogger("yfinance").setLevel(logging.ERROR)
+        tk = yf.Ticker(ticker)
+        hist = tk.history(period="5d", interval="1d", auto_adjust=False)
+        quote, quote_at = None, None
+        if not hist.empty and "Close" in hist:
+            close = hist["Close"].dropna()
+            if not close.empty and float(close.iloc[-1]) > 0:
+                quote = float(close.iloc[-1])
+                quote_at = pd.Timestamp(close.index[-1]).tz_localize(None)
+        if quote is None:
+            last = tk.fast_info.get("lastPrice")
+            if last is not None and float(last) > 0:
+                quote = float(last)
+                quote_at = pd.Timestamp.now()
+        if quote is None:
+            return None, None
+        rate = _fx_to_usd(currency)
+        if rate is None:
+            return None, None
+        return quote * rate, quote_at
+    except Exception:
+        return None, None
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("ticker")
+    ap.add_argument("--set", default="benchmark", choices=["benchmark", "portfolio", "test", "custom"])
+    ap.add_argument(
+        "--stored-price", action="store_true", help="Use the stored parquet price instead of fetching live."
+    )
+    a = ap.parse_args()
+    t = a.ticker.strip().upper()
+    path = WORK / f"{t}_appraisal.json"
+    if not path.exists():
+        sys.exit(f"No appraisal at {path}. Write it from the dossier first: the price stays hidden until then.")
+    raw = path.read_bytes()
+    app = json.loads(raw)
+    bad = returns.validate(app)
+    if bad:
+        sys.exit("Appraisal not usable:\n- " + "\n- ".join(bad))
+
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    sp_age = (pd.Timestamp.now() - pd.Timestamp(sp["as_of"])).days
+    rows = pd.read_parquet(ROOT / "data" / f"ranked_{a.set}.parquet",
+                           columns=["Ticker", "shortName", "currentPrice", "currency", "Market Cap", "Fetched_At",
+                                    "Price_At", "Owner_Yield", "EPV_Per_Share_Yield", "Excess_Cash",
+                                    "Ordinary Shares Number_TTM", "Ordinary Shares Number_Y0", "Fin_Rate",
+                                    "industry", "sector", "Rank_Group", "Value_Score", "Value_Rank",
+                                    "Quality_Rank", "Rank"],
+                           filters=[("Ticker", "==", t)])  # fmt: skip
+    if rows.empty:
+        sys.exit(f"{t} not in data/ranked_{a.set}.parquet")
+    row = rows.iloc[0]
+    stored_price = _num(row["currentPrice"])
+    dates = [pd.to_datetime(row.get(c), errors="coerce") for c in ("Price_At", "Fetched_At")]
+    stored_at = max((d for d in dates if pd.notna(d)), default=pd.NaT)
+    price, price_at, price_source = stored_price, stored_at, "stored"
+    if not a.stored_price:
+        live_p, live_at = live_price_usd(t, row.get("currency"))
+        if live_p is not None and not math.isnan(live_p):
+            price, price_at, price_source = live_p, live_at, "live"
+    age = (pd.Timestamp.now() - price_at).days if pd.notna(price_at) else None
+
+    sp_irr = {k: returns.sp500_irr(sp, k) for k in returns.CASES}
+    target = sp_irr["base"] + MARGIN
+    floor = sp_irr["base"] - BEAR_SLACK
+    res = {}
+    for name in returns.LENSES:
+        view = returns.lens(app, name)
+        if view is None:
+            continue
+        p_base = returns.max_price(view, target, "base")
+        p_bear = returns.max_price(view, floor, "bear")
+        prices = [x for x in (p_base, p_bear) if not math.isnan(x)]
+        res[name] = {"irr": {k: returns.case_irr(view, k, price) for k in returns.CASES},
+                     "simulation": returns.simulate(view, sp, price, MARGIN, min_exit=0.2 if name == "nav" else 1.0),
+                     "max_price_base_usd": p_base, "max_price_bear_usd": p_bear,
+                     "max_buy_price_usd": min(prices) if len(prices) == 2 else math.nan,
+                     "price_to_start": price / view["oe_ps0_usd"],
+                     "exit_sensitivity": returns.exit_sensitivity(view, price)}  # fmt: skip
+    gov = returns.governing(app)
+    co_irr = {k: min(res[n]["irr"][k] for n in gov) for k in returns.CASES}  # with both, the lower decides
+    p_edge = min(res[n]["simulation"]["p_edge"] for n in gov)
+    p_beat = min(res[n]["simulation"]["p_beat"] for n in gov)
+    caps = [res[n]["max_buy_price_usd"] for n in gov]
+    p_max = math.nan if any(math.isnan(c) for c in caps) else min(caps)  # a lens no price satisfies: none
+    gates_failed = [g for g, v in app["gates"].items() if v == "fail"]
+
+    if gates_failed:
+        verdict = "REJECT"
+        why = "failed gate: " + ", ".join(gates_failed)
+    elif co_irr["base"] >= target and co_irr["bear"] >= floor:
+        verdict = "OUTPERFORM CANDIDATE"
+        why = f"base {co_irr['base']:.1f}% >= S&P base + {MARGIN:g} ({target:.1f}%); bear {co_irr['bear']:.1f}% >= {floor:.1f}%"
+    else:
+        verdict = "WATCH"
+        why = f"business passes; at ${price:,.4g} the price is above the most that still clears the bar (${p_max:,.4g})"
+
+    cross = cross_check(t, a.set)
+    universe = pd.read_parquet(ROOT / "data" / "ranked_benchmark.parquet",
+                               columns=["Rank_Group", "industry", "sector", "Owner_Yield", "NAV_to_Price"])  # fmt: skip
+    multiples = peer_multiples(row, universe)
+    passes = ai_passes(t, cross, _num(row.get("Fin_Rate")), price)
+    ranks = {k: _num(row.get(k)) for k in ("Value_Score", "Value_Rank", "Quality_Rank", "Rank")}
+    import dossier  # same folder; the pipeline's findings, to list what is still pending
+
+    grade, checks = dossier.findings(t)
+    todo = dossier.pending(t, grade, checks, dossier.load_passes(), "nav" in app)
+    after = {"ai_passes": passes, "peer_multiples": multiples, "ranks": ranks, "rank_group": row.get("Rank_Group"),
+             "on_lists": cross.get("On_Lists")}  # fmt: skip
+    from fq import intrinsic
+
+    shares_m = intrinsic.newest_shares(row)
+    excess_ps = _num(row.get("Excess_Cash")) / 1e6 / shares_m if shares_m > 0 and _num(row.get("Excess_Cash")) > 0 else 0.0
+    out = {"ticker": t, "revealed_at": datetime.now().isoformat(timespec="seconds"),
+           "appraisal_sha256": hashlib.sha256(raw).hexdigest(), "price_usd": price, "price_at": str(price_at),
+           "price_source": price_source, "stored_price_usd": stored_price,
+           "currency": row.get("currency"), "market_cap_usd_bn": _num(row.get("Market Cap")),
+           "owner_yield_pipeline_pct": _num(row.get("Owner_Yield")),
+           "epv_per_share_yield_pct": _num(row.get("EPV_Per_Share_Yield")),
+           "excess_cash_ps_usd": round(excess_ps, 4),
+           "surplus_cash_ps_usd_used": returns._surplus(app),
+           "sp500_irr": sp_irr,
+           "primary_lens": returns.primary(app), "lenses": res, "company_irr": co_irr, "p_edge": p_edge,
+           "p_beat": p_beat, "target_irr": target, "bear_floor_irr": floor, "max_buy_price_usd": p_max,
+           "price_to_max": price / p_max if p_max and not math.isnan(p_max) else None,
+           "verdict": verdict, "why": why, "pending": todo, "pipeline_cross_check": {**cross, **after}}  # fmt: skip
+    (WORK / f"{t}_reveal.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+
+    print(f"# {row.get('shortName')} ({t}): reveal")
+    src_note = (
+        f"{price_source}; stored ${stored_price:,.4g}"
+        if price_source == "live" and not math.isnan(stored_price)
+        else price_source
+    )
+    print(f"Price ${price:,.4g} (USD, {src_note}; listed in {row.get('currency')}), as of {price_at:%Y-%m-%d}"
+          + (f"  ** {age} days old: live fetch unavailable; offer the user `run.bat` prices only, then reveal again **" if age and age > STALE_DAYS else ""))  # fmt: skip
+    epv_share = _num(row.get("EPV_Per_Share_Yield"))
+    epv_note = f"; share-price owner yield (after financing) {epv_share:.1f}%" if not math.isnan(epv_share) else ""
+    cash_note = (
+        f"; excess cash ${excess_ps:,.3g}/share ({excess_ps / price:.0%} of price)"
+        if excess_ps > 0 and price > 0
+        else ""
+    )
+    print(
+        f"Market cap ${_num(row.get('Market Cap')):,.2f} bn; pipeline owner yield (EV) {_num(row.get('Owner_Yield')):.1f}%{epv_note}{cash_note}"
+    )
+    jump = price / stored_price - 1 if price_source == "live" and stored_price > 0 else math.nan
+    if not math.isnan(jump) and abs(jump) > PRICE_JUMP:
+        print(f"** Live price {jump:+.0%} from the stored one: check the dossier's data freshness block for a split "
+              "or a change of basis before trusting the per-share figures (one search allowed) **")  # fmt: skip
+    if sp_age > SP_STALE_DAYS:
+        print(f"** sp500.json is {sp_age} days old: one web search to refresh it is allowed (see SKILL.md) **")
+    print(f"Primary lens: {returns.primary(app)} (governing: {', '.join(gov)})")
+    for name, r in res.items():
+        unit = "owner earnings" if name == "earnings" else "NAV"
+        sim = r["simulation"]
+        print(
+            f"\n## {name} lens{' (governs)' if name in gov else ' (shown only)'}: price / {unit} per share {r['price_to_start']:.2f}x"
+        )
+        print("| Case | Company 15Y IRR | S&P 500 15Y IRR | Difference |\n|---|---|---|---|")
+        for k in returns.CASES:
+            print(f"| {k} | {r['irr'][k]:.2f}% | {sp_irr[k]:.2f}% | {r['irr'][k] - sp_irr[k]:+.2f} |")
+        print(
+            f"P(beat by >= {MARGIN:g}): {sim['p_edge']:.0%}; P(beat at all): {sim['p_beat']:.0%}; "
+            f"difference P10/P50/P90: {sim['diff_p10']:+.1f} / {sim['diff_p50']:+.1f} / {sim['diff_p90']:+.1f} pts"
+        )
+        print(
+            f"Max buy price ${r['max_buy_price_usd']:,.4g} (base up to ${r['max_price_base_usd']:,.4g}; bear up to ${r['max_price_bear_usd']:,.4g})"
+        )
+        print(
+            "Base IRR with the exit multiple x0.75 / x1.5 / x2: "
+            + " / ".join(f"{v:.1f}%" for v in r["exit_sensitivity"].values())
+        )
+    print(f"\nBar: base >= {target:.2f}% (S&P base + {MARGIN:g}), bear >= {floor:.2f}%")
+    print(f"VERDICT: {verdict} ({why}); P(beat by >= {MARGIN:g}) {p_edge:.0%}, max buy price ${p_max:,.4g}")
+    if todo:
+        print("Pending (the verdict stands; name these in the memo and re-check when they arrive):")
+        print("\n".join(f"- {p}" for p in todo))
+    print("\n## Cross-check (after the reveal; never changes the verdict or the appraisal)")
+    shown = {k: v for k, v in cross.items() if k not in ("Ticker", "IV_Data_1", "IV_Data_2", "IV_1", "IV_2")
+             and v not in (None, "")}  # fmt: skip
+    if shown:
+        print("Pipeline's values (lower of its two AI passes, after its guards): "
+              + "; ".join(f"{k} {v}" for k, v in shown.items()))  # fmt: skip
+    if passes:
+        print(
+            "\n| AI pass | Low | Base | High | Base after guards | Rate | Price / base after guards | Base growth 1-5 / 6-10 / terminal |"
+        )
+        print("|---|---|---|---|---|---|---|---|")
+        for p in passes:
+            g = p["growth"]
+            print(f"| {p['pass']} | ${p['low']:,.4g} | ${p['base']:,.4g} | ${p['high']:,.4g} | ${p['base_guarded']:,.4g} "
+                  f"| {p['rate']:.1f}% | {p['price_to']['Guarded']:.2f}x "
+                  f"| {g['growth_1_5']:.1f} / {g['growth_6_10']:.1f} / {g['growth_terminal']:.1f} |")  # fmt: skip
+        if "earnings" in res:
+            b = app["cases"]["base"]
+            print(f"This appraisal's base growth (earnings lens): {b['g1_5']:g} / {b['g6_10']:g} / {b['g11_15']:g}")
+    else:
+        print("No AI value passes stored for this ticker.")
+    m = multiples
+    fq_ = lambda d: f"{d['p10']:.1f} / {d['p50']:.1f} / {d['p90']:.1f} (n {d['n']})"  # noqa: E731
+    exits = []
+    if "earnings" in res:
+        exits.append(
+            "earnings exit base "
+            + f"{app['cases']['base']['exit_multiple']:g}x, bull {app['cases']['bull']['exit_multiple']:g}x"
+        )
+    if "nav" in res:
+        exits.append(
+            "NAV exit base "
+            + f"{app['nav']['cases']['base']['exit_multiple']:g}x, bull {app['nav']['cases']['bull']['exit_multiple']:g}x"
+        )
+    print(
+        f"\nPeers' multiples today ({m['peers']}), P10 / P50 / P90: price / owner earnings {fq_(m['p_oe'])}; "
+        f"price / NAV {fq_(m['p_nav'])}. Exit chosen blind: {'; '.join(exits) or 'n/a'}"
+    )
+    print(f"Ranks ({row.get('Rank_Group')}): Value score {ranks['Value_Score']:.1f}, Value rank {ranks['Value_Rank']:.0f}, "
+          f"Quality rank {ranks['Quality_Rank']:.0f}, combined rank {ranks['Rank']:.0f}; "
+          f"on lists: {cross.get('On_Lists') or 'none'}")  # fmt: skip
+
+
+if __name__ == "__main__":
+    main()

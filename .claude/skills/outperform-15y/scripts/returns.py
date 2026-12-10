@@ -1,0 +1,285 @@
+"""15-year buy-and-hold arithmetic for the outperform-15y skill: a stock against the S&P 500, both through one engine.
+
+Pure functions (no files, no network) plus a small command line:
+
+    uv run python returns.py check <appraisal.json>   # price-free: Year-10 multiples, OE path (safe before the reveal)
+    uv run python returns.py sp500 [<sp500.json>]     # the index's IRR per scenario
+
+The engine, per share, in US dollars: owner earnings per share start at `oe_ps0_usd` (today's exchange rate) and grow
+at the case's nominal local-currency rates (years 1-5, 6-10, 11-15), translated each year at `fx_drift_pct` (local
+currency against the dollar, + = local currency gains). Each year pays `payout` of owner earnings as a dividend, less
+`wht_pct` withholding; year 15 adds the exit, `exit_multiple` x year-15 owner earnings. The IRR of buying at the price
+and receiving that stream is the annual total return (dividends reinvested at that same rate). The index is the same
+engine with earnings per share = 1 / P/E per unit of price and payout = dividend yield x P/E.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+YEARS = 15
+CASES = ("bear", "base", "bull")
+CASE_KEYS = ("g1_5", "g6_10", "g11_15", "payout", "exit_multiple")
+Z90 = 1.2815516  # bear and bull read as the 10th and 90th percentiles
+
+
+def growth_path(case: dict) -> list[float]:
+    """The 15 yearly nominal local-currency growth rates, %."""
+    return [case["g1_5"]] * 5 + [case["g6_10"]] * 5 + [case["g11_15"]] * 5
+
+
+def flows(
+    case: dict,
+    oe_ps0: float,
+    fx_drift_pct: float = 0.0,
+    wht_pct: float = 0.0,
+    surplus_cash_ps: float = 0.0,
+) -> list[float]:
+    """Cash per share received in years 1..15 (USD), the exit in year 15 included. Optional `surplus_cash_ps`
+    (earnings lens only; already inside NAV) is added to year-15 terminal value as a non-compounding cushion."""
+    oe, out = oe_ps0, []
+    for g in growth_path(case):
+        oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)
+        out.append(case["payout"] * oe * (1 - wht_pct / 100))
+    out[-1] += case["exit_multiple"] * oe + max(0.0, float(surplus_cash_ps or 0.0))
+    return out
+
+
+def irr(price: float, cash: list[float]) -> float:
+    """The annual rate, %, at which `cash` (years 1..n) is worth `price` today. Bisection between -99% and 200%:
+    `math.inf` above that range, -100 below it (the cash never repays the price); NaN without a price."""
+    if not price > 0:
+        return math.nan
+
+    def npv(r: float) -> float:
+        return sum(c / (1 + r) ** (t + 1) for t, c in enumerate(cash)) - price
+
+    lo, hi = -0.99, 2.0
+    if npv(hi) > 0:
+        return math.inf
+    if npv(lo) < 0:
+        return -100.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if npv(mid) > 0:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2 * 100
+
+
+def _surplus(app: dict) -> float:
+    v = app.get("surplus_cash_ps_usd")
+    return max(0.0, float(v)) if isinstance(v, (int, float)) and not math.isnan(v) else 0.0
+
+
+def case_irr(app: dict, name: str, price_usd: float) -> float:
+    case = app["cases"][name]
+    oe0 = case.get("oe_ps0_usd", app["oe_ps0_usd"])
+    return irr(price_usd, flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), _surplus(app)))
+
+
+def year10_multiple(app: dict, name: str, us_inflation_pct: float) -> float:
+    """Year-10 owner earnings per share over today's, in real US dollars (the framework's Year-10 gate)."""
+    case = app["cases"][name]
+    oe = case.get("oe_ps0_usd", app["oe_ps0_usd"])  # a case may start lower; measured against today's level
+    for g in growth_path(case)[:10]:
+        oe *= (1 + g / 100) * (1 + app.get("fx_drift_pct", 0.0) / 100)
+    return oe / app["oe_ps0_usd"] / (1 + us_inflation_pct / 100) ** 10
+
+
+def sp500_case(sp: dict, name: str) -> tuple[dict, float]:
+    """The index scenario as an engine case and its price (1 unit, earnings 1 / P/E)."""
+    s = sp["scenarios"][name]
+    pe, dy = sp["trailing_pe"], sp["dividend_yield_pct"] / 100
+    case = {"g1_5": s["eps_growth_pct"], "g6_10": s["eps_growth_pct"], "g11_15": s["eps_growth_pct"],
+            "payout": dy * pe, "exit_multiple": s["exit_pe"]}  # fmt: skip
+    return case, 1.0 / pe
+
+
+def sp500_irr(sp: dict, name: str) -> float:
+    case, eps0 = sp500_case(sp, name)
+    return irr(1.0, flows(case, eps0, 0.0, sp.get("wht_pct", 0.0)))
+
+
+def _draw(bear: float, base: float, bull: float, z: float) -> float:
+    """A two-piece normal through bear (P10), base (median) and bull (P90)."""
+    return base + z * ((base - bear) if z < 0 else (bull - base)) / Z90
+
+
+def simulate(
+    app: dict,
+    sp: dict,
+    price_usd: float,
+    margin: float,
+    n: int = 5000,
+    seed: int = 0,
+    min_exit: float = 1.0,
+) -> dict:
+    """P(stock IRR - index IRR >= margin) and P(stock IRR >= index IRR). Each draw moves all of a side's assumptions
+    together (one z for the stock, an independent one for the index): good and bad years come as a package.
+    `min_exit` floors the stock's drawn exit multiple (1.0 for earnings; 0.2 for NAV, where bear exits sit below 1x)."""
+    rng = random.Random(seed)
+    sp_cases = {k: sp500_case(sp, k) for k in CASES}
+    eps0 = sp_cases["base"][1]
+    c = app["cases"]
+    oe0s = [c[k].get("oe_ps0_usd", app["oe_ps0_usd"]) for k in CASES]
+    surplus = _surplus(app)
+    beat = edge = 0
+    diffs = []
+    for _ in range(n):
+        z1, z2 = rng.gauss(0, 1), rng.gauss(0, 1)
+        stock = {k: _draw(*(c[x][k] for x in CASES), z1) for k in CASE_KEYS}
+        stock["exit_multiple"] = max(stock["exit_multiple"], min_exit)
+        stock["payout"] = min(max(stock["payout"], 0.0), 1.0)
+        oe0 = max(_draw(*oe0s, z1), 1e-9)
+        idx = {k: _draw(*(sp_cases[x][0][k] for x in CASES), z2) for k in CASE_KEYS}
+        idx["exit_multiple"] = max(idx["exit_multiple"], 1.0)
+        a = irr(price_usd, flows(stock, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), surplus))
+        b = irr(1.0, flows(idx, eps0, 0.0, sp.get("wht_pct", 0.0)))
+        d = a - b
+        diffs.append(d)
+        beat += d >= 0
+        edge += d >= margin
+    diffs.sort()
+    return {"p_edge": edge / n, "p_beat": beat / n, "diff_p10": diffs[n // 10], "diff_p50": diffs[n // 2],
+            "diff_p90": diffs[9 * n // 10], "n": n}  # fmt: skip
+
+
+def max_price(app: dict, target_irr: float, case: str = "base") -> float:
+    """The price (USD) at which `case` returns exactly `target_irr` %: higher price, lower return."""
+    lo, hi = 1e-9, 1e9
+    if not case_irr(app, case, lo) > target_irr:  # even near zero it falls short: no price works
+        return math.nan
+    for _ in range(200):
+        mid = math.sqrt(lo * hi)
+        if case_irr(app, case, mid) > target_irr:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def exit_sensitivity(app: dict, price_usd: float, factors=(0.75, 1.5, 2.0)) -> dict[float, float]:
+    """The base case's IRR with its exit multiple scaled by each factor: how much the verdict rests on the exit."""
+    out = {}
+    for f in factors:
+        b = {**app, "cases": {**app["cases"], "base": {**app["cases"]["base"]}}}
+        b["cases"]["base"]["exit_multiple"] = app["cases"]["base"]["exit_multiple"] * f
+        out[f] = case_irr(b, "base", price_usd)
+    return out
+
+
+# Two lenses (Dec 10, 2026, after Brookfield): owner earnings per share (top-level `oe_ps0_usd` + `cases`), and net
+# asset value per share (`nav`: `nav_ps0_usd` + `cases`, where `payout` = dividend / NAV and `exit_multiple` = price /
+# NAV in year 15). Holdings, asset managers and insurers compound NAV; their consolidated earnings may not measure the
+# parent. `primary_lens` (earnings | nav | both, chosen blind) says which governs; with both, the lower result does.
+LENSES = ("earnings", "nav")
+PRIMARY = ("earnings", "nav", "both")
+
+
+def lens(app: dict, name: str) -> dict | None:
+    """The appraisal seen through one lens, in the engine's shape (`oe_ps0_usd`, `cases`); None when not given."""
+    if name == "earnings":
+        return app if isinstance(app.get("cases"), dict) else None
+    nav = app.get("nav")
+    if not isinstance(nav, dict):
+        return None
+    cases = {k: {**v, **({"oe_ps0_usd": v["nav_ps0_usd"]} if "nav_ps0_usd" in v else {})}
+             for k, v in (nav.get("cases") or {}).items()}  # fmt: skip
+    return {**app, "oe_ps0_usd": nav.get("nav_ps0_usd"), "cases": cases, "surplus_cash_ps_usd": 0.0}
+
+
+def primary(app: dict) -> str:
+    return app.get("primary_lens") or ("both" if lens(app, "nav") and lens(app, "earnings") else
+                                       "nav" if lens(app, "nav") else "earnings")  # fmt: skip
+
+
+def governing(app: dict) -> list[str]:
+    """The lenses whose results decide the verdict."""
+    p = primary(app)
+    return list(LENSES) if p == "both" else [p]
+
+
+REQUIRED = ("ticker", "written_at", "fx_drift_pct", "wht_pct", "gates", "us_inflation_pct")
+
+
+def _validate_lens(view: dict | None, name: str, start: str) -> list[str]:
+    if view is None:
+        return [f"{name} lens missing (primary_lens names it)"]
+    bad = []
+    for c in CASES:
+        case = (view.get("cases") or {}).get(c)
+        if not isinstance(case, dict):
+            bad.append(f"{name}: missing case {c}")
+            continue
+        bad += [f"{name} {c}: missing {k}" for k in CASE_KEYS if not isinstance(case.get(k), (int, float))]
+    v = view.get("oe_ps0_usd")
+    if not isinstance(v, (int, float)) or v <= 0:
+        bad.append(f"{start} must be a number above zero (a loss-maker has nothing to compound)")
+    return bad
+
+
+def validate(app: dict) -> list[str]:
+    """What is missing or impossible in an appraisal; empty when it can be used."""
+    bad = [f"missing {k}" for k in REQUIRED if k not in app]
+    if app.get("primary_lens") not in (None, *PRIMARY):
+        bad.append(f"primary_lens must be one of {PRIMARY}")
+    if not lens(app, "earnings") and not lens(app, "nav"):
+        bad.append("no lens: give `oe_ps0_usd` + `cases` (earnings) and/or `nav` (net asset value)")
+    for name in LENSES:
+        view = lens(app, name)
+        if view is not None or name in governing(app):
+            bad += _validate_lens(view, name, "oe_ps0_usd" if name == "earnings" else "nav.nav_ps0_usd")
+    if "surplus_cash_ps_usd" in app and app["surplus_cash_ps_usd"] is not None:
+        sc = app["surplus_cash_ps_usd"]
+        if not isinstance(sc, (int, float)) or isinstance(sc, bool) or math.isnan(sc) or sc < 0:
+            bad.append("surplus_cash_ps_usd must be a non-negative number")
+    gates = app.get("gates") or {}
+    bad += [f"gates: missing {g}" for g in ("forensic", "year10", "business") if gates.get(g) not in ("pass", "fail")]
+    return bad
+
+
+def _check(path: str) -> None:
+    app = json.loads(Path(path).read_text(encoding="utf-8"))
+    bad = validate(app)
+    if bad:
+        print("Appraisal not usable:\n- " + "\n- ".join(bad))
+        sys.exit(1)
+    infl = app["us_inflation_pct"]
+    print(f"{app['ticker']}: FX drift {app['fx_drift_pct']:+.2f}%/yr, withholding {app['wht_pct']:.0f}%, "
+          f"US inflation {infl:.1f}%; primary lens: {primary(app)}")  # fmt: skip
+    for lname, unit in (("earnings", "OE"), ("nav", "NAV")):
+        view = lens(app, lname)
+        if view is None:
+            continue
+        mark = " (governs)" if lname in governing(app) else " (shown only)"
+        surplus = _surplus(view)
+        extra = f"; surplus cash terminal cushion ${surplus:.4g}/share" if surplus > 0 else ""
+        print(f"  {lname} lens{mark}: {unit}/share today ${view['oe_ps0_usd']:.4g}{extra}")
+        for name in CASES:
+            c = view["cases"][name]
+            cash = flows(c, c.get("oe_ps0_usd", view["oe_ps0_usd"]), app["fx_drift_pct"], 0.0, 0.0)
+            v15 = cash[-1] / (c["exit_multiple"] + c["payout"])  # year 15 pays payout x base plus the exit
+            print(f"    {name:4}: Year-10 {unit}/share {year10_multiple(view, name, infl):.2f}x real USD; "
+                  f"year-15 {unit}/share ${v15:.4g}; exit {c['exit_multiple']:g}x")  # fmt: skip
+
+
+def _sp(path: str) -> None:
+    sp = json.loads(Path(path).read_text(encoding="utf-8"))
+    for name in CASES:
+        print(f"  S&P 500 {name:4}: {sp500_irr(sp, name):.2f}% a year (withholding {sp.get('wht_pct', 0):g}%)")
+
+
+if __name__ == "__main__":
+    here = Path(__file__).resolve().parents[1]
+    if len(sys.argv) >= 3 and sys.argv[1] == "check":
+        _check(sys.argv[2])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "sp500":
+        _sp(sys.argv[2] if len(sys.argv) > 2 else str(here / "sp500.json"))
+    else:
+        print(__doc__)

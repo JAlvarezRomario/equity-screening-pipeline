@@ -21,7 +21,7 @@ firebase-debug.log
 *.log
 
 # Third-party documents (copyrighted; reference only, never published)
-REFERENCES/
+/REFERENCES/
 
 # Private or third-party: kept on this machine, never in the repo
 portfolio.txt
@@ -33,7 +33,10 @@ support/
 CLAUDE.md
 backlog.md
 docs/*.md
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/outperform-15y/
 deploy.bat
 monthly_update.bat
 schedule_monthly.ps1
