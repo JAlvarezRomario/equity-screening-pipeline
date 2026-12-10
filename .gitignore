@@ -37,6 +37,7 @@ docs/*.md
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/outperform-15y/
+!.claude/skills/screen-outperform/
 deploy.bat
 monthly_update.bat
 schedule_monthly.ps1

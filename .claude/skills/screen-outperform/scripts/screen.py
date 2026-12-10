@@ -1,0 +1,313 @@
+"""Price-aware, blind-output candidate screener for `outperform-15y`.
+
+    uv run python .claude/skills/screen-outperform/scripts/screen.py [--top 25] [--set benchmark]
+
+Ranks the pipeline's universe by an explicit 15-year outperformance prior combining:
+  1. Entry cheapness (equity-level `EPV_Per_Share_Yield` + haircut excess-cash cushion for operating
+     companies; `Effective_NAV_to_Price` / `NAV_to_Price` for holdings/financials),
+  2. Year-10 real compounding runway (`Revenue_Per_Share_CAGR`, `Per_Share_Compounding`,
+     `Share_Reduction_Rate`, or `NAV_Compounding`), and
+  3. Durability & forensic cleanliness (`Quality_Score`, `ROIC_Norm`, Moat/Management grades,
+     clean Beneish/FCF/leverage, and penalties for `Peak_Margin` / `Cyclical`).
+
+INFORMATION FIREWALL:
+By default, stdout prints ONLY the shuffled list of selected tickers (one per line or space-separated
+with `--line`), with zero prices, yields, multiples, Value scores, or ranks — so the output can be
+handed straight to `outperform-15y` without breaking price-blindness.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import random
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pyarrow.parquet as pq
+
+ROOT = Path(__file__).resolve().parents[4]
+ANALYSES_DIR = ROOT / "output" / "analyses"
+NAV_MODELS = frozenset({"holding", "bank", "insurer", "asset_heavy", "float"})
+
+NEEDED_COLS = [
+    "Ticker", "shortName", "country", "sector", "industry", "Business_Model",
+    "Quality_Score", "Value_Score", "Rank",
+    "EPV_Per_Share_Yield", "Owner_Yield", "Effective_NAV_to_Price", "NAV_to_Price",
+    "Excess_Cash", "Effective_MarketCap",
+    "ROIC_Norm", "Per_Share_Compounding", "Revenue_Per_Share_CAGR",
+    "Owner_Earnings_Compounding", "Share_Reduction_Rate", "NAV_Compounding",
+    "Book_Per_Share_Compounding",
+    "Beneish_M", "FCF_Conversion", "NetDebt_to_EBIT",
+    "Data_Suspect", "Accounting_Flag", "Cyclical", "Peak_Margin", "Distress",
+]
+
+
+def _done_tickers() -> set[str]:
+    """Tickers that already have a memo in output/analyses/ or an entry in history.json."""
+    done: set[str] = set()
+    if not ANALYSES_DIR.exists():
+        return done
+    hist = ANALYSES_DIR / "history.json"
+    if hist.exists():
+        import json
+
+        try:
+            for row in json.loads(hist.read_text(encoding="utf-8")):
+                if isinstance(row, dict) and row.get("ticker"):
+                    done.add(str(row["ticker"]))
+        except (TypeError, ValueError):
+            pass
+    for p in ANALYSES_DIR.glob("*.md"):
+        parts = p.stem.split("_", 1)
+        if len(parts) == 2 and len(parts[0]) == 10 and parts[0][4] == "-":
+            done.add(parts[1])
+    return done
+
+
+def _clip_norm(s: pd.Series, lo: float, hi: float) -> pd.Series:
+    return ((pd.to_numeric(s, errors="coerce") - lo) / (hi - lo)).clip(0.0, 1.0)
+
+
+def score_universe(
+    set_name: str = "benchmark",
+    *,
+    min_quality: float = 65.0,
+    min_epv_yield: float = 8.0,
+    min_nav_to_price: float = 0.85,
+    min_mcap_m: float = 50.0,
+    min_roic: float = 10.0,
+    min_rev_cagr: float = 10.0,
+    graded_only: bool = False,
+    exclude_done: bool = True,
+    max_per_country: int = 5,
+    max_per_industry: int = 3,
+    top: int = 25,
+) -> pd.DataFrame:
+    path = ROOT / "data" / f"ranked_{set_name}.parquet"
+    if not path.exists():
+        sys.exit(f"{path} not found.")
+
+    have = set(pq.read_schema(path).names)
+    df = pd.read_parquet(path, columns=[c for c in NEEDED_COLS if c in have])
+
+    # Attach latest qualitative grades and checks if present
+    grades_path = ROOT / "data" / "grades.parquet"
+    if grades_path.exists():
+        g = pd.read_parquet(grades_path).drop_duplicates("Ticker", keep="last")
+        g_cols = [c for c in ("Ticker", "Moat", "Management") if c in g.columns]
+        df = df.merge(g[g_cols], on="Ticker", how="left")
+    else:
+        df["Moat"] = np.nan
+        df["Management"] = np.nan
+
+    checks_path = ROOT / "data" / "checks.parquet"
+    if checks_path.exists():
+        c = pd.read_parquet(checks_path)
+        ec = c[c["Kind"] == "earnings"].drop_duplicates("Ticker", keep="last")[["Ticker", "Pass"]].rename(
+            columns={"Pass": "Earn_Pass"}
+        )
+        bc = c[c["Kind"] == "book"].drop_duplicates("Ticker", keep="last")[["Ticker", "Pass"]].rename(
+            columns={"Pass": "Book_Pass"}
+        )
+        df = df.merge(ec, on="Ticker", how="left").merge(bc, on="Ticker", how="left")
+    else:
+        df["Earn_Pass"] = np.nan
+        df["Book_Pass"] = np.nan
+
+    if exclude_done:
+        df = df[~df["Ticker"].isin(_done_tickers())]
+
+    # Identify NAV-lens vs earnings-lens rows
+    is_nav = df["Business_Model"].isin(NAV_MODELS) if "Business_Model" in df else pd.Series(False, index=df.index)
+
+    # Hard forensic & data-hygiene filters
+    ok = pd.Series(True, index=df.index)
+    if "Data_Suspect" in df:
+        ok &= df["Data_Suspect"] != True  # noqa: E712
+    if "Distress" in df:
+        ok &= df["Distress"] != True  # noqa: E712
+    if "Effective_MarketCap" in df and min_mcap_m > 0:
+        ok &= pd.to_numeric(df["Effective_MarketCap"], errors="coerce").fillna(0) >= min_mcap_m * 1e6
+
+    # Operating-company forensic, quality & Year-10 runway gates (v2 calibrated on 52 analyses)
+    rev_cagr_raw = pd.to_numeric(df.get("Revenue_Per_Share_CAGR"), errors="coerce")
+    psc_raw = pd.to_numeric(df.get("Per_Share_Compounding"), errors="coerce")
+    roic_raw = pd.to_numeric(df.get("ROIC_Norm"), errors="coerce")
+    op_ok = (
+        (pd.to_numeric(df["Quality_Score"], errors="coerce") >= min_quality)
+        & (roic_raw >= min_roic)
+        & ((rev_cagr_raw >= min_rev_cagr) | (psc_raw >= min_rev_cagr + 2.0))
+        & (pd.to_numeric(df.get("Beneish_M"), errors="coerce").isna() | (pd.to_numeric(df.get("Beneish_M"), errors="coerce") <= -1.78))
+        & (pd.to_numeric(df.get("FCF_Conversion"), errors="coerce").fillna(0) >= 0.65)
+        & (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce").isna() | (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce") <= 4.0))
+        & (pd.to_numeric(df.get("EPV_Per_Share_Yield"), errors="coerce") >= min_epv_yield)
+        & (pd.to_numeric(df.get("EPV_Per_Share_Yield"), errors="coerce") <= 45.0)  # exclude extreme distressed/data-glitch yields
+        & (df["Earn_Pass"] != False)  # noqa: E712
+    )
+
+    # NAV-lens gates
+    nav_ratio = pd.to_numeric(df.get("Effective_NAV_to_Price"), errors="coerce").combine_first(
+        pd.to_numeric(df.get("NAV_to_Price"), errors="coerce")
+    )
+    nav_ok = (
+        (pd.to_numeric(df["Quality_Score"], errors="coerce").fillna(50) >= max(45.0, min_quality - 15.0))
+        & (nav_ratio >= min_nav_to_price)
+        & (nav_ratio <= 3.5)
+        & (df["Book_Pass"] != False)  # noqa: E712
+    )
+
+    ok &= np.where(is_nav, nav_ok, op_ok)
+
+    # Grade gates: reject known low grades; optionally require grades to exist
+    moat = pd.to_numeric(df["Moat"], errors="coerce")
+    mgmt = pd.to_numeric(df["Management"], errors="coerce")
+    if graded_only:
+        ok &= (moat >= 3.25) & (mgmt >= 3.25)
+    else:
+        ok &= (moat.isna() | (moat >= 3.25)) & (mgmt.isna() | (mgmt >= 3.25))
+
+    cand = df[ok].copy()
+    if cand.empty:
+        return cand
+
+    is_nav_c = cand["Business_Model"].isin(NAV_MODELS) if "Business_Model" in cand else pd.Series(False, index=cand.index)
+
+    # 1. Cheapness score (0..1, weight 0.40) — calibrated to bear-floor (5.96%) & base-bar (10.96%)
+    epv_y = pd.to_numeric(cand.get("EPV_Per_Share_Yield"), errors="coerce").fillna(0.0)
+    # Sweet spot: 8% -> 0.0, 18%+ -> 1.0 (HACK.ST 9.1%, 3306.HK 10.7%, 2161.HK 15.3%)
+    epv_score = _clip_norm(epv_y, 8.0, 18.0)
+
+    # Healthy net-cash cushion (5%-25% of mcap) is positive; >35% signals idle cash hoarding / stagnant reinvestment
+    mcap = pd.to_numeric(cand.get("Effective_MarketCap"), errors="coerce").replace(0, np.nan)
+    cash_pct = (pd.to_numeric(cand.get("Excess_Cash"), errors="coerce").fillna(0.0) / mcap).clip(0.0, 0.8)
+    cash_bonus = _clip_norm(cash_pct.clip(upper=0.25), 0.0, 0.20)
+
+    val_score = _clip_norm(cand.get("Value_Score"), 60.0, 98.0).fillna(0.5)
+    op_cheap = 0.70 * epv_score + 0.20 * val_score + 0.10 * cash_bonus
+
+    nav_r_c = pd.to_numeric(cand.get("Effective_NAV_to_Price"), errors="coerce").combine_first(
+        pd.to_numeric(cand.get("NAV_to_Price"), errors="coerce")
+    ).fillna(0.0)
+    nav_cheap = 0.75 * _clip_norm(nav_r_c, 0.85, 1.60) + 0.25 * val_score
+    cheap_score = np.where(is_nav_c, nav_cheap, op_cheap)
+
+    # 2. Year-10 real compounding & cannibalism score (0..1, weight 0.38)
+    # Batch-2 empirical finding: year10 passers had median Rev CAGR 19.9% & PSC 18.9% vs 12.6% / 10.4% for rejects
+    rev_cagr = _clip_norm(cand.get("Revenue_Per_Share_CAGR"), 10.0, 28.0).fillna(0.2)
+    psc = _clip_norm(cand.get("Per_Share_Compounding"), 10.0, 26.0).fillna(0.2)
+    buyback = _clip_norm(cand.get("Share_Reduction_Rate"), 0.0, 5.0).fillna(0.0)
+    op_growth = 0.45 * rev_cagr + 0.40 * psc + 0.15 * buyback
+
+    nav_g = pd.to_numeric(cand.get("NAV_Compounding"), errors="coerce").combine_first(
+        pd.to_numeric(cand.get("Book_Per_Share_Compounding"), errors="coerce")
+    )
+    nav_growth = _clip_norm(nav_g, 6.0, 18.0).fillna(0.3)
+    growth_score = np.where(is_nav_c, nav_growth, op_growth)
+
+    # 3. Quality, moat & durability score (0..1, weight 0.22)
+    q_s = _clip_norm(cand.get("Quality_Score"), 65.0, 95.0).fillna(0.4)
+    roic_s = _clip_norm(cand.get("ROIC_Norm"), 12.0, 40.0).fillna(0.3)
+    grade_avg = (pd.to_numeric(cand["Moat"], errors="coerce") + pd.to_numeric(cand["Management"], errors="coerce")) / 2.0
+    grade_s = _clip_norm(grade_avg, 3.0, 4.5).fillna(0.45)  # neutral prior if ungraded
+    check_bonus = np.where(
+        (cand["Earn_Pass"] == True) | (cand["Book_Pass"] == True), 0.05, 0.0  # noqa: E712
+    )
+    qual_score = np.clip(0.45 * q_s + 0.25 * roic_s + 0.30 * grade_s + check_bonus, 0.0, 1.0)
+
+    # Penalties: peak margins, cyclicality, and extreme idle cash hoarding (>35% of mcap on operating firms)
+    penalty = np.zeros(len(cand), dtype=float)
+    if "Peak_Margin" in cand:
+        penalty += np.where(cand["Peak_Margin"] == True, 0.06, 0.0)  # noqa: E712
+    if "Cyclical" in cand:
+        penalty += np.where(cand["Cyclical"] == True, 0.04, 0.0)  # noqa: E712
+    penalty += np.where((~is_nav_c) & (cash_pct > 0.35), 0.06, 0.0)
+
+    cand["Prior_Score"] = (0.40 * cheap_score + 0.38 * growth_score + 0.22 * qual_score - penalty) * 100.0
+    cand["Lens_Hint"] = np.where(is_nav_c, "nav", "earnings")
+    cand["Cash_Pct"] = (cash_pct * 100.0).round(1)
+    cand = cand.sort_values("Prior_Score", ascending=False)
+
+    # Apply diversification caps
+    picked = []
+    country_counts: dict[str, int] = {}
+    industry_counts: dict[str, int] = {}
+    for _, row in cand.iterrows():
+        ctry = str(row.get("country") or "Unknown")
+        ind = str(row.get("industry") or "Unknown")
+        if max_per_country > 0 and country_counts.get(ctry, 0) >= max_per_country:
+            continue
+        if max_per_industry > 0 and industry_counts.get(ind, 0) >= max_per_industry:
+            continue
+        picked.append(row)
+        country_counts[ctry] = country_counts.get(ctry, 0) + 1
+        industry_counts[ind] = industry_counts.get(ind, 0) + 1
+        if len(picked) >= top:
+            break
+
+    return pd.DataFrame(picked)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Price-aware, blind-output screener for outperform-15y.")
+    ap.add_argument("--set", default="benchmark", help="Pipeline dataset (benchmark, portfolio, test)")
+    ap.add_argument("--top", type=int, default=25, help="Number of tickers to select (default 25)")
+    ap.add_argument("--min-quality", type=float, default=65.0, help="Minimum Quality_Score for operating firms")
+    ap.add_argument("--min-epv-yield", type=float, default=8.0, help="Minimum EPV_Per_Share_Yield %% (default 8.0)")
+    ap.add_argument("--min-nav-to-price", type=float, default=0.85, help="Minimum NAV/Price for NAV-lens firms")
+    ap.add_argument("--min-mcap", type=float, default=50.0, help="Minimum market cap in $m (default 50)")
+    ap.add_argument("--graded-only", action="store_true", help="Require Moat & Management grades >= 3.25")
+    ap.add_argument("--include-done", action="store_true", help="Do not exclude tickers already in output/analyses/")
+    ap.add_argument("--max-per-country", type=int, default=5, help="Max tickers per country (0 = unlimited)")
+    ap.add_argument("--max-per-industry", type=int, default=3, help="Max tickers per industry (0 = unlimited)")
+    ap.add_argument("--seed", type=int, default=None, help="Random seed for shuffling blind ticker output")
+    ap.add_argument("--line", action="store_true", help="Print blind tickers space-separated on one line")
+    ap.add_argument("--explain", action="store_true", help="HUMAN REVIEW ONLY: print scoring table (DO NOT pass to outperform-15y)")
+    args = ap.parse_args()
+
+    res = score_universe(
+        args.set,
+        min_quality=args.min_quality,
+        min_epv_yield=args.min_epv_yield,
+        min_nav_to_price=args.min_nav_to_price,
+        min_mcap_m=args.min_mcap,
+        graded_only=args.graded_only,
+        exclude_done=not args.include_done,
+        max_per_country=args.max_per_country,
+        max_per_industry=args.max_per_industry,
+        top=args.top,
+    )
+
+    if res.empty:
+        sys.exit("No candidates matched the filters.")
+
+    if args.explain:
+        print("WARNING: --explain exposes valuation metrics. Do NOT pass this output into a price-blind outperform-15y appraisal.\n")
+        cols = [
+            c for c in [
+                "Ticker", "shortName", "country", "Lens_Hint", "Prior_Score",
+                "Quality_Score", "Value_Score", "EPV_Per_Share_Yield", "Cash_Pct",
+                "ROIC_Norm", "Revenue_Per_Share_CAGR", "Per_Share_Compounding",
+                "Share_Reduction_Rate", "Moat", "Management", "Earn_Pass",
+            ] if c in res.columns
+        ]
+        pd.set_option("display.max_columns", 20)
+        pd.set_option("display.width", 240)
+        print(res[cols].to_string(index=False, float_format=lambda x: f"{x:.1f}" if not math.isnan(x) else "n/a"))
+        return
+
+    # Strict blind output: shuffled ticker symbols ONLY
+    tickers = res["Ticker"].tolist()
+    rng = random.Random(args.seed)
+    rng.shuffle(tickers)
+    if args.line:
+        print(" ".join(tickers))
+    else:
+        for t in tickers:
+            print(t)
+
+
+if __name__ == "__main__":
+    main()
