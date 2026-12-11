@@ -364,7 +364,7 @@ def test_the_check_pool_holds_the_listed_past_their_bar_and_every_holding(cfg, m
     assert all(k in grading.CHECK_KINDS for _, k in seen["c"]) and (held, grading.EARNINGS) in seen["c"]
 
 
-def test_the_check_card_sits_before_what_a_share_earns(cfg):
+def test_the_check_card_sits_with_the_ai_cards_below_the_charts(cfg):
     df = _ranked(cfg)
     _graded(cfg, df, {}, {})
     df["EPV_Per_Share_Yield"] = 10.0  # over the cheap lists' share-price bar, so some companies are listed
@@ -376,7 +376,9 @@ def test_the_check_card_sits_before_what_a_share_earns(cfg):
     index = build_site(df, cfg)
     page = lambda t: (index.parent / "companies" / f"{slug(t)}.html").read_text(encoding="utf-8")  # noqa: E731
     mine = page(ticker)
-    assert mine.index("What a share earns") < mine.index("The numbers, checked") < mine.index("Moat and management")
+    # Dec 2026: the AI cards sit together below the charts, with a summary line and a jump link above them.
+    assert mine.index('href="#ai-cards"') < mine.index("What a share earns") < mine.index('id="ai-cards"')
+    assert mine.index('id="ai-cards"') < mine.index('class="card check-card') < mine.index('class="card grade-card')
     assert "✗ Peak earnings" in mine and "Peak margins carry the record." in mine and "A reason." in mine
     assert "check-low" in mine and 'aria-label="fails"' in mine and "without the price" in mine
     assert "check-card" not in page(other)  # no check made, no card
@@ -659,7 +661,8 @@ def test_walks_count_their_eligible_and_the_retired_lists_are_gone():
 
     assert all(t.eligible is not None for t in hl.TABS if t.ranked)
     assert not {"Temporary trouble", "Low beta"} & set(hl.TAB_ORDER)
-    assert len(hl.TABS) == 15  # Margin of safety since Nov 29, 2026
+    assert not {"Deep discount", "Utilities"} & set(hl.TAB_ORDER)  # Dec 6, 2026: one retired, one merged
+    assert len(hl.TABS) == 13
 
 
 def _deep(ticker, bv=250.0, nav=225.0, model="operating", mgmt=3.5, base=100.0, low=50.0, topics="[]", **more):
@@ -733,7 +736,7 @@ def test_compounding_below_nav_asks_compounding_net_assets_under_their_going_con
 
 def test_below_fire_sale_value_walks_the_price_to_fire_sale_nav_on_management():
     # User's design, Nov 14, 2026: net assets that do not compound are worth a fire sale, and then at most 0.66x;
-    # Nov 11, 2026: a list of its own, management at least 3.5, the moat not asked.
+    # Nov 11, 2026: management at least 3.5, the moat not asked. No tab of its own since Dec 6, 2026.
     import fq.report.highlights as hl
 
     df = pd.DataFrame([
@@ -752,7 +755,6 @@ def test_below_fire_sale_value_walks_the_price_to_fire_sale_nav_on_management():
     assert out["Ticker"].tolist() == ["DEEPEST", "WAIT", "OK"]
     assert out["Grade_Pass"].tolist() == [True, None, True]
     assert len(hl._eligible_deep(df)) == 4  # DEEPEST, WEAK, WAIT, OK
-    assert hl.TAB["Deep discount"].ranked and hl.label("Deep discount") == "Below fire-sale value"
     assert hl.label("Below book") == "Compounding below NAV"
 
 

@@ -498,11 +498,12 @@ def test_a_split_since_the_full_fetch_keeps_the_old_price_and_asks_for_a_full_fe
     assert refresh.reason(row(Split_Pending="2026-11-27"), Settings(), now) == "split"
 
 
-def test_the_forward_test_leaves_the_new_list_out():
+def test_the_forward_test_follows_the_margin_of_safety_list():
+    # Dec 7, 2026: it joins the Dec 30 freeze with every other tab.
     published = pd.DataFrame({"List": ["Cheapest", "Margin of safety"], "Ticker": ["A", "B"]})
     ranked = pd.DataFrame({"Ticker": ["A", "B"], "Rank": [1, 2]})
     cohort = forward.freeze_cohort(published, ranked, set(), forward.START, forward.START)
-    assert cohort["List"].tolist() == ["Cheapest"]
+    assert cohort["List"].tolist() == ["Cheapest", "Margin of safety"]
 
 
 def test_the_check_gate_gets_what_the_book_verdict_reads(cfg):

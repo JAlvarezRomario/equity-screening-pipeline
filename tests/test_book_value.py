@@ -215,5 +215,5 @@ def test_below_book_orders_by_the_discount_and_renders_in_html(cfg):
     ranked = apply_dual_ranking(calculate_metrics(raw, cfg), cfg)
     assert "Asset_Play" in ranked.columns and "Effective_NAV_to_Price" in ranked.columns
     html = build_site(ranked, cfg).read_text(encoding="utf-8")
-    assert 'data-panel="hl-asset-plays">Compounding below NAV</button>' in html
+    assert 'data-panel="hl-asset-plays">Compounding below NAV<span class="tab-count"' in html
     assert 'id="hl-asset-plays"' in html
