@@ -1,0 +1,76 @@
+# outperform-15y: history of changes
+
+What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
+is background, not instructions.
+
+## Dec 10, 2026: the NAV lens, after Brookfield
+The first Brookfield appraisal valued BN only on owner earnings. The consolidated figures carried 100% of
+subsidiaries' non-recourse debt, capex and depreciation while BN owns about 40% of them, giving $0.19 a share and
+a 2.8% ROE. The parent's distributable earnings existed only as the earnings check's estimate, which it drew from
+memory. The appraisal discounted that estimate, failed the circle-of-competence test, and used NAV only as a
+cross-check. For a holding that was the wrong instrument: what such a company compounds is net asset value per share.
+
+Worked after its reveal (not blind): at $43.18, with NAV at $27.3, growth of 9% and an exit at 1.2x, the return was
+7.7% a year. With 12% and 1.2x it was 10.7%. The bar was 10.96%. On distributable earnings of $2.02 at management's
+pace and a 20x exit, it was 12.1%. So the conclusion held, but the gap was much smaller than the earnings lens
+alone showed.
+
+## Dec 10, 2026: the exit sensitivity, after Microsoft
+The reveal prints the base IRR with the exit multiple scaled by 0.75, 1.5 and 2. Microsoft's verdict stood even if
+its multiple doubled.
+
+## Dec 10, 2026: cycles and growth capex, after Warrior Met Coal (HCC)
+The first HCC appraisal started from $3.00 a share: the lower of the record's $2.11 and the earnings check's $3.79,
+both taken near a trough. Its growth path then declined from that low base, so the case was valued at −3.8%. Two
+things were wrong:
+- The pipeline's owner earnings had not added back Blue Creek's growth capex. It read `Depreciation And
+  Amortization`, and a miner reports only `Depreciation Amortization Depletion`, so no growth capex was split out and
+  owner earnings equalled raw FCF while about $1bn was spent on a new mine. The pipeline stays as it is (the user's
+  decision); the dossier adds capex above D&A where the pipeline could not judge.
+- A cyclical was started at its trough. Step 2b of SKILL.md now asks for the through-cycle level at today's capacity.
+
+After the reveal (not blind): with a through-cycle start of $6.50 and the decline kept, HCC's base was 1.4%; on the
+user's case of $9.00 (Blue Creek at full run-rate, demand holding) it was 6.3%, against a bar of 10.96%.
+
+## Dec 10, 2026: more of the benchmark, and data freshness after KLAC
+- The pipeline's AI value passes: their words go in the dossier, their figures only at the reveal.
+- The outside view: price-free columns of `ranked_benchmark.parquet` (an allowlist; the yield percentiles stay out).
+- Data freshness, after a false alarm on KLAC: its price looked out of line with the AI values; Yahoo showed a
+  10-for-1 split on Jun 12, 2026 that the pipeline had already applied. The dossier now asks Yahoo for price-free
+  facts and flags what changed; the reveal warns when the live price is more than 25% from the stored one.
+
+## Dec 10, 2026: audit refinements
+- NAV-lens simulation floor: `simulate` clamped every exit multiple to at least 1.0, truncating the NAV left tail.
+  The reveal passes `min_exit=0.2` for the NAV lens.
+- Surplus cash (`surplus_cash_ps_usd`) added for net-cash companies (CFX.L, 6086.T), first as a year-15 cushion.
+- Dossier units, `_row_years` for overlapping Y0 and TTM, the dividend record, compact stdout.
+- The reveal prints `EPV_Per_Share_Yield` and excess cash per share beside `Owner_Yield`.
+
+## Dec 11, 2026: review against Anthropic's skill guidance and a second consultant's audit
+- **Surplus cash** is deducted from the price paid (an equity bridge) instead of added undiscounted to year 15,
+  which had credited about a fifth of it.
+- **NAV growth** `g*` is ex-dividend (`Book_Per_Share_Compounding`); the "plus dividends" record is a total return
+  and, with `payout` paid on top, counted the dividend twice.
+- **The appraisal lock** is enforced: a changed appraisal after a reveal is refused unless `--reappraise`, which is
+  recorded. `history.py refresh` can no longer accept an edited appraisal silently.
+- **The Year-10 gate** is computed at the reveal; a written pass on a computed fail (more than 5% short) is overridden.
+  The 5% tolerance keeps the "about" of the rule: ten existing appraisals sat between 0.82x and 0.85x bear or 1.48x
+  and 1.5x base and were judged passes.
+- **The Year-10 gate became a durability gate** (user's choice, same day): 1.0x base and 0.7x bear in real USD,
+  from 1.5x and 0.85x. At a 12% owner yield, earnings flat in real terms return about 15% a year, and the old gate
+  rejected such a business when it paid dividends but passed it when the same cash bought back shares. The business
+  gate gained a test that cash reaches the holder. Appraisals revealed before keep their written gates and verdicts;
+  any that failed only on growth can be re-examined with `--reappraise`, the user's call.
+- **screen-outperform gained a cash-cow route**: owner yield ≥ 12%, per-share earnings not falling, revenue per share
+  flat or better in real terms, scored more on cheapness and steadiness than on growth.
+- **The bar** gained an absolute floor (base ≥ 10%, bear ≥ 6%) and the country's sovereign spread over the US
+  (user's choices). P(beat) is measured against that bar.
+- **FX uncertainty**: optional `fx_drift_sd_pct`, drawn in the simulation.
+- **Validation** of ranges (payout as a fraction, positive exits, withholding 0–60%).
+- **Split guard** in `refresh`: a flip on a suspected split is flagged, not taken as a promotion; each ticker is
+  refreshed on its own set.
+- **Growth capex**: the pipeline's `Growth_Capex_Owner` is 0 (not NaN) both when it found no growth and when it could
+  not judge; the dossier now adds capex above D&A only where it could not judge (cyclicals, other models, no D&A).
+- **screen-outperform**: `NAV_to_Price` is stored in percent and was read as a ratio, which shut the NAV arm;
+  `asset_heavy` moved to the operating gates; the NAV arm gained a runway gate (ex-dividend book growth ≥ 7%) and a
+  30% cap on the picks until NAV-lens appraisals exist to calibrate it.

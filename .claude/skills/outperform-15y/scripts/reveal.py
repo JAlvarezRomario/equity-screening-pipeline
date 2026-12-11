@@ -5,7 +5,7 @@
 Reads output/analyses/.work/<TICKER>_appraisal.json (written blind, from the dossier), fetches the latest live price
 in US dollars from Yahoo Finance (falling back to the pipeline's stored price if offline, or with `--stored-price`),
 and works out the 15-year IRR of each case against the S&P 500's (`returns.py`, one engine), the
-chance of beating the index by `MARGIN` points a year, the highest price that still does, and a verdict. The pipeline's
+chance of beating the index by the bar (`bar()`: MARGIN points plus the country spread), the highest price that still does, and a verdict. The pipeline's
 own AI values and margin of safety are shown last, as a cross-check only. Saves <TICKER>_reveal.json beside it.
 The appraisal is never to be edited after this has run (the reveal records its hash).
 """
@@ -30,6 +30,8 @@ SKILL = Path(__file__).resolve().parents[1]
 WORK = ROOT / "output" / "analyses" / ".work"
 MARGIN = 4.0  # points a year over the S&P 500 base case (user, Dec 10, 2026)
 BEAR_SLACK = 1.0  # the bear case may fall this far below the S&P 500 base case ("roughly match the index")
+MIN_TARGET = 10.0  # absolute floors under the bar, should the index ever be priced for a low return (user, Dec 11, 2026)
+MIN_FLOOR = 6.0
 STALE_DAYS = 7
 SP_STALE_DAYS = 92
 CROSS = ["Ticker", "IV", "IV_Low", "IV_High", "IV_Rate", "MoS", "MoS_Low", "IV_Trap", "IV_Trap_Reason", "On_Lists",
@@ -176,6 +178,58 @@ def live_price_usd(ticker: str, currency: str | None) -> tuple[float | None, pd.
         return None, None
 
 
+def _finite(v):
+    """JSON without Infinity or NaN (invalid JSON): non-finite floats become null."""
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, dict):
+        return {k: _finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_finite(x) for x in v]
+    return v
+
+
+def bar(sp_base: float, spread: float) -> tuple[float, float]:
+    """The target for the base case and the floor for the bear case, % a year: S&P base + MARGIN (at least
+    MIN_TARGET) and S&P base - BEAR_SLACK (at least MIN_FLOOR), each plus the country's sovereign spread over the US
+    (`fq.universe.sovereign_spread`, the hurdle the Margin of safety list also adds; user, Dec 11, 2026)."""
+    return max(sp_base + MARGIN, MIN_TARGET) + spread, max(sp_base - BEAR_SLACK, MIN_FLOOR) + spread
+
+
+def lock(prev: dict | None, sha: str, reappraise: bool) -> dict:
+    """The appraisal lock. A first reveal records the hash. A later reveal of the same appraisal (a price refresh)
+    keeps the first hash and verdict. A changed appraisal stops the reveal unless `reappraise`, which is recorded.
+    Returns the fields to store; raises SystemExit on a changed appraisal without `reappraise`."""
+    if not prev:
+        return {"original_sha256": sha, "original_verdict": None, "edited_after_reveal": False}
+    first = prev.get("original_sha256") or prev.get("appraisal_sha256")
+    out = {"original_sha256": first, "original_verdict": prev.get("original_verdict") or prev.get("verdict"),
+           "edited_after_reveal": bool(prev.get("edited_after_reveal"))}  # fmt: skip
+    if first and first != sha and prev.get("appraisal_sha256") != sha:
+        if not reappraise:
+            sys.exit("The appraisal changed after its reveal (hash differs from the stored one). An appraisal is never "
+                     "edited after the price is seen. If this is a deliberate new appraisal, run again with "
+                     "--reappraise: the reveal will record edited_after_reveal.")  # fmt: skip
+        out["edited_after_reveal"] = True
+    return out
+
+
+def year10_checks(app: dict, gov: list[str]) -> tuple[str, list[str], dict]:
+    """The Year-10 gate as computed on each governing lens, against the one written. A computed "fail" overrides a
+    written "pass"; within the tolerance ("near") the written gate stands. Returns (gate, warnings, detail)."""
+    written = app["gates"].get("year10")
+    detail, warns, failed = {}, [], False
+    for name in gov:
+        status, m = returns.year10_gate(returns.lens(app, name), app["us_inflation_pct"])
+        detail[name] = {"status": status, **{k: round(v, 3) for k, v in m.items()}}
+        if status == "fail":
+            failed = True
+            if written == "pass":
+                warns.append(f"{name} lens: Year-10 base {m['base']:.2f}x, bear {m['bear']:.2f}x, short of about "
+                             f"{returns.YEAR10_BASE:g}x / {returns.YEAR10_BEAR:g}x: the written pass is overridden")  # fmt: skip
+    return ("fail" if failed or written == "fail" else "pass"), warns, detail
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ticker")
@@ -183,6 +237,8 @@ def main() -> None:
     ap.add_argument(
         "--stored-price", action="store_true", help="Use the stored parquet price instead of fetching live."
     )
+    ap.add_argument("--reappraise", action="store_true",
+                    help="Accept an appraisal that changed after its reveal; recorded as edited_after_reveal.")  # fmt: skip
     a = ap.parse_args()
     t = a.ticker.strip().upper()
     path = WORK / f"{t}_appraisal.json"
@@ -193,6 +249,13 @@ def main() -> None:
     bad = returns.validate(app)
     if bad:
         sys.exit("Appraisal not usable:\n- " + "\n- ".join(bad))
+    sha = hashlib.sha256(raw).hexdigest()
+    rev_path = WORK / f"{t}_reveal.json"
+    try:
+        prev = json.loads(rev_path.read_text(encoding="utf-8")) if rev_path.exists() else None
+    except (OSError, ValueError):
+        prev = None
+    locked = lock(prev, sha, a.reappraise)
 
     sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
     sp_age = (pd.Timestamp.now() - pd.Timestamp(sp["as_of"])).days
@@ -200,7 +263,7 @@ def main() -> None:
                            columns=["Ticker", "shortName", "currentPrice", "currency", "Market Cap", "Fetched_At",
                                     "Price_At", "Owner_Yield", "EPV_Per_Share_Yield", "Excess_Cash",
                                     "Ordinary Shares Number_TTM", "Ordinary Shares Number_Y0", "Fin_Rate",
-                                    "industry", "sector", "Rank_Group", "Value_Score", "Value_Rank",
+                                    "industry", "sector", "country", "Rank_Group", "Value_Score", "Value_Rank",
                                     "Quality_Rank", "Rank"],
                            filters=[("Ticker", "==", t)])  # fmt: skip
     if rows.empty:
@@ -217,8 +280,11 @@ def main() -> None:
     age = (pd.Timestamp.now() - price_at).days if pd.notna(price_at) else None
 
     sp_irr = {k: returns.sp500_irr(sp, k) for k in returns.CASES}
-    target = sp_irr["base"] + MARGIN
-    floor = sp_irr["base"] - BEAR_SLACK
+    from fq.universe import sovereign_spread
+
+    spread = sovereign_spread(row.get("country"))
+    target, floor = bar(sp_irr["base"], spread)
+    edge = target - sp_irr["base"]  # the simulated edge is the bar: 4 points plus the spread (or more at the floor)
     res = {}
     for name in returns.LENSES:
         view = returns.lens(app, name)
@@ -228,7 +294,7 @@ def main() -> None:
         p_bear = returns.max_price(view, floor, "bear")
         prices = [x for x in (p_base, p_bear) if not math.isnan(x)]
         res[name] = {"irr": {k: returns.case_irr(view, k, price) for k in returns.CASES},
-                     "simulation": returns.simulate(view, sp, price, MARGIN, min_exit=0.2 if name == "nav" else 1.0),
+                     "simulation": returns.simulate(view, sp, price, edge, min_exit=0.2 if name == "nav" else 1.0),
                      "max_price_base_usd": p_base, "max_price_bear_usd": p_bear,
                      "max_buy_price_usd": min(prices) if len(prices) == 2 else math.nan,
                      "price_to_start": price / view["oe_ps0_usd"],
@@ -239,22 +305,29 @@ def main() -> None:
     p_beat = min(res[n]["simulation"]["p_beat"] for n in gov)
     caps = [res[n]["max_buy_price_usd"] for n in gov]
     p_max = math.nan if any(math.isnan(c) for c in caps) else min(caps)  # a lens no price satisfies: none
-    gates_failed = [g for g, v in app["gates"].items() if v == "fail"]
+    y10, y10_warns, y10_detail = year10_checks(app, gov)
+    gates = {**app["gates"], "year10": y10}
+    gates_failed = [g for g, v in gates.items() if v == "fail"]
 
     if gates_failed:
         verdict = "REJECT"
         why = "failed gate: " + ", ".join(gates_failed)
     elif co_irr["base"] >= target and co_irr["bear"] >= floor:
         verdict = "OUTPERFORM CANDIDATE"
-        why = f"base {co_irr['base']:.1f}% >= S&P base + {MARGIN:g} ({target:.1f}%); bear {co_irr['bear']:.1f}% >= {floor:.1f}%"
+        why = f"base {co_irr['base']:.1f}% >= bar {target:.1f}%; bear {co_irr['bear']:.1f}% >= {floor:.1f}%"
     else:
         verdict = "WATCH"
         why = f"business passes; at ${price:,.4g} the price is above the most that still clears the bar (${p_max:,.4g})"
 
     cross = cross_check(t, a.set)
-    universe = pd.read_parquet(ROOT / "data" / "ranked_benchmark.parquet",
-                               columns=["Rank_Group", "industry", "sector", "Owner_Yield", "NAV_to_Price"])  # fmt: skip
-    multiples = peer_multiples(row, universe)
+    uni_path = next((p for p in (ROOT / "data" / "ranked_benchmark.parquet", ROOT / "data" / f"ranked_{a.set}.parquet")
+                     if p.exists()), None)  # fmt: skip
+    universe = (pd.read_parquet(uni_path, columns=["Rank_Group", "industry", "sector", "Owner_Yield", "NAV_to_Price"])
+                if uni_path else None)  # fmt: skip
+    empty = {"p10": math.nan, "p50": math.nan, "p90": math.nan, "n": 0}
+    multiples = peer_multiples(row, universe) if universe is not None else {"peers": "none", "p_oe": empty, "p_nav": empty}
+    jump = price / stored_price - 1 if price_source == "live" and stored_price > 0 else math.nan
+    split_suspected = bool(not math.isnan(jump) and abs(jump) > PRICE_JUMP)
     passes = ai_passes(t, cross, _num(row.get("Fin_Rate")), price)
     ranks = {k: _num(row.get(k)) for k in ("Value_Score", "Value_Rank", "Quality_Rank", "Rank")}
     import dossier  # same folder; the pipeline's findings, to list what is still pending
@@ -267,8 +340,11 @@ def main() -> None:
 
     shares_m = intrinsic.newest_shares(row)
     excess_ps = _num(row.get("Excess_Cash")) / 1e6 / shares_m if shares_m > 0 and _num(row.get("Excess_Cash")) > 0 else 0.0
-    out = {"ticker": t, "revealed_at": datetime.now().isoformat(timespec="seconds"),
-           "appraisal_sha256": hashlib.sha256(raw).hexdigest(), "price_usd": price, "price_at": str(price_at),
+    locked["original_verdict"] = locked["original_verdict"] or verdict
+    out = {"ticker": t, "set": a.set, "revealed_at": datetime.now().isoformat(timespec="seconds"),
+           "appraisal_sha256": sha, **locked, "price_usd": price, "price_at": str(price_at),
+           "price_jump_pct": None if math.isnan(jump) else round(jump * 100, 1), "split_suspected": split_suspected,
+           "sovereign_spread_pct": spread, "year10": y10_detail, "year10_overridden": bool(y10_warns),
            "price_source": price_source, "stored_price_usd": stored_price,
            "currency": row.get("currency"), "market_cap_usd_bn": _num(row.get("Market Cap")),
            "owner_yield_pipeline_pct": _num(row.get("Owner_Yield")),
@@ -280,7 +356,7 @@ def main() -> None:
            "p_beat": p_beat, "target_irr": target, "bear_floor_irr": floor, "max_buy_price_usd": p_max,
            "price_to_max": price / p_max if p_max and not math.isnan(p_max) else None,
            "verdict": verdict, "why": why, "pending": todo, "pipeline_cross_check": {**cross, **after}}  # fmt: skip
-    (WORK / f"{t}_reveal.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+    rev_path.write_text(json.dumps(_finite(out), indent=1, default=str), encoding="utf-8")
 
     print(f"# {row.get('shortName')} ({t}): reveal")
     src_note = (
@@ -297,11 +373,11 @@ def main() -> None:
         if excess_ps > 0 and price > 0
         else ""
     )
+    stored = " (stored, at the pipeline's price)" if price_source == "live" else ""
     print(
-        f"Market cap ${_num(row.get('Market Cap')):,.2f} bn; pipeline owner yield (EV) {_num(row.get('Owner_Yield')):.1f}%{epv_note}{cash_note}"
+        f"Market cap ${_num(row.get('Market Cap')):,.2f} bn; pipeline owner yield (EV) {_num(row.get('Owner_Yield')):.1f}%{epv_note}{cash_note}{stored}"
     )
-    jump = price / stored_price - 1 if price_source == "live" and stored_price > 0 else math.nan
-    if not math.isnan(jump) and abs(jump) > PRICE_JUMP:
+    if split_suspected:
         print(f"** Live price {jump:+.0%} from the stored one: check the dossier's data freshness block for a split "
               "or a change of basis before trusting the per-share figures (one search allowed) **")  # fmt: skip
     if sp_age > SP_STALE_DAYS:
@@ -317,7 +393,7 @@ def main() -> None:
         for k in returns.CASES:
             print(f"| {k} | {r['irr'][k]:.2f}% | {sp_irr[k]:.2f}% | {r['irr'][k] - sp_irr[k]:+.2f} |")
         print(
-            f"P(beat by >= {MARGIN:g}): {sim['p_edge']:.0%}; P(beat at all): {sim['p_beat']:.0%}; "
+            f"P(beat by >= {edge:.3g}): {sim['p_edge']:.0%}; P(beat at all): {sim['p_beat']:.0%}; "
             f"difference P10/P50/P90: {sim['diff_p10']:+.1f} / {sim['diff_p50']:+.1f} / {sim['diff_p90']:+.1f} pts"
         )
         print(
@@ -327,8 +403,15 @@ def main() -> None:
             "Base IRR with the exit multiple x0.75 / x1.5 / x2: "
             + " / ".join(f"{v:.1f}%" for v in r["exit_sensitivity"].values())
         )
-    print(f"\nBar: base >= {target:.2f}% (S&P base + {MARGIN:g}), bear >= {floor:.2f}%")
-    print(f"VERDICT: {verdict} ({why}); P(beat by >= {MARGIN:g}) {p_edge:.0%}, max buy price ${p_max:,.4g}")
+    print(f"\nBar: base >= {target:.2f}% (max(S&P base + {MARGIN:g}, {MIN_TARGET:g}) + country spread {spread:.2f}), "
+          f"bear >= {floor:.2f}% (max(S&P base - {BEAR_SLACK:g}, {MIN_FLOOR:g}) + spread)")  # fmt: skip
+    for name, d in y10_detail.items():
+        print(f"Year-10 ({name}, computed): base {d['base']:.2f}x, bear {d['bear']:.2f}x real USD: {d['status']}")
+    for w in y10_warns:
+        print(f"** {w} **")
+    if locked["edited_after_reveal"]:
+        print("** This appraisal was changed after an earlier reveal (--reappraise): recorded, and the memo must say so **")
+    print(f"VERDICT: {verdict} ({why}); P(beat by >= {edge:.3g}) {p_edge:.0%}, max buy price ${p_max:,.4g}")
     if todo:
         print("Pending (the verdict stands; name these in the memo and re-check when they arrive):")
         print("\n".join(f"- {p}" for p in todo))

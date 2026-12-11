@@ -44,4 +44,4 @@ select = ["E", "F", "I", "B", "UP"]
 ignore = ["E501"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", ".claude/skills/outperform-15y/tests", ".claude/skills/screen-outperform/tests"]

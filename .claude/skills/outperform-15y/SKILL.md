@@ -13,25 +13,27 @@ to the letter. `references/method.md` explains what was kept, what was changed a
 columns. Read it before the first ticker of a session.
 
 ## Rules
-- **Start from the pipeline's existing analysis, plus your own knowledge and a few limited price-free web searches.**
-  Read the stored statements, grades and checks in `data/` and `output/<set>/` via `dossier.py`. You may supplement
-  them with your own knowledge and **at most 2–3 targeted web searches per ticker** for recent business developments,
-  governance/succession, M&A/name changes, or regulatory shifts. **The dossier's data-freshness flags come first**:
-  a split or share-count change, a newer quarter or annual report than the pipeline holds, a grade or AI passes on
-  an older report or share basis. Settle each with Yahoo's live figures (the dossier prints them) and, where those do
-  not suffice, spend the searches on it (for example, the newest quarter's headline figures, or why the share count
-  moved). Yahoo may also be read directly for other price-free facts that may have changed (the share count,
-  splits, report dates, statements). It must never be read for the price or market cap before the reveal. All of it
-  is **strictly price-free** (never search for share
-  price, market cap, valuation multiples, P/E, analyst targets, or stock performance before the reveal). If `sp500.json`
-  is more than 3 months old, make **one** search for the S&P 500's trailing P/E and dividend yield and update the file
-  (see its `refresh` field).
+- **Sources.** The pipeline's stored statements, grades and checks, read through `dossier.py`; your own knowledge;
+  and **at most 2–3 targeted web searches per ticker** (recent business developments, governance and succession,
+  M&A and name changes, regulatory shifts).
+- **Freshness first.** The dossier's data-freshness flags take the searches first: a split or share-count change, a
+  newer quarter or annual report than the pipeline holds, a grade or AI passes on an older report or share basis.
+  Settle each with the live facts the dossier prints; where those do not suffice, spend a search on it (the newest
+  quarter's headline figures, why the share count moved).
+- **Strictly price-free until the reveal.** Yahoo is read **only through `dossier.py`** (it prints the live share
+  count, splits and report dates and nothing priced). Never call `yfinance` yourself (`.info`, `fast_info`, quote
+  pages all carry the price and market cap). Never search for share price, market cap, valuation multiples, P/E,
+  analyst targets or stock performance; phrase searches toward company releases and reports (for example,
+  `<company> annual report 2026 results`). If `sp500.json` is more than 3 months old, make **one** search for the
+  S&P 500's trailing P/E and dividend yield and update the file (see its `refresh` field).
 - **Price-blind until the appraisal is written.** Before the reveal step, do not read `currentPrice`, `marketCap`,
   yields, `Value_*`, `Rank`, `MoS`, `IV*`, `beta`, `Momentum_6M`, the company pages or `full_analysis.csv`, nor the
   numbers in `data/intrinsic.parquet` (`Low/Base/High_*`, `Rate_*`, `Report_*`, the `cases` inside `Data_*`: the
   dossier gives those passes' words only). Do not
   recall the stock's price from memory either; if you know it anyway, say so in the memo. After the reveal, **never
-  edit the appraisal**. The reveal stores the appraisal's hash.
+  edit the appraisal**. The reveal stores the appraisal's hash and refuses a changed appraisal; `--reappraise` is
+  only for a deliberate new appraisal (new annual report, user's request), is recorded as `edited_after_reveal`,
+  and the memo must say so.
 - **All arithmetic goes through the scripts.** Do not compute an IRR or a probability in prose.
 - **Never re-run the pipeline** (`fq run`, `rank`, `report`, `fetch`, `grade` or `value`, `run.bat`, or `deploy.bat`).
   `reveal.py` automatically fetches the latest live price in USD from Yahoo Finance (falling back to the stored parquet
@@ -104,13 +106,21 @@ All commands run from the project root.
      2009/2020/2015, recent cuts) when present as a 15–20 year stress test. Is capital allocated per share? Look at the share count path, buybacks against
      dilution, and acquisitions measured by ROIC excluding goodwill against ROIC. Weigh governance and the control
      wedge (insider and holder stakes, related parties mentioned in the reports).
+     **Cash reaches the holder:** a business that does not grow is worth only what it pays out. Where the base case
+     grows little (below about 3% a year real), the record must show the cash returned (dividends, or buybacks at
+     sensible prices), not hoarded or spent on acquisitions below the cost of capital; otherwise fail, naming it.
      **Circle of competence:** fail only when *no* lens can be anchored. A loss-maker with no assets of note fails;
      so does a company with neither a normal year nor a NAV that can be estimated. The NAV lens is anchored when
      reported book per share is the bear start (or the book check's "if closed" figure, when that is lower) and every
      step from book to the base NAV is a named bridge item from the book check. Name each item in the memo, with its
      source (statements, or the model's estimate).
-   - `year10` (checked after step 4 with `returns.py check`): on each governing lens, the base case per share in year
-     10 at least about **1.5x today's in real USD**, and the bear case at least about **0.85x**.
+   - `year10` (checked after step 4 with `returns.py check`), a **durability** gate, not a growth gate: on each
+     governing lens, the base case per share in year 10 at least about **1.0x today's in real USD** (earnings power
+     kept after inflation), and the bear case at least about **0.7x**. Growth is not required here: whether the
+     price pays enough for the growth there is, or is not, is the reveal's question (at a 12% owner yield, earnings
+     flat in real terms return about 15% a year). Do not inflate growth to pass; a flat business is a valid case.
+     `check` prints pass, fail, or near (within 5% of the bar: your judgement, with the reason). The reveal
+     recomputes it: a written pass on a computed fail is overridden to REJECT.
 4. **Bear, base and bull cases** for each lens written (bear and bull read as the 10th and 90th percentiles, not the
    extremes).
    - **Earnings lens** (top-level `oe_ps0_usd` + `cases`):
@@ -126,16 +136,19 @@ All commands run from the project root.
        runway in `lens_notes`; so does a base that stays above the peers' P50 for all 15 years.
      - Optional `surplus_cash_ps_usd` (earnings lens only; ignored on `nav` where cash is already inside NAV): excess
        cash per share beyond operating needs, haircut by management quality (the dossier suggests 50% when
-       management ≥ 3.5, 0% below, 0 for lenders/holdings, matching `intrinsic.py`). Added to Year-15 terminal value
-       as a non-compounding cushion. Set `0.0` (or omit) when cash is trapped or needed.
+       management ≥ 3.5, 0% below, 0 for lenders/holdings, matching `intrinsic.py`). It is deducted from the price
+       paid (an equity bridge, as `intrinsic.py` adds it at present value); owner earnings must then exclude its
+       interest. Set `0.0` (or omit) when cash is trapped or needed.
      - Start from the dossier's two normal years (the record's and the earnings check's). Say which one you use and
        why. The check's normal year is an AI estimate. Where the dossier also gives a through-cycle figure
        (`oe_ps0_usd_through_cycle`, after growth capex), weigh all three by the step 2b reasoning. "The lower of the
        two" is the pipeline's default, not this skill's: for a cyclical it starts at the trough.
    - **NAV lens** (`nav`: `nav_ps0_usd` + `cases`, same keys):
-     - `g*`: NAV per share growth, including what the business retains and buybacks below NAV. Anchor it on the
-       record, "book value per share plus dividends, yearly growth", and on ROE × retention. A base above that record
-       needs a named reason, such as a fee franchise carried near zero that grows, or a cycle trough in the record.
+     - `g*`: NAV per share growth **ex-dividend** (what the business retains, plus buybacks below NAV); the dividend
+       is paid separately through `payout`, so a total-return figure here counts it twice. Anchor it on the record,
+       "book value per share, yearly growth, ex-dividend" (`Book_Per_Share_Compounding`), and on ROE × retention.
+       The dossier's "plus dividends" line is a total return: never `g*`. A base above the ex-dividend record needs a
+       named reason, such as a fee franchise carried near zero that grows, or a cycle trough in the record.
      - `payout`: dividends / NAV (dividend per share over NAV per share).
      - `exit_multiple`: price / NAV in year 15. The default is 1.0 at the base; use about 0.8–0.9 for opaque, levered
        or related-party-heavy structures, and up to about 1.2–1.3 only for a NAV that compounds above 12% with clean
@@ -144,12 +157,15 @@ All commands run from the project root.
        reported book or lower (`nav_ps0_usd` per case).
    - Optionally `oe_ps0_usd` or `nav_ps0_usd` per case, when the bear case should start lower.
    - Shared fields: `fx_drift_pct` (the dossier's relative-PPP suggestion, which uses recent inflation; for 15 years,
-     usually halve it and keep it within ±2 for developed currencies unless there is a reason), `wht_pct` (the
-     dossier's statutory rate) and `us_inflation_pct`.
+     usually halve it and keep it within ±2 for developed currencies unless there is a reason), `fx_drift_sd_pct`
+     (the uncertainty of that 15-year average, points a year; the dossier suggests 0 for dollar statements, 1 for a
+     calm currency, 2 otherwise; the simulation draws the drift from it), `wht_pct` (the dossier's statutory rate)
+     and `us_inflation_pct`. Payouts are fractions (0.6, not 60); rates are percent; `returns.py check` rejects
+     values out of range.
 5. **Write the appraisal** to `output/analyses/.work/<T>_appraisal.json`:
    ```json
    {"ticker": "T", "set": "benchmark", "written_at": "<ISO time>", "primary_lens": "both",
-    "fx_drift_pct": 0.0, "wht_pct": 25, "us_inflation_pct": 3.6,
+    "fx_drift_pct": 0.0, "fx_drift_sd_pct": 1.0, "wht_pct": 25, "us_inflation_pct": 3.6,
     "oe_ps0_usd": 1.65,
     "cases": {"bear": {"g1_5": 0, "g6_10": 1, "g11_15": 1, "payout": 0.7, "exit_multiple": 9},
               "base": {"g1_5": 4, "g6_10": 3, "g11_15": 2.5, "payout": 0.6, "exit_multiple": 12},
@@ -169,7 +185,7 @@ All commands run from the project root.
    `uv run python .claude/skills/outperform-15y/scripts/returns.py check output/analyses/.work/<T>_appraisal.json`
    and set the `year10` gate from what it prints. Edits are allowed up to this point, but not after step 6.
 6. **Reveal**: `uv run python .claude/skills/outperform-15y/scripts/reveal.py T`. For each lens it prints the IRR
-   table against the S&P 500, P(beat by ≥4) and P(beat at all), the maximum buy price, and the base IRR with the
+   table against the S&P 500, P(beat the bar) and P(beat at all), the maximum buy price, and the base IRR with the
    exit multiple scaled by 0.75, 1.5 and 2. Then it gives the verdict from the governing lens(es) and the pipeline's
    own AI values as a cross-check. Report the exit sensitivity: it shows whether the verdict rests on the exit
    assumption. The cross-check section (after the reveal, price known) shows: each AI pass's low / base / high per
@@ -177,20 +193,31 @@ All commands run from the project root.
    peers' price / owner earnings and price / NAV today (P10 / P50 / P90) next to the exit multiples you chose blind;
    the Value score and ranks; and the site lists it is on. If the cross-check is far from your base case, say so in
    the memo and why; do not change the appraisal.
-   - **OUTPERFORM CANDIDATE**: the gates pass, base ≥ S&P base + 4, and bear ≥ S&P base − 1 (on the governing lens).
+   The bar: base ≥ max(S&P base + 4, 10%) + the country's sovereign spread over the US; bear ≥ max(S&P base − 1,
+   6%) + the same spread. P(beat) is measured against that bar. A live price more than 25% from the stored one is
+   flagged `split_suspected`: settle it before trusting the verdict.
+   - **OUTPERFORM CANDIDATE**: the gates pass, base ≥ the bar and bear ≥ the floor (on the governing lens).
    - **WATCH**: the business passes, but the price is above the maximum buy price. The memo gives that price.
    - **REJECT**: a gate failed. Name it.
 7. **Memo**: write `output/analyses/<YYYY-MM-DD>_<T>.md` from the template below, then give a 3–5 line summary in
    the chat. Anything worked out after the reveal (another lens, other assumptions) goes in a section headed
    "After the reveal (not blind)" and never changes the verdict.
 
-With several tickers, end with a table sorted by P(beat by ≥4): ticker, verdict, base IRR, difference from the S&P
-500, P(≥4), price / maximum buy price, pending.
+With several tickers, end with a table sorted by P(beat the bar): ticker, verdict, base IRR, the bar, difference
+from the S&P 500, P(beat the bar), price / maximum buy price, pending.
+
+**History** (after every run, one ticker or many):
+- `uv run python .claude/skills/outperform-15y/scripts/history.py sync` rebuilds `output/analyses/history.json`,
+  `summary.md` and `outperform_candidates.md` (every company passing the bar, and why) from the reveals.
+- `history.py refresh [--exclude T ...]` re-reveals prior OUTPERFORM CANDIDATE and WATCH tickers at today's price,
+  each on its own set; never re-appraises, never touches REJECTs. A flip marked "split suspected" is not a promotion
+  until the per-share figures are checked.
+- `history.py report --batch T1 T2 ...` prints the new batch beside every active OUTPERFORM CANDIDATE.
 
 ## Memo template
 ```
 # <Name> (<T>): 15-year hold against the S&P 500, <date>
-**Verdict:** <verdict>. P(beat S&P by ≥4 pts/yr) <x%>; base <IRR> vs S&P <IRR>. Max buy price $<p> (price $<q>, <date>).
+**Verdict:** <verdict>. P(beat the bar) <x%>; base <IRR> vs bar <IRR> (S&P <IRR>). Max buy price $<p> (price $<q>, <date>).
 **Pending:** <each missing piece of pipeline output and what it would settle; "none" when complete>
 
 ## Thesis

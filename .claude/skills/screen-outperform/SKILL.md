@@ -1,6 +1,6 @@
 ---
 name: screen-outperform
-description: Select the top N candidate tickers from the fq pipeline universe with the highest a priori probability of passing `outperform-15y` (OUTPERFORM CANDIDATE), using price-aware valuation metrics internally while outputting ONLY a shuffled list of ticker symbols so the downstream `outperform-15y` appraisal remains strictly price-blind.
+description: Select the top N candidate tickers from the fq pipeline universe with the highest a priori probability of passing `outperform-15y` (OUTPERFORM CANDIDATE), using price-aware valuation metrics internally while outputting ONLY a shuffled list of ticker symbols so the downstream `outperform-15y` appraisal remains strictly price-blind. Use when the user asks for new candidates, a next batch, or which tickers to appraise next with outperform-15y. Not for appraising or valuing a ticker (that is outperform-15y) and not for the site's lists.
 ---
 
 # screen-outperform
@@ -46,11 +46,14 @@ Across 73 analysed companies (Batch 1 blind, Batch 2 graded screened, Batch 3 un
 - **Excess-cash hoarding is a trap above ~35%:** passers had median `Excess_Cash / MarketCap = 12.9%` vs. `28.6%` for rejects (`8066.T` 62%, `KARE.AT` 56%, `1585.HK` 49%, `2869.HK` 49%).
 - **Vetting matters:** ungraded stocks in Batch 3 had a ~70% qualitative reject rate (unapplied splits like `3193.T`, VIEs like `YB`, one-off contracts, commodity refiners) vs. ~25–30% for graded/checked stocks.
 
+**Caveat (Dec 11, 2026):** this calibration was made under `outperform-15y`'s old Year-10 gate (1.5x real per-share growth). That gate is now a durability gate (1.0x base, 0.7x bear): a cheap business that only holds its earnings power after inflation can pass. The finding that high-payout cash cows fail reflected the old gate, not their returns; hence the cash-cow route below.
+
 Accordingly, `screen.py` v3 applies:
-1. **Hard Gates:** `Data_Suspect != True`, `Distress != True`, `Accounting_Flag != True` (operating), `Effective_MarketCap >= $50m`, `ROIC_Norm >= 10%`, `Revenue_Per_Share_CAGR >= 8%` (or `Per_Share_Compounding >= 10%`), clean `Beneish_M <= -1.78`, `FCF_Conversion >= 0.65`, `NetDebt_to_EBIT <= 4.0`, `Quality_Score >= 65`, `EPV_Per_Share_Yield` in `[8%, 45%]` (or `NAV/Price` in `[0.85, 3.5]` for NAV-lens models), no failed earnings/book check, no Moat/Management grade `< 3.25`, and automatic exclusion of all tickers in `output/analyses/history.json`.
-2. **Composite Prior (0–100):**
+1. **Hard Gates:** `Data_Suspect != True`, `Distress != True`, `Accounting_Flag != True` (operating), `Effective_MarketCap >= $50m`, `ROIC_Norm >= 10%`, `Revenue_Per_Share_CAGR >= 8%` (or `Per_Share_Compounding >= 10%`), clean `Beneish_M <= -1.78`, `FCF_Conversion >= 0.65`, `NetDebt_to_EBIT <= 4.0`, `Quality_Score >= 65`, `EPV_Per_Share_Yield` in `[8%, 45%]` (`asset_heavy` may pass on `NAV/Price` in `[0.85, 3.5]` instead), no failed earnings/book check. NAV-lens models (`holding`, `bank`, `insurer`, `float`, `client_cash`) pass on `NAV/Price` in `[0.85, 3.5]` (the parquet stores it in %; the script converts) with ex-dividend book growth per share ≥ 7%, and fill at most 30% of the picks (`--max-nav-share`) until NAV-lens appraisals exist to calibrate them; no Moat/Management grade `< 3.25`, and automatic exclusion of all tickers in `output/analyses/history.json`.
+   - **Cash-cow route** (instead of the revenue/per-share growth gate, operating firms only): `EPV_Per_Share_Yield` ≥ 12%, `Owner_Trend` ≥ 0, `Per_Share_Compounding` ≥ 0 (flat or better in real terms), `Owner_Smoothness` ≥ 0.45; all other gates still apply. Shown as `Route = cash_cow` under `--explain`.
+2. **Composite Prior (0–100):** (cash cows: 55% cheapness, 23% steadiness — smoothness, trend, buybacks — and 22% quality)
    - **40% Cheapness:** `EPV_Per_Share_Yield` (8%–18%+), `Value_Score`, and a modest cushion bonus for healthy net cash (capped at 25% of mcap) — or `Effective_NAV_to_Price` for NAV-lens.
-   - **38% Year-10 Runway & Smoothness:** `Revenue_Per_Share_CAGR` (25%), `Per_Share_Compounding` (25%), `Fundable_G = (1 - payout) × ROIC + buybacks` (20%), `Owner_Smoothness` (15%), `Owner_Trend` (10%), `Share_Reduction_Rate` (5%) — or `NAV_Compounding` for NAV-lens.
+   - **38% Year-10 Runway & Smoothness:** `Revenue_Per_Share_CAGR` (25%), `Per_Share_Compounding` (25%), `Fundable_G = (1 - payout) × ROIC + buybacks` (20%), `Owner_Smoothness` (15%), `Owner_Trend` (10%), `Share_Reduction_Rate` (5%) — or ex-dividend `Book_Per_Share_Compounding` for NAV-lens.
    - **22% Quality & Durability:** `Quality_Score`, `ROIC_Norm`, `ROIC_Trend`, Moat/Management average.
    - **Vetting Bonuses:** `+6 pts` for graded Moat/Mgmt `>= 3.5`, `+4 pts` for passed earnings/book check (so pre-vetted stocks naturally rise above ungraded ones without excluding ungraded gems).
    - **Penalties:** `Peak_Margin` (−6 pts), `Cyclical` (−5 pts), idle cash hoarding `Excess_Cash / MarketCap > 35%` (−6 pts), and high-inflation FX drag `Excess_Inflation_10Y > 5%` (−6 pts).

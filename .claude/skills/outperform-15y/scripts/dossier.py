@@ -22,7 +22,7 @@ from pathlib import Path
 import pandas as pd
 
 from fq import grading, intrinsic
-from fq.metrics.common import _row_years
+from fq.metrics.common import DA_CONCEPTS, _row_years
 from fq.report import dividend_record
 from fq.settings import Settings
 from fq.universe import dividend_wht, sovereign_spread
@@ -121,6 +121,24 @@ def _da(row: pd.Series, p: str) -> float:
     return math.nan
 
 
+def _pipeline_da(row: pd.Series, p: str) -> float:
+    """The D&A the pipeline itself reads (`metrics.common._depreciation`: the first positive of `DA_CONCEPTS`)."""
+    for c in DA_CONCEPTS:
+        v = _num(row.get(f"{c}_{p}"))
+        if v > 0:
+            return v
+    return math.nan
+
+
+def fx_drift_sd(currency, spread: float, ppp: float) -> float:
+    """Suggested uncertainty of the 15-year average FX drift, points a year (Dec 11, 2026): 0 for dollar statements,
+    1 for a currency with no sovereign spread and a relative-PPP drift within 2 points, else 2. The analyst judges."""
+    if currency == "USD":
+        return 0.0
+    calm = spread <= 0 and not math.isnan(ppp) and abs(ppp) <= 2
+    return 1.0 if calm else 2.0
+
+
 def _check_topics(checks: dict) -> dict[str, str]:
     e = checks.get(grading.EARNINGS)
     try:
@@ -132,16 +150,21 @@ def _check_topics(checks: dict) -> dict[str, str]:
 def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float]:
     """The skill's own reading of growth capex and the cycle; the pipeline is not changed (Dec 10, 2026, after HCC).
 
-    Owner earnings should add back the capex that bought growth. Where the pipeline added none in a period (for
-    example, no `Depreciation And Amortization` column, only the depletion form), capex above D&A is shown as growth
-    capex and added back: D&A stands in for maintenance, a proxy the analyst must judge (a new mine or plant raises
-    D&A; inflation makes old D&A too low). Then the margin record and the through-cycle average at today's share
+    Owner earnings should add back the capex that bought growth. Where the pipeline could not judge it, capex above
+    D&A is shown as growth capex and added back: D&A stands in for maintenance, a proxy the analyst must judge (a new
+    mine or plant raises D&A; inflation makes old D&A too low). The pipeline judges growth capex
+    (`flows._organic_growth_capex`) for non-cyclical companies of `organic_capex_models` with a positive D&A
+    (`DA_CONCEPTS`); its `Growth_Capex_Owner` is 0, not NaN, both when it found no growth and when it could not judge
+    (Dec 11, 2026). So a 0 stands where it judged (replacing plant at today's prices is upkeep, not growth), and the
+    add-back applies only to cyclicals, other models, or a period without D&A. Then the margin record and the
+    through-cycle average at today's share
     count, for the analyst's reasoning on where the cycle stands and what 15 years of it may bring. Returns the lines
     and the through-cycle owner earnings per share (NaN when the block is not shown).
     """
     if row.get("Business_Model") in NAV_MODELS or _num(row.get("Parent_Share")) < LOW_PARENT_SHARE:
         return [], math.nan  # group capex is not the parent's: the NAV lens reads these
     distinct = set(_row_years(row, "Owner_Earnings", list(PERIODS), "Y0"))
+    eligible = row.get("Business_Model") in Settings().organic_capex_models and row.get("Cyclical") != True  # noqa: E712
     rows, adj, margins_distinct = [], [], []
     for p in PERIODS:
         oe, rev, ebit = (
@@ -154,7 +177,9 @@ def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str
         capex, da = abs(_num(row.get(f"Capital Expenditure_{p}"))), _da(row, p)
         added = _num(row.get(f"Growth_Capex_Owner_{p}"))
         added = 0.0 if math.isnan(added) else added
-        extra = max(0.0, capex - da) if added == 0 and not (math.isnan(capex) or math.isnan(da)) else 0.0
+        judged = eligible and _pipeline_da(row, p) > 0  # the pipeline's 0 is a finding, not a gap
+        extra = (max(0.0, capex - da) if added == 0 and not judged and not (math.isnan(capex) or math.isnan(da))
+                 else 0.0)  # fmt: skip
         mg = ebit / rev * 100 if rev > 0 else math.nan
         in_avg = p in distinct
         rows.append((p, rev, mg, capex, da, added, extra, oe + extra, in_avg))
@@ -242,7 +267,8 @@ def book_record(row: pd.Series) -> list[str]:
 def nav_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float]:
     """The net-asset side, every figure with its source; returns the lines and the suggested NAV per share."""
     lines = ["", "## Net asset value (the NAV lens)", *book_record(row),
-             f"- Book value per share plus dividends, yearly growth (record): {_fmt(_num(row.get('NAV_Compounding')), '+.1f')}%",
+             f"- Book value per share, yearly growth, ex-dividend (record; the anchor for `g*`): {_fmt(_num(row.get('Book_Per_Share_Compounding')), '+.1f')}%",
+             f"- Book value per share plus dividends, yearly growth (record; a total return: do not use as `g*`, the payout is added separately): {_fmt(_num(row.get('NAV_Compounding')), '+.1f')}%",
              f"- Share of the consolidated business owned by holders (`Parent_Share`): {_fmt(_num(row.get('Parent_Share')), '.2f')}"]  # fmt: skip
     b = checks.get(grading.BOOK)
     suggested = math.nan
@@ -490,7 +516,7 @@ def freshness_block(row: pd.Series, live: dict | None, grade, passes: pd.DataFra
         flags.append(f"share count {gap:+.0%} against the statements (issuance, buyback or merger): find out why, "
                      "and divide by today's count")  # fmt: skip
     for key, mine, what in (("latest_quarter", ttm_end, "quarter"), ("latest_annual", y0_end, "annual report")):
-        newer = live.get(key)
+        newer = _date(live.get(key))  # tz-safe: Yahoo may return tz-aware columns
         if pd.notna(newer) and pd.notna(mine) and newer > mine + pd.Timedelta(days=20):
             flags.append(f"a newer {what} ({newer:%Y-%m-%d}) than the pipeline holds ({mine:%Y-%m-%d}): read its "
                          "headline figures (revenue, earnings, guidance) with a search")  # fmt: skip
@@ -612,6 +638,7 @@ def dossier(
     spread = sovereign_spread(country)
     pl, pu = _num(row.get("Inflation_Local")), _num(row.get("Inflation_US"))
     ppp = ((1 + pu / 100) / (1 + pl / 100) - 1) * 100 if not (math.isnan(pl) or math.isnan(pu)) else math.nan
+    fx_sd = fx_drift_sd(row.get("financialCurrency"), spread, ppp)
     name = row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
     excess_m = _num(row.get("Excess_Cash")) / 1e6
     excess_ps = excess_m / shares_m if shares_m > 0 and excess_m > 0 else 0.0
@@ -642,7 +669,8 @@ def dossier(
              *outside_lines,
              "", "## Cross-border frictions",
              f"- Statutory dividend withholding: {_fmt(wht, '.0f')}% (lists/dividend_wht.txt; before treaties)",
-             f"- Sovereign spread over the US: {spread:.2f}%",
+             f"- Sovereign spread over the US: {spread:.2f}% (added to the reveal's bar and bear floor)",
+             f"- Suggested FX drift uncertainty (`fx_drift_sd_pct`, sd of the 15-year average drift): {fx_sd:g} points",
              f"- Inflation: home {_fmt(pl, '.1f')}%, US {_fmt(pu, '.1f')}%; relative-PPP drift of the home currency "
              f"against the dollar: {_fmt(ppp, '+.2f')}% a year (recent inflation; judge the 15-year figure)",
              "", "## Owner earnings per share, record", *per_share_record(row), *cycle_lines, *nav_lines, *div_lines,
@@ -673,6 +701,8 @@ def dossier(
                 "us_inflation_pct": pu,
                 "wht_pct": wht,
                 "ppp_drift_suggested_pct": round(ppp, 2) if not math.isnan(ppp) else None,
+                "fx_drift_sd_pct_suggested": fx_sd,
+                "sovereign_spread_pct": spread,
                 "oe_ps0_usd_suggested": round(normal_m / shares_m, 6)
                 if shares_m > 0 and normal_m == normal_m
                 else None,

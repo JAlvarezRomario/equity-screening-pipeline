@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import random
 import sys
 from pathlib import Path
@@ -28,9 +29,23 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(os.environ.get("FQ_SKILL_ROOT") or Path(__file__).resolve().parents[4])  # tests point it at a tmp dir
 ANALYSES_DIR = ROOT / "output" / "analyses"
-NAV_MODELS = frozenset({"holding", "bank", "insurer", "asset_heavy", "float"})
+# Scored on NAV only: their earnings, capex and debt are not an operating company's. `asset_heavy` stays on the
+# operating gates (ROIC, Beneish, FCF, leverage) and may be cheap on either yardstick (Dec 11, 2026).
+# 1.5x real NAV per share in 10 years (the Year-10 gate) at about 3% US inflation needs about 7.3% a year nominal,
+# ex-dividend: `Book_Per_Share_Compounding` (book per share, US terms, R²-shrunk); the NAV arm's runway gate.
+NAV_MIN_GROWTH = 7.0
+# The NAV arm was shut by a units bug until Dec 11, 2026, so none of the calibration runs tested it: it may fill at most
+# this share of the picks until NAV-lens appraisals exist to calibrate it.
+MAX_NAV_SHARE = 0.3
+# The cash-cow route (Dec 11, 2026, with outperform-15y's Year-10 gate turned from growth to durability): a business
+# that holds its earnings power after inflation returns its yield plus inflation, so at a high enough yield it needs no
+# growth. It must be cheap, steady and not shrinking: these replace the runway gate for it.
+CASH_COW_MIN_YIELD = 12.0  # EPV_Per_Share_Yield, %: flat real earnings then return about 15% a year
+CASH_COW_MIN_SMOOTHNESS = 0.45  # Owner_Smoothness: lumpy earnings are the trap a flat business hides
+NAV_MODELS = frozenset({"holding", "bank", "insurer", "float", "client_cash"})
+DUAL_CHEAP_MODELS = frozenset({"asset_heavy"})
 
 NEEDED_COLS = [
     "Ticker", "shortName", "country", "sector", "industry", "Business_Model",
@@ -68,6 +83,25 @@ def _done_tickers() -> set[str]:
     return done
 
 
+def _nav_ratio(df: pd.DataFrame) -> pd.Series:
+    """NAV / price as a ratio (1.0 = priced at NAV). The parquet stores `Effective_NAV_to_Price` and `NAV_to_Price`
+    in percent (median about 41); they were once read as ratios, which shut the NAV arm (fixed Dec 11, 2026)."""
+    eff = pd.to_numeric(df.get("Effective_NAV_to_Price"), errors="coerce")
+    raw = pd.to_numeric(df.get("NAV_to_Price"), errors="coerce")
+    return eff.combine_first(raw) / 100.0
+
+
+def _cash_cow(df: pd.DataFrame, epv: pd.Series) -> pd.Series:
+    """Cheap, steady and not shrinking: owner yield >= CASH_COW_MIN_YIELD (and <= 45%), per-share earnings trend not
+    falling, revenue per share flat or better in real terms (`Per_Share_Compounding` >= 0, real and R²-shrunk), and
+    smooth owner earnings."""
+    trend = pd.to_numeric(df.get("Owner_Trend"), errors="coerce")
+    psc = pd.to_numeric(df.get("Per_Share_Compounding"), errors="coerce")
+    smooth = pd.to_numeric(df.get("Owner_Smoothness"), errors="coerce")
+    return ((epv >= CASH_COW_MIN_YIELD) & (epv <= 45.0) & (trend >= 0) & (psc >= 0)
+            & (smooth >= CASH_COW_MIN_SMOOTHNESS)).fillna(False)  # fmt: skip
+
+
 def _clip_norm(s: pd.Series, lo: float, hi: float) -> pd.Series:
     return ((pd.to_numeric(s, errors="coerce") - lo) / (hi - lo)).clip(0.0, 1.0)
 
@@ -81,10 +115,12 @@ def score_universe(
     min_mcap_m: float = 50.0,
     min_roic: float = 10.0,
     min_rev_cagr: float = 8.0,
+    min_nav_growth: float = NAV_MIN_GROWTH,
     graded_only: bool = False,
     exclude_done: bool = True,
     max_per_country: int = 5,
     max_per_industry: int = 3,
+    max_nav_share: float = MAX_NAV_SHARE,
     top: int = 25,
 ) -> pd.DataFrame:
     path = ROOT / "data" / f"ranked_{set_name}.parquet"
@@ -138,27 +174,31 @@ def score_universe(
     psc_raw = pd.to_numeric(df.get("Per_Share_Compounding"), errors="coerce")
     roic_raw = pd.to_numeric(df.get("ROIC_Norm"), errors="coerce")
     acct_ok = (df["Accounting_Flag"] != True) if "Accounting_Flag" in df else pd.Series(True, index=df.index)  # noqa: E712
+    nav_ratio = _nav_ratio(df)
+    epv = pd.to_numeric(df.get("EPV_Per_Share_Yield"), errors="coerce")
+    epv_cheap = (epv >= min_epv_yield) & (epv <= 45.0)  # above 45%: distressed or a data glitch
+    dual = df["Business_Model"].isin(DUAL_CHEAP_MODELS) if "Business_Model" in df else pd.Series(False, index=df.index)
+    cheap_ok = epv_cheap | (dual & (nav_ratio >= min_nav_to_price) & (nav_ratio <= 3.5))
+    growth_route = (rev_cagr_raw >= min_rev_cagr) | (psc_raw >= min_rev_cagr + 2.0)
+    cow_route = _cash_cow(df, epv)
     op_ok = (
         (pd.to_numeric(df["Quality_Score"], errors="coerce") >= min_quality)
         & (roic_raw >= min_roic)
-        & ((rev_cagr_raw >= min_rev_cagr) | (psc_raw >= min_rev_cagr + 2.0))
+        & (growth_route | cow_route)
         & acct_ok
         & (pd.to_numeric(df.get("Beneish_M"), errors="coerce").isna() | (pd.to_numeric(df.get("Beneish_M"), errors="coerce") <= -1.78))
         & (pd.to_numeric(df.get("FCF_Conversion"), errors="coerce").fillna(0) >= 0.65)
         & (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce").isna() | (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce") <= 4.0))
-        & (pd.to_numeric(df.get("EPV_Per_Share_Yield"), errors="coerce") >= min_epv_yield)
-        & (pd.to_numeric(df.get("EPV_Per_Share_Yield"), errors="coerce") <= 45.0)  # exclude extreme distressed/data-glitch yields
+        & cheap_ok
         & (df["Earn_Pass"] != False)  # noqa: E712
     )
 
-    # NAV-lens gates
-    nav_ratio = pd.to_numeric(df.get("Effective_NAV_to_Price"), errors="coerce").combine_first(
-        pd.to_numeric(df.get("NAV_to_Price"), errors="coerce")
-    )
+    # NAV-lens gates (nav_ratio is a ratio: 1.0 = priced at NAV)
     nav_ok = (
         (pd.to_numeric(df["Quality_Score"], errors="coerce").fillna(50) >= max(45.0, min_quality - 15.0))
         & (nav_ratio >= min_nav_to_price)
         & (nav_ratio <= 3.5)
+        & (pd.to_numeric(df.get("Book_Per_Share_Compounding"), errors="coerce") >= min_nav_growth)
         & (df["Book_Pass"] != False)  # noqa: E712
     )
 
@@ -191,11 +231,10 @@ def score_universe(
     val_score = _clip_norm(cand.get("Value_Score"), 60.0, 98.0).fillna(0.5)
     op_cheap = 0.70 * epv_score + 0.20 * val_score + 0.10 * cash_bonus
 
-    nav_r_c = pd.to_numeric(cand.get("Effective_NAV_to_Price"), errors="coerce").combine_first(
-        pd.to_numeric(cand.get("NAV_to_Price"), errors="coerce")
-    ).fillna(0.0)
+    nav_r_c = _nav_ratio(cand).fillna(0.0)
     nav_cheap = 0.75 * _clip_norm(nav_r_c, 0.85, 1.60) + 0.25 * val_score
-    cheap_score = np.where(is_nav_c, nav_cheap, op_cheap)
+    dual_c = cand["Business_Model"].isin(DUAL_CHEAP_MODELS) if "Business_Model" in cand else pd.Series(False, index=cand.index)
+    cheap_score = np.where(is_nav_c, nav_cheap, np.where(dual_c, np.maximum(op_cheap, nav_cheap), op_cheap))
 
     # 2. Year-10 real compounding, fundable growth & earnings durability (0..1, weight 0.38)
     # Calibrated on 73 analyses: year10 passers had higher Rev CAGR, PSC, Owner_Smoothness (0.60 vs 0.45),
@@ -212,11 +251,16 @@ def score_universe(
     trend_s = _clip_norm(cand.get("Owner_Trend"), -0.20, 1.50).fillna(0.4)
     op_growth = 0.25 * rev_cagr + 0.25 * psc + 0.20 * fundable_s + 0.15 * smooth_s + 0.10 * trend_s + 0.05 * buyback
 
-    nav_g = pd.to_numeric(cand.get("NAV_Compounding"), errors="coerce").combine_first(
-        pd.to_numeric(cand.get("Book_Per_Share_Compounding"), errors="coerce")
-    )
-    nav_growth = _clip_norm(nav_g, 6.0, 18.0).fillna(0.3)
-    growth_score = np.where(is_nav_c, nav_growth, op_growth)
+    # Ex-dividend book growth per share, the figure the Year-10 gate tests (NAV_Compounding adds dividends back)
+    nav_g = pd.to_numeric(cand.get("Book_Per_Share_Compounding"), errors="coerce")
+    nav_growth = _clip_norm(nav_g, min_nav_growth, 16.0).fillna(0.3)
+    # Cash cows (in only by the cash-cow route) are judged on steadiness, not growth, and weigh cheapness more
+    c_rev = pd.to_numeric(cand.get("Revenue_Per_Share_CAGR"), errors="coerce")
+    c_psc = pd.to_numeric(cand.get("Per_Share_Compounding"), errors="coerce")
+    grows = ((c_rev >= min_rev_cagr) | (c_psc >= min_rev_cagr + 2.0)).fillna(False)
+    is_cow = (~is_nav_c) & (~grows) & _cash_cow(cand, epv_y.where(epv_y != 0))
+    cow_growth = 0.45 * smooth_s + 0.30 * trend_s + 0.25 * buyback
+    growth_score = np.where(is_nav_c, nav_growth, np.where(is_cow, cow_growth, op_growth))
 
     # 3. Quality, moat, trend & vetting durability score (0..1, weight 0.22)
     q_s = _clip_norm(cand.get("Quality_Score"), 65.0, 95.0).fillna(0.4)
@@ -242,7 +286,9 @@ def score_universe(
         exc_inf = pd.to_numeric(cand["Excess_Inflation_10Y"], errors="coerce").fillna(0.0)
         penalty += np.where(exc_inf > 0.05, 0.06, 0.0)
 
-    cand["Prior_Score"] = (0.40 * cheap_score + 0.38 * growth_score + 0.22 * qual_score + vet_bonus - penalty) * 100.0
+    w_cheap, w_growth = np.where(is_cow, 0.55, 0.40), np.where(is_cow, 0.23, 0.38)
+    cand["Prior_Score"] = (w_cheap * cheap_score + w_growth * growth_score + 0.22 * qual_score + vet_bonus - penalty) * 100.0
+    cand["Route"] = np.where(is_nav_c, "nav", np.where(is_cow, "cash_cow", "growth"))
     cand["Lens_Hint"] = np.where(is_nav_c, "nav", "earnings")
     cand["Cash_Pct"] = (cash_pct * 100.0).round(1)
     cand = cand.sort_values("Prior_Score", ascending=False)
@@ -251,6 +297,8 @@ def score_universe(
     picked = []
     country_counts: dict[str, int] = {}
     industry_counts: dict[str, int] = {}
+    nav_cap = math.floor(top * max_nav_share) if max_nav_share < 1 else top
+    nav_picked = 0
     for _, row in cand.iterrows():
         ctry = str(row.get("country") or "Unknown")
         ind = str(row.get("industry") or "Unknown")
@@ -258,6 +306,10 @@ def score_universe(
             continue
         if max_per_industry > 0 and industry_counts.get(ind, 0) >= max_per_industry:
             continue
+        if row["Lens_Hint"] == "nav":
+            if nav_picked >= nav_cap:
+                continue
+            nav_picked += 1
         picked.append(row)
         country_counts[ctry] = country_counts.get(ctry, 0) + 1
         industry_counts[ind] = industry_counts.get(ind, 0) + 1
@@ -278,6 +330,8 @@ def main() -> None:
     ap.add_argument("--graded-only", action="store_true", help="Require Moat & Management grades >= 3.25")
     ap.add_argument("--include-done", action="store_true", help="Do not exclude tickers already in output/analyses/")
     ap.add_argument("--max-per-country", type=int, default=5, help="Max tickers per country (0 = unlimited)")
+    ap.add_argument("--max-nav-share", type=float, default=MAX_NAV_SHARE,
+                    help="Most of the picks that may be NAV-lens (banks, insurers, holdings; default 0.3, 1 = no cap)")
     ap.add_argument("--max-per-industry", type=int, default=3, help="Max tickers per industry (0 = unlimited)")
     ap.add_argument("--seed", type=int, default=None, help="Random seed for shuffling blind ticker output")
     ap.add_argument("--line", action="store_true", help="Print blind tickers space-separated on one line")
@@ -294,6 +348,7 @@ def main() -> None:
         exclude_done=not args.include_done,
         max_per_country=args.max_per_country,
         max_per_industry=args.max_per_industry,
+        max_nav_share=args.max_nav_share,
         top=args.top,
     )
 
@@ -304,7 +359,7 @@ def main() -> None:
         print("WARNING: --explain exposes valuation metrics. Do NOT pass this output into a price-blind outperform-15y appraisal.\n")
         cols = [
             c for c in [
-                "Ticker", "shortName", "country", "Lens_Hint", "Prior_Score",
+                "Ticker", "shortName", "country", "Lens_Hint", "Route", "Prior_Score",
                 "Quality_Score", "Value_Score", "EPV_Per_Share_Yield", "Cash_Pct",
                 "ROIC_Norm", "Revenue_Per_Share_CAGR", "Per_Share_Compounding",
                 "Share_Reduction_Rate", "Moat", "Management", "Earn_Pass",

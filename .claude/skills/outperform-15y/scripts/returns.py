@@ -11,6 +11,10 @@ currency against the dollar, + = local currency gains). Each year pays `payout` 
 `wht_pct` withholding; year 15 adds the exit, `exit_multiple` x year-15 owner earnings. The IRR of buying at the price
 and receiving that stream is the annual total return (dividends reinvested at that same rate). The index is the same
 engine with earnings per share = 1 / P/E per unit of price and payout = dividend yield x P/E.
+
+Surplus cash (`surplus_cash_ps_usd`, earnings lens only, already haircut) is an equity bridge: it comes off the price
+paid today, as `intrinsic.py` adds it at present value (Dec 11, 2026; it was once added undiscounted to year 15, which
+credited about a fifth of it).
 """
 
 from __future__ import annotations
@@ -25,6 +29,15 @@ YEARS = 15
 CASES = ("bear", "base", "bull")
 CASE_KEYS = ("g1_5", "g6_10", "g11_15", "payout", "exit_multiple")
 Z90 = 1.2815516  # bear and bull read as the 10th and 90th percentiles
+# The Year-10 gate is a durability gate, not a growth gate (user, Dec 11, 2026): the base case keeps today's per-share
+# earnings power after inflation, the bear case loses at most about 30% of it. Whether the price pays enough for the
+# growth there is (or is not) is the reveal's question, against the bar: at a 12% owner yield, earnings flat in real
+# terms return about 15% a year. It was 1.5x / 0.85x, which rejected such a business when it paid dividends and passed
+# it when the same cash bought back shares (per-share growth).
+YEAR10_BASE = 1.0  # base case at least this multiple of today's per-share figure, real USD
+YEAR10_BEAR = 0.7  # and the bear case at least this
+YEAR10_TOL = 0.05  # "about": within 5% short of either, the analyst's written gate stands
+MIN_PRICE = 1e-6  # the effective price never falls to zero when surplus cash exceeds the price
 
 
 def growth_path(case: dict) -> list[float]:
@@ -32,21 +45,21 @@ def growth_path(case: dict) -> list[float]:
     return [case["g1_5"]] * 5 + [case["g6_10"]] * 5 + [case["g11_15"]] * 5
 
 
-def flows(
-    case: dict,
-    oe_ps0: float,
-    fx_drift_pct: float = 0.0,
-    wht_pct: float = 0.0,
-    surplus_cash_ps: float = 0.0,
-) -> list[float]:
-    """Cash per share received in years 1..15 (USD), the exit in year 15 included. Optional `surplus_cash_ps`
-    (earnings lens only; already inside NAV) is added to year-15 terminal value as a non-compounding cushion."""
+def flows(case: dict, oe_ps0: float, fx_drift_pct: float = 0.0, wht_pct: float = 0.0) -> list[float]:
+    """Cash per share received in years 1..15 (USD), the exit in year 15 included."""
     oe, out = oe_ps0, []
     for g in growth_path(case):
         oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)
         out.append(case["payout"] * oe * (1 - wht_pct / 100))
-    out[-1] += case["exit_multiple"] * oe + max(0.0, float(surplus_cash_ps or 0.0))
+    out[-1] += case["exit_multiple"] * oe
     return out
+
+
+def effective_price(app: dict, price_usd: float) -> float:
+    """The price less the surplus cash per share (earnings lens only; NaN stays NaN)."""
+    if not price_usd > 0:
+        return price_usd
+    return max(price_usd - _surplus(app), MIN_PRICE)
 
 
 def irr(price: float, cash: list[float]) -> float:
@@ -74,22 +87,44 @@ def irr(price: float, cash: list[float]) -> float:
 
 def _surplus(app: dict) -> float:
     v = app.get("surplus_cash_ps_usd")
-    return max(0.0, float(v)) if isinstance(v, (int, float)) and not math.isnan(v) else 0.0
+    return max(0.0, float(v)) if _is_num(v) else 0.0
+
+
+def _fx_sd(app: dict) -> float:
+    v = app.get("fx_drift_sd_pct")
+    return max(0.0, float(v)) if _is_num(v) else 0.0
+
+
+def _is_num(v) -> bool:
+    """A finite int or float, and not a bool (a subclass of int)."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def case_irr(app: dict, name: str, price_usd: float) -> float:
     case = app["cases"][name]
     oe0 = case.get("oe_ps0_usd", app["oe_ps0_usd"])
-    return irr(price_usd, flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), _surplus(app)))
+    return irr(effective_price(app, price_usd), flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0)))
 
 
 def year10_multiple(app: dict, name: str, us_inflation_pct: float) -> float:
-    """Year-10 owner earnings per share over today's, in real US dollars (the framework's Year-10 gate)."""
+    """Year-10 owner earnings per share over today's, in real US dollars (the Year-10 durability gate)."""
     case = app["cases"][name]
     oe = case.get("oe_ps0_usd", app["oe_ps0_usd"])  # a case may start lower; measured against today's level
     for g in growth_path(case)[:10]:
         oe *= (1 + g / 100) * (1 + app.get("fx_drift_pct", 0.0) / 100)
     return oe / app["oe_ps0_usd"] / (1 + us_inflation_pct / 100) ** 10
+
+
+def year10_gate(app: dict, us_inflation_pct: float) -> tuple[str, dict[str, float]]:
+    """The Year-10 gate on one lens view: ("pass" | "near" | "fail", {bear, base multiples}). "pass": base >=
+    YEAR10_BASE and bear >= YEAR10_BEAR. "near": short of one but within YEAR10_TOL of it (the rule says "about":
+    the analyst's written gate stands). "fail": further short; the reveal overrides a written pass."""
+    m = {k: year10_multiple(app, k, us_inflation_pct) for k in ("bear", "base")}
+    if m["base"] >= YEAR10_BASE and m["bear"] >= YEAR10_BEAR:
+        return "pass", m
+    if m["base"] >= YEAR10_BASE * (1 - YEAR10_TOL) and m["bear"] >= YEAR10_BEAR * (1 - YEAR10_TOL):
+        return "near", m
+    return "fail", m
 
 
 def sp500_case(sp: dict, name: str) -> tuple[dict, float]:
@@ -122,13 +157,16 @@ def simulate(
 ) -> dict:
     """P(stock IRR - index IRR >= margin) and P(stock IRR >= index IRR). Each draw moves all of a side's assumptions
     together (one z for the stock, an independent one for the index): good and bad years come as a package.
-    `min_exit` floors the stock's drawn exit multiple (1.0 for earnings; 0.2 for NAV, where bear exits sit below 1x)."""
+    `min_exit` floors the stock's drawn exit multiple (1.0 for earnings; 0.2 for NAV, where bear exits sit below 1x).
+    `fx_drift_sd_pct` (optional, chosen blind) is the uncertainty of the 15-year average FX drift: the stock's drift is
+    drawn as `fx_drift_pct + sd x z` with its own independent z (Dec 11, 2026). Missing or 0 keeps it fixed."""
     rng = random.Random(seed)
     sp_cases = {k: sp500_case(sp, k) for k in CASES}
     eps0 = sp_cases["base"][1]
     c = app["cases"]
     oe0s = [c[k].get("oe_ps0_usd", app["oe_ps0_usd"]) for k in CASES]
-    surplus = _surplus(app)
+    paid = effective_price(app, price_usd)
+    drift, drift_sd = app.get("fx_drift_pct", 0.0), _fx_sd(app)
     beat = edge = 0
     diffs = []
     for _ in range(n):
@@ -139,7 +177,8 @@ def simulate(
         oe0 = max(_draw(*oe0s, z1), 1e-9)
         idx = {k: _draw(*(sp_cases[x][0][k] for x in CASES), z2) for k in CASE_KEYS}
         idx["exit_multiple"] = max(idx["exit_multiple"], 1.0)
-        a = irr(price_usd, flows(stock, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), surplus))
+        fx = drift + drift_sd * rng.gauss(0, 1) if drift_sd > 0 else drift
+        a = irr(paid, flows(stock, oe0, fx, app.get("wht_pct", 0.0)))
         b = irr(1.0, flows(idx, eps0, 0.0, sp.get("wht_pct", 0.0)))
         d = a - b
         diffs.append(d)
@@ -151,17 +190,19 @@ def simulate(
 
 
 def max_price(app: dict, target_irr: float, case: str = "base") -> float:
-    """The price (USD) at which `case` returns exactly `target_irr` %: higher price, lower return."""
+    """The price (USD) at which `case` returns exactly `target_irr` %: higher price, lower return. Solved on the
+    price net of surplus cash, then the surplus is added back (the buyer pays for the cash too)."""
+    bare = {**app, "surplus_cash_ps_usd": 0.0}
     lo, hi = 1e-9, 1e9
-    if not case_irr(app, case, lo) > target_irr:  # even near zero it falls short: no price works
+    if not case_irr(bare, case, lo) > target_irr:  # even near zero it falls short: no price works
         return math.nan
     for _ in range(200):
         mid = math.sqrt(lo * hi)
-        if case_irr(app, case, mid) > target_irr:
+        if case_irr(bare, case, mid) > target_irr:
             lo = mid
         else:
             hi = mid
-    return lo
+    return lo + _surplus(app)
 
 
 def exit_sensitivity(app: dict, price_usd: float, factors=(0.75, 1.5, 2.0)) -> dict[float, float]:
@@ -208,6 +249,14 @@ def governing(app: dict) -> list[str]:
 REQUIRED = ("ticker", "written_at", "fx_drift_pct", "wht_pct", "gates", "us_inflation_pct")
 
 
+# Plausible ranges, to catch unit slips (a payout of 60 meant as 0.60, a percentage written as a fraction).
+PAYOUT_MAX = {"earnings": 1.2, "nav": 0.3}  # dividends / owner earnings; dividends / NAV
+GROWTH_MIN = -100.0
+WHT_RANGE = (0.0, 60.0)
+FX_DRIFT_MAX = 10.0  # |% a year|
+FX_SD_MAX = 6.0
+
+
 def _validate_lens(view: dict | None, name: str, start: str) -> list[str]:
     if view is None:
         return [f"{name} lens missing (primary_lens names it)"]
@@ -217,9 +266,18 @@ def _validate_lens(view: dict | None, name: str, start: str) -> list[str]:
         if not isinstance(case, dict):
             bad.append(f"{name}: missing case {c}")
             continue
-        bad += [f"{name} {c}: missing {k}" for k in CASE_KEYS if not isinstance(case.get(k), (int, float))]
+        missing = [k for k in CASE_KEYS if not _is_num(case.get(k))]
+        bad += [f"{name} {c}: missing {k} (a finite number, not a bool)" for k in missing]
+        if "payout" not in missing and not 0 <= case["payout"] <= PAYOUT_MAX[name]:
+            bad.append(f"{name} {c}: payout {case['payout']} outside 0..{PAYOUT_MAX[name]} (a fraction, not %)")
+        if "exit_multiple" not in missing and case["exit_multiple"] <= 0:
+            bad.append(f"{name} {c}: exit_multiple must be above zero")
+        bad += [f"{name} {c}: {k} must be above {GROWTH_MIN:g}%" for k in ("g1_5", "g6_10", "g11_15")
+                if k not in missing and case[k] <= GROWTH_MIN]  # fmt: skip
+        if "oe_ps0_usd" in case and not (_is_num(case["oe_ps0_usd"]) and case["oe_ps0_usd"] > 0):
+            bad.append(f"{name} {c}: its own start must be a number above zero")
     v = view.get("oe_ps0_usd")
-    if not isinstance(v, (int, float)) or v <= 0:
+    if not _is_num(v) or v <= 0:
         bad.append(f"{start} must be a number above zero (a loss-maker has nothing to compound)")
     return bad
 
@@ -237,8 +295,17 @@ def validate(app: dict) -> list[str]:
             bad += _validate_lens(view, name, "oe_ps0_usd" if name == "earnings" else "nav.nav_ps0_usd")
     if "surplus_cash_ps_usd" in app and app["surplus_cash_ps_usd"] is not None:
         sc = app["surplus_cash_ps_usd"]
-        if not isinstance(sc, (int, float)) or isinstance(sc, bool) or math.isnan(sc) or sc < 0:
+        if not _is_num(sc) or sc < 0:
             bad.append("surplus_cash_ps_usd must be a non-negative number")
+    if "wht_pct" in app and not (_is_num(app["wht_pct"]) and WHT_RANGE[0] <= app["wht_pct"] <= WHT_RANGE[1]):
+        bad.append(f"wht_pct must be a number in {WHT_RANGE[0]:g}..{WHT_RANGE[1]:g} (percent)")
+    if "fx_drift_pct" in app and not (_is_num(app["fx_drift_pct"]) and abs(app["fx_drift_pct"]) <= FX_DRIFT_MAX):
+        bad.append(f"fx_drift_pct must be a number within ±{FX_DRIFT_MAX:g} (% a year)")
+    if "us_inflation_pct" in app and not _is_num(app["us_inflation_pct"]):
+        bad.append("us_inflation_pct must be a number (percent)")
+    sd = app.get("fx_drift_sd_pct")
+    if sd is not None and not (_is_num(sd) and 0 <= sd <= FX_SD_MAX):
+        bad.append(f"fx_drift_sd_pct must be a number in 0..{FX_SD_MAX:g} (% a year)")
     gates = app.get("gates") or {}
     bad += [f"gates: missing {g}" for g in ("forensic", "year10", "business") if gates.get(g) not in ("pass", "fail")]
     return bad
@@ -259,14 +326,19 @@ def _check(path: str) -> None:
             continue
         mark = " (governs)" if lname in governing(app) else " (shown only)"
         surplus = _surplus(view)
-        extra = f"; surplus cash terminal cushion ${surplus:.4g}/share" if surplus > 0 else ""
+        extra = f"; surplus cash ${surplus:.4g}/share, deducted from the price at the reveal" if surplus > 0 else ""
         print(f"  {lname} lens{mark}: {unit}/share today ${view['oe_ps0_usd']:.4g}{extra}")
         for name in CASES:
             c = view["cases"][name]
-            cash = flows(c, c.get("oe_ps0_usd", view["oe_ps0_usd"]), app["fx_drift_pct"], 0.0, 0.0)
+            cash = flows(c, c.get("oe_ps0_usd", view["oe_ps0_usd"]), app["fx_drift_pct"], 0.0)
             v15 = cash[-1] / (c["exit_multiple"] + c["payout"])  # year 15 pays payout x base plus the exit
             print(f"    {name:4}: Year-10 {unit}/share {year10_multiple(view, name, infl):.2f}x real USD; "
                   f"year-15 {unit}/share ${v15:.4g}; exit {c['exit_multiple']:g}x")  # fmt: skip
+        status, _ = year10_gate(view, infl)
+        meaning = {"pass": "pass", "fail": "fail (the reveal will reject a written pass)",
+                   "near": "near: within 5% of the bar, your judgement (write pass or fail with the reason)"}  # fmt: skip
+        print(f"    Year-10 gate (base >= about {YEAR10_BASE:g}x, bear >= about {YEAR10_BEAR:g}x): {meaning[status]}"
+              + ("" if lname in governing(app) else " (this lens does not govern)"))  # fmt: skip
 
 
 def _sp(path: str) -> None:

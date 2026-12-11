@@ -121,11 +121,65 @@ def test_nav_simulation_respects_sub_one_exit_floor():
     assert unclamped["p_beat"] <= clamped["p_beat"]
 
 
-def test_surplus_cash_lifts_earnings_irr_and_ignored_on_nav():
-    base = _app()
+def test_surplus_cash_is_deducted_from_the_price():
+    base, with_cash = _app(), _app(surplus_cash_ps_usd=5.0)
+    # buying at 20 with 5 of surplus cash is buying the operations for 15
+    assert returns.case_irr(with_cash, "base", 20.0) == pytest.approx(returns.case_irr(base, "base", 15.0))
+    assert returns.max_price(with_cash, 9.0) == pytest.approx(returns.max_price(base, 9.0) + 5.0)
+    assert returns.case_irr(with_cash, "base", 3.0) > 100  # cash above the price: a near-free business, no crash
+    assert returns.effective_price(with_cash, float("nan")) != returns.effective_price(with_cash, float("nan"))
+
+
+def test_validate_catches_unit_slips():
+    def bad(**over):
+        app = _app()
+        for k, v in over.items():
+            app["cases"]["base"][k] = v
+        return returns.validate(app)
+
+    assert any("payout" in b for b in bad(payout=60))
+    assert any("exit_multiple" in b for b in bad(exit_multiple=0))
+    assert any("payout" in b for b in bad(payout=True))
+    assert any("g1_5" in b for b in bad(g1_5=float("nan")))
+    assert any("g6_10" in b for b in bad(g6_10=-100))
+    assert any("wht_pct" in b for b in returns.validate(_app(wht_pct=75)))
+    assert any("fx_drift_pct" in b for b in returns.validate(_app(fx_drift_pct=25)))
+    assert any("fx_drift_sd_pct" in b for b in returns.validate(_app(fx_drift_sd_pct=-1)))
+    nav = _nav_app()
+    nav["nav"]["cases"]["base"]["payout"] = 0.5  # half of NAV a year as dividends: a slip
+    assert any("nav base: payout" in b for b in returns.validate(nav))
+
+
+def test_year10_gate_pass_near_fail():
+    app = _app()  # 5% a year nominal, 2.5% inflation: 1.27x real
+    status, m = returns.year10_gate(app, 2.5)
+    assert status == "pass" and m["base"] == pytest.approx((1.05 / 1.025) ** 10)
+    for k in returns.CASES:
+        app["cases"][k].update(g1_5=2.0, g6_10=2.0)  # flat after inflation, about: 0.95x real
+    assert returns.year10_gate(app, 2.5)[0] == "near"
+    for k in returns.CASES:
+        app["cases"][k].update(g1_5=0.0, g6_10=0.0)  # flat in dollars: 0.78x real, shrinking after inflation
+    assert returns.year10_gate(app, 2.5)[0] == "fail"
+
+
+def test_high_yield_flat_real_business_clears_the_bar_and_the_gate():
+    # 12% owner yield, earnings flat after inflation: the durability gate passes it and it returns about 15%
+    flat = {"g1_5": 3.6, "g6_10": 3.6, "g11_15": 3.6, "payout": 0.9, "exit_multiple": 100 / 12}
+    app = _app(oe_ps0_usd=12.0, us_inflation_pct=3.6, cases={k: dict(flat) for k in returns.CASES})
+    assert returns.year10_gate(app, 3.6)[0] == "pass"
+    assert returns.case_irr(app, "base", 100.0) == pytest.approx(14.8, abs=0.2)
+
+
+def test_fx_sd_widens_the_simulated_spread():
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    fixed = returns.simulate(_app(), sp, 15.0, 4.0, n=2000)
+    assert returns.simulate(_app(fx_drift_sd_pct=0.0), sp, 15.0, 4.0, n=2000) == fixed
+    wide = returns.simulate(_app(fx_drift_sd_pct=3.0), sp, 15.0, 4.0, n=2000)
+    assert wide["diff_p90"] - wide["diff_p10"] > fixed["diff_p90"] - fixed["diff_p10"]
+
+
+def test_surplus_ignored_on_nav():
     with_cash = _app(surplus_cash_ps_usd=5.0)
-    assert returns.case_irr(with_cash, "base", 15.0) > returns.case_irr(base, "base", 15.0)
-    assert returns.max_price(with_cash, 9.0) > returns.max_price(base, 9.0)
     nav_with_cash = _nav_app("nav")
     nav_with_cash["surplus_cash_ps_usd"] = 5.0
     assert returns.lens(nav_with_cash, "nav")["surplus_cash_ps_usd"] == 0.0
