@@ -29,6 +29,13 @@ TOP_LIST_COLUMNS = [
     ("Value Score", "Value_Score", ".0f", 1, ""),
     ("Quality Score", "Quality_Score", ".0f", 1, ""),
 ]  # fmt: skip
+# Compact tail for wide strategy tables: keeps size, withholding and both scores without stretching past a laptop screen.
+COMPACT_LIST_COLUMNS = [
+    ("Market Cap (B$)", "Market Cap", ",.1f", 1, ""),
+    ("Dividend WHT", "Dividend_WHT", ".3g", 1, "%"),
+    ("Value Score", "Value_Score", ".0f", 1, ""),
+    ("Quality Score", "Quality_Score", ".0f", 1, ""),
+]  # fmt: skip
 
 # The lists named cheap (Cheap and good, Cheapest; user's choice, Nov 8, 2026): what one share earns after today's
 # interest at zero growth, over the share price (`EPV_Per_Share_Yield`), above this plus the home country's sovereign
@@ -53,12 +60,7 @@ MARGIN_COLUMNS = [
     SHARE_YIELD_COLUMN,
     ("Dividend Yield", "Dividend_Yield", ".1f", 1, "%"),
     ("Dividend WHT", "Dividend_WHT", ".3g", 1, "%"),
-    ("Price ($)", "currentPrice", ",.2f", 1, ""),
-    ("Value ($)", "IV_1", ",.2f", 1, ""),
-    ("Sceptic's Value ($)", "IV_2", ",.2f", 1, ""),
-    ("Spread", "IV_Spread", ".0f", 1, "%"),
     ("Discount Rate", "IV_Rate", ".1f", 1, "%"),
-    ("Terminal Growth", "IV_Growth", ".1f", 1, "%"),
     *GRADE_COLUMNS,
 ]
 
@@ -336,6 +338,18 @@ def utility_list(df: pd.DataFrame, n: int = 20) -> pd.DataFrame:
     return _kind_list(df, "utility", n, keep)
 
 
+def real_estate_utility_list(df: pd.DataFrame, n: int = 20) -> pd.DataFrame:
+    """Real estate & Utilities (user's choice, Dec 6, 2026: merged so Utilities' 2-company pool is not a separate tab):
+    equity REITs (`real_estate_list`) and utilities (`utility_list`), each scored against its own kind and passing its
+    own debt and dividend tests, combined in `Kind_Rank` order (ties by `Owner_Yield` descending). Display only."""
+    both = pd.concat([real_estate_list(df, len(df)), utility_list(df, len(df))])
+    if both.empty:
+        return both
+    both = both[~both.index.duplicated()]
+    both = both.assign(_yield=-_num(both, "Owner_Yield"))
+    return both.sort_values(["Kind_Rank", "_yield"], kind="stable", na_position="last").drop(columns=["_yield"]).head(n)
+
+
 # The two NAV lists (user's design, Nov 14, 2026; they were Balance sheet plays, on tangible book, and Deep discount,
 # under 0.66x a checked book: the same idea at two depths, both on book). What a buyer of assets looks for is a
 # discount to net asset value: when the net assets compound, to what they are worth as a going concern; when they do
@@ -359,7 +373,7 @@ ASSET_PLAY_COLUMNS = [
     ("Price / NAV", "Price_to_NAV", ".2f", 1, "x"),
     ("Price / Fire-Sale NAV", "Price_to_Fire_NAV", ".2f", 1, "x"),
     *NAV_COLUMNS,
-    *TOP_LIST_COLUMNS,
+    *COMPACT_LIST_COLUMNS,
 ]  # fmt: skip
 
 
@@ -606,7 +620,7 @@ COMPOUNDER_COLUMNS = [
     ("Owner Earnings Compounding", "Owner_Earnings_Compounding", "+.1f", 1, "%"),
     ("Incremental ROIC", "Incremental_ROIC", ".0f", 1, "%"),
     ("Shares Reduced / yr", "Share_Reduction_Rate", "+.1f", 1, "%"),
-    *TOP_LIST_COLUMNS,
+    *COMPACT_LIST_COLUMNS,
 ]  # fmt: skip
 FAST_COLUMNS = [
     ("Per-Share Compounding", "Per_Share_Compounding", "+.1f", 1, "%"),
@@ -624,9 +638,7 @@ ASCENDING_ROIC_COLUMNS = [
     ("Operating Margin", "operatingMargins_TTM", ".1f", 1, "%"),
     ("Incremental ROIC", "Incremental_ROIC", ".0f", 1, "%"),
     SHARE_YIELD_COLUMN,
-    ("Owner Yield", "Owner_Yield", ".1f", 1, "%"),
-    ("Per-Share Compounding", "Per_Share_Compounding", "+.1f", 1, "%"),
-    *TOP_LIST_COLUMNS,
+    *COMPACT_LIST_COLUMNS,
 ]  # fmt: skip
 
 
@@ -878,12 +890,10 @@ INCOME_COLUMNS = [
     ("Income Return", "Income_Return", ".1f", 1, "%"),
     ("Yield after WHT", "Net_Dividend_Yield", ".1f", 1, "%"),
     ("Growth Counted / yr", "Income_Growth", "+.1f", 1, "%"),
-    ("Dividend Growth / yr", "Regular_DPS_Growth_10Y_US", "+.1f", 1, "%"),
     ("Years Paid, No Deep Dip", "Income_Unbroken_Years", ".0f", 1, ""),
     ("Spread over Loan", "Loan_Spread", "+.1f", 1, "%"),
-    ("Owner Yield", "Owner_Yield", ".1f", 1, "%"),
     RECESSION_COLUMN,
-    *TOP_LIST_COLUMNS,
+    *COMPACT_LIST_COLUMNS,
 ]  # fmt: skip
 
 
@@ -1011,11 +1021,10 @@ SHORTLIST_COLUMNS = [
     ("ROIC Norm", "ROIC_Norm", ".1f", 1, "%"),
     ("Incremental ROIC", "Incremental_ROIC", ".0f", 1, "%"),
     ("Owner Yield", "Owner_Yield", ".1f", 1, "%"),
-    ("Owner Earnings Compounding", "Owner_Earnings_Compounding", "+.1f", 1, "%"),
     ("Per-Share Compounding", "Per_Share_Compounding", "+.1f", 1, "%"),
     ("Shares Reduced / yr", "Share_Reduction_Rate", "+.1f", 1, "%"),
     INSIDERS_COLUMN,
-    *TOP_LIST_COLUMNS,
+    *COMPACT_LIST_COLUMNS,
 ]  # fmt: skip
 
 
@@ -1053,7 +1062,6 @@ def _sound_balance_sheet(df: pd.DataFrame) -> pd.Series:
 # Figures whose blank lets a test pass untested (user's choice, Nov 7, 2026: shown, not capped): data holes, not
 # blanks by design (`Incremental_ROIC` when capital barely grew, `EPS_Rev_90d` for a company no analyst follows).
 UNTESTED_FIGURES = {
-    "Beneish_M": "Beneish M-score",
     "Accruals": "accruals",
     "FCF_Positive_Share": "years with positive free cash flow",
     "Gross_Margin_Held": "gross margin since the inflation peak",
@@ -1119,8 +1127,7 @@ def _shortlist_gates(df: pd.DataFrame, hurdle: float = BOND_HURDLE_FLOOR) -> lis
          ~(num("Per_Share_Compounding") < 0) & ~(num("Share_Reduction_Rate") < s.net_cash_min_share_reduction)),
         ("owner earnings not shrinking", ~(num("Owner_Earnings_Compounding") < 0)),
         ("free cash flow in most years", ~(num("FCF_Positive_Share") < SHORTLIST_MIN_FCF_POS)),
-        ("clean earnings",
-         ~(num("Beneish_M") > SHORTLIST_MAX_BENEISH) & ~(num("Accruals") > SHORTLIST_MAX_ACCRUALS)),
+        ("clean earnings", ~(num("Accruals") > SHORTLIST_MAX_ACCRUALS)),
         ("growth earns its keep", ~(num("Incremental_ROIC") < SHORTLIST_MIN_INCREMENTAL_ROIC)),
         ("sound balance sheet", _debt_bounded(df)),
         (NOTHING_BREAKING, nothing_breaking(df)),

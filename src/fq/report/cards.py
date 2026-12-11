@@ -6,7 +6,7 @@ import re
 
 import pandas as pd
 
-from fq.grading import BOOK, CHECK_KINDS, EARNINGS, MIN_BOTH, SHORTLIST_MIN_TOP, passes_shortlist
+from fq.grading import BOOK, CHECK_KINDS, EARNINGS, MIN_BOTH
 from fq.report.format import DASH
 from fq.report.screens import nav_multiple
 
@@ -196,18 +196,6 @@ def grade_card(row: pd.Series) -> dict | None:
             sections.append(("", [_plain(line)]))
     low = row.get("Grade_Pass") is False or row.get("Grade_Pass") == False  # noqa: E712
     verdict = "Below the lists' bar: shown at the bottom, shaded" if low else "Clears the lists' bar"
-    if row.get("Grade_Shortlisted") == True:  # noqa: E712
-        strict = passes_shortlist(moat, mgmt)
-        verdict += (
-            (
-                "; Boring businesses' stricter bar too"
-                if strict
-                else f"; below Boring businesses' stricter bar (both at least {MIN_BOTH:g} and either at least "
-                f"{SHORTLIST_MIN_TOP:g}), so shaded at the bottom there"
-            )
-            if not low
-            else ""
-        )
     return {"moat": _grade_text(moat), "mgmt": _grade_text(mgmt), "low": low,
             "verdict": verdict,
             "detail": f"Graded {row.get('Grade_Date') or 'N/A'}.",

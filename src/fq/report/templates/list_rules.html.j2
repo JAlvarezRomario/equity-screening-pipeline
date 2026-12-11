@@ -68,7 +68,7 @@
   <li>Margin of safety: 1 less the price over the <strong>lower</strong> of the two estimates, at today's price and exchange rate. Estimates more than {{ r.wide_spread }}% apart are marked as a wide range. Only companies with a positive margin, at most 20; banks and insurers must keep a positive margin in the low case (a bad decade: for them, the credit cycle), as a discount rate of 8 to 10% asks less of their borrowed-on equity than their shareholders do; for the rest the low case is shown, not tested; the discount rate and the growth assumed for good are those of the lower estimate.</li>
   <li>Against value traps: each estimate answers a checklist (decline, flattered earnings, value that never reaches owners, debt, poor reinvestment, obsolescence, accounting). A company either estimate marks likely on any point is left out. Each estimate then weighs the seven points in one verdict of its own: a company either calls a possible trap is marked. So is one whose earnings check failed on any list, or where something is breaking now.</li>
   <li>Guards the estimates cannot override, one per risk: the country's spread in the discount rate; country risk at least some when management is graded below 3.5, AI risk at least what the check of the numbers found; earnings at most the record and the check's normal year; half of any surplus cash, none when management is graded below 3.5; growth for good only with a moat of 4 or more.</li>
-  <li>An order by margin favours the estimates most likely to be too high: a lead to check, not a valuation. Not a source of The List and not in the forward test.</li>
+  <li>An order by margin favours the estimates most likely to be too high: a lead to check, not a valuation. Not a source of The List; followed in the forward test.</li>
 </ul>{% endcall %}{% endmacro %}
 
 {% macro below_book(r) %}{% call rules("Operating companies, holdings and property owners whose net assets compound, priced below their going-concern net asset value.") %}<ul>
@@ -108,19 +108,12 @@
   <li>Equity at least {{ r.equity }}% of assets; no dividend cut in the last twelve months. Its dividend through 2009 is shown, not tested.</li>
 </ul>{% endcall %}{% endmacro %}
 
-{% macro real_estate(r) %}{% call rules("REITs judged against other REITs only: the cash one share earns, returns, and debt they can carry.") %}<ul>
-  <li>Equity REITs (property owners). Not in the rankings: their book is cost under US accounting and fair value under international rules, and they are financed long, so neither compares with an operating company's.</li>
-  <li>The best {{ r.top }} of REITs by the worse of their Value and Quality positions among them, in that order. Value is the owner yield: cash after the upkeep of the buildings (capex up to depreciation), close to what REITs call AFFO.</li>
-  <li>Owner yield positive; interest covered at least {{ r.reit_cover }}&times; and net debt at most {{ r.reit_net_debt }}&times; operating profit: a REIT far below book with its interest barely covered is usually a debt trap.</li>
-  <li>The dividend not cut by more than {{ r.recession_fall }}% in a past recession ({{ r.recessions }}), nor in the last twelve months: a REIT pays out most of its income, so its dividend follows the business. A record too short to reach a recession passes.</li>
-  <li>Book / price is shown, not tested.</li>
-</ul>{% endcall %}{% endmacro %}
-
-{% macro utilities(r) %}{% call rules("Utilities judged against other utilities only: the cash one share earns, returns, and debt they can carry.") %}<ul>
-  <li>Electric, gas and water utilities, power producers and renewables. Not in the rankings: their returns are regulated or contracted and their long-lived assets are financed with debt, so neither compares with an operating company's.</li>
-  <li>The best {{ r.top }} of utilities by the worse of their Value and Quality positions among them, in that order. Value is the owner yield; Quality the return on capital, per-share growth and shares shrinking, each against utilities only.</li>
-  <li>Owner yield positive; interest covered at least {{ r.utility_cover }}&times; and net debt at most {{ r.utility_net_debt }}&times; operating profit.</li>
+{% macro real_estate(r) %}{% call rules("REITs and utilities, each judged against its own kind only: the cash one share earns, returns, and debt they can carry.") %}<ul>
+  <li>Equity REITs (property owners) and electric, gas, water and renewable utilities. Not in the rankings: REIT books follow cost under US rules and fair value under international rules, utilities earn regulated or contracted returns, and both finance long-lived assets with debt, so neither compares with an operating company.</li>
+  <li>The best {{ r.top }} of REITs among REITs and the best {{ r.top }} of utilities among utilities, by the worse of their Value and Quality positions within their own kind, interleaved by that kind rank.</li>
+  <li>Owner yield positive; interest covered at least {{ r.reit_cover }}&times; and net debt at most {{ r.reit_net_debt }}&times; operating profit for REITs ({{ r.utility_net_debt }}&times; for utilities): a property owner or utility far below book with interest barely covered is usually a debt trap.</li>
   <li>The dividend not cut by more than {{ r.recession_fall }}% in a past recession ({{ r.recessions }}), nor in the last twelve months. A record too short to reach a recession passes.</li>
+  <li>Book / price is shown, not tested; pills mark each row as a REIT or utility.</li>
 </ul>{% endcall %}{% endmacro %}
 
 
@@ -141,14 +134,14 @@
   <li><strong>Ranked</strong>: profitable operating companies in the best {{ r.top }} of the combined ranking.</li>
   <li><strong>Growth without dilution</strong>: revenue per share not falling, shares not issued, owner earnings per share not shrinking, at least {{ r.incremental }}% earned on the capital added.</li>
   <li><strong>Cash</strong>: free cash flow positive in at least {{ r.fcf }}% of the years.</li>
-  <li><strong>Clean accounts</strong>: Beneish M-score (a test for manipulated earnings) at most {{ r.beneish }}; accruals (profit not backed by operating cash) at most {{ r.accruals }}% of assets.</li>
+  <li><strong>Clean accounts</strong>: accruals (profit not backed by operating cash) at most {{ r.accruals }}% of assets.</li>
   <li><strong>Debt</strong>: net debt at most {{ r.net_debt }}&times; operating profit (EBIT) or interest covered {{ r.cover }}&times;; net debt at most {{ r.net_debt_equity }}% of equity, so higher rates and inflation can be carried; the gross margin now no more than {{ r.max_margin_loss }} points below where it was in the year of the highest inflation, so costs can be passed on.</li>
   <li><strong>Holding up</strong>: analysts' estimates not cut by more than {{ r.estimate_cut }}% in 90 days; recent revenue and operating profit not down more than {{ r.revenue_fall }}% and {{ r.ebit_fall }}%; no dividend cut in the last twelve months.</li>
   <li><strong>Stress tests</strong>: no industry naturally fragile or exposed to AI (software, IT services, consulting, staffing, advertising, publishing, education, business services, internet content, gaming, health information, entertainment, broadcasting); where a global recession hits hard, and for any cyclical, only the industry's leaders (top {{ r.leader_share }}% by revenue among the benchmark's companies, the top {{ r.leader_min }} always) holding net cash.</li>
   <li><strong>A boring industry</strong>: one that does not attract new capital, so the incumbents face few new competitors: {{ r.boring_industries }}.</li>
   <li><strong>Price</strong>: owner yield (owner earnings at zero growth, over market cap plus debt, less spare cash) of at least {{ r.hurdle }}%, the higher of 6% and the 10-year Treasury (a business should pay more than a bond before any growth; growth is the margin of safety), plus how much more than the US the company's home government pays to borrow dollars (its rating-based default spread, from Damodaran's January table, less the US's, in points: {{ r.spreads }}; the country of its headquarters, not of its sales); Value &ge; {{ r.value }}.</li>
   <li><strong>Quality</strong>: normalised return on capital of {{ r.roic }}% or more, Quality &ge; {{ r.quality }}.</li>
-  <li><strong>Grade</strong>: a stricter moat and management bar than the other lists': both grades at least {{ r.grade_both }} <em>and</em> one of them {{ r.grade_top }} or more (the other lists: both at least {{ r.grade_both }}).</li>
+  <li><strong>Grade</strong>: both moat and management graded at least {{ r.grade_both }} (the same bar as the other lists).</li>
 </ul>{% endcall %}{% endmacro %}
 
 

@@ -1,0 +1,81 @@
+# Swiss and Liechtenstein companies on SIX Swiss Exchange (Yahoo Finance tickers: .SW) of 100 M USD and more beyond every other
+# benchmark list, primary home-country listings only. Built Dec 9, 2026 from Yahoo's screener (exchange EBS, market cap >= 100 M USD
+# at cached CHF rate), verified by Yahoo headquarters country (Switzerland, Liechtenstein), net of every other benchmark list and of
+# excluded_tickers.txt; one share class per company.
+# Left out: SIX sponsored foreign shares, 2. Linie buyback lines (GEBNE.SW, LOGNE.SW, TXGNE.SW, CFTE.SW, HBMNE.SW), dual/second
+# lines (DSFIR.SW -> DSFIR.AS, AMRZ.SW -> AMRZ, UHRN.SW -> UHR.SW), and closed-end investment funds (HBMN.SW, PEHN.SW).
+# Short records are left to the ranking. Refresh by hand.
+VZN.SW
+LUKN.SW
+BEKN.SW
+SGKN.SW
+BION.SW
+ZUGER.SW
+BCGE.SW
+WKBN.SW
+IREN.SW
+GRKP.SW
+BELL.SW
+MED.SW
+REHN.SW
+AEVS.SW
+ZUGN.SW
+CHAM.SW
+NEAG.SW
+EPIC.SW
+PLAN.SW
+DOCM.SW
+INFRAC.SW
+BLKB.SW
+TKBP.SW
+LEHN.SW
+VPBN.SW
+APGN.SW
+SFPN.SW
+WARN.SW
+FREN.SW
+BSKP.SW
+MTG.SW
+SWTQ.SW
+INFO.SW
+CNTL.SW
+PMN.SW
+MEDX.SW
+VETN.SW
+KOMN.SW
+NREN.SW
+METN.SW
+GLKBN.SW
+CPHN.SW
+CLTN.SW
+BYS.SW
+RIEN.SW
+LEON.SW
+VBSN.SW
+SNBN.SW
+ELMN.SW
+HBLN.SW
+OFN.SW
+BVZN.SW
+VZUG.SW
+ARBN.SW
+PEAN.SW
+MIKN.SW
+ESUN.SW
+BCJ.SW
+GURN.SW
+MCHN.SW
+SANN.SW
+STGN.SW
+ZUBN.SW
+ASCN.SW
+KUD.SW
+BIOV.SW
+TIBN.SW
+FTON.SW
+VARN.SW
+GAV.SW
+CALN.SW
+BBN.SW
+KLIN.SW
+MOLN.SW

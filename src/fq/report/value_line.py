@@ -22,7 +22,8 @@ def _n(v) -> float | None:
     return float(out) if pd.notna(out) else None
 
 
-def svg(price, one, two, width: int = 220, height: int = 30, labels: bool = False) -> Markup:
+def svg(price, one, two, width: int = 220, height: int = 30, labels: bool = False,
+        spread=None, growth=None) -> Markup:
     """The line, empty when a value is missing or not above zero."""
     price, one, two = _n(price), _n(one), _n(two)
     if one is None or two is None or min(one, two) <= 0:
@@ -34,11 +35,19 @@ def svg(price, one, two, width: int = 220, height: int = 30, labels: bool = Fals
     y, bottom = top + (height - 8) / 2, top + height - 8
     x = lambda v: pad + v / end * (width - 2 * pad)  # noqa: E731
     total = bottom + (16 if labels else 4)
-    said = (f"From 0 US dollars a share. Two estimates: {low:,.2f} and {high:,.2f}. Vertical lines at the price with "
-            f"0% and with 30% margin of safety." + (f" Today's price {price:,.2f}." if price else ""))  # fmt: skip
+    sp, gr = _n(spread), _n(growth)
+    extra = []
+    if sp is not None:
+        extra.append(f"spread {sp:.0f}%")
+    if gr is not None:
+        extra.append(f"terminal growth {gr:.1f}%")
+    detail = f" ({', '.join(extra)})" if extra else ""
+    said = (f"From 0 US dollars a share. Two estimates: ${low:,.2f} and ${high:,.2f}{detail}. Vertical lines at the "
+            f"price with 0% and with 30% margin of safety." + (f" Today's price ${price:,.2f}." if price else ""))  # fmt: skip
     parts = [
         f'<svg class="vline" viewBox="0 0 {width} {total:.0f}" width="{width}" height="{total:.0f}" role="img" '
         f'aria-label="{said}">',
+        f"<title>{said}</title>",
         f'<line class="vl-axis" x1="{pad}" y1="{y:.1f}" x2="{width - pad}" y2="{y:.1f}"/>',
         f'<line class="vl-zero" x1="{pad}" y1="{y - 4:.1f}" x2="{pad}" y2="{y + 4:.1f}"/>',
         f'<rect class="vl-band" x="{x(low):.1f}" y="{y - 3:.1f}" width="{max(x(high) - x(low), 0.5):.1f}" height="6"/>',
@@ -85,8 +94,11 @@ def card(row: pd.Series) -> dict | None:
     ]
     mos, rate, spread = _n(row.get("MoS")), _n(row.get("IV_Rate")), _n(row.get("IV_Spread"))
     lo, hi = _n(row.get("IV_Low")), _n(row.get("IV_High"))
+    trap = row.get("IV_Trap")
+    pre_checklist = pd.isna(trap) or not str(trap or "").strip()
     return {
-        "svg": svg(row.get("currentPrice"), one, two, width=520, height=40, labels=True),
+        "svg": svg(row.get("currentPrice"), one, two, width=520, height=40, labels=True,
+                   spread=spread, growth=row.get("IV_Growth")),
         "one": f"${one:,.2f}", "two": f"${two:,.2f}", "low": f"${low:,.2f}",
         "mos": f"{mos:.0f}%" if mos is not None else "N/A", "rate": f"{rate:.1f}%" if rate is not None else "N/A",
         "spread": f"{spread:.0f}%" if spread is not None else "N/A", "wide": spread is not None and spread > WIDE_SPREAD,
@@ -94,4 +106,5 @@ def card(row: pd.Series) -> dict | None:
         "marks": marks, "facts": facts, "for_": str(data.get("case_for") or ""),
         "breaks": [str(b) for b in data.get("breaks") or [] if b], "date": row.get("IV_Date") or "N/A",
         "confidence": data.get("confidence") if data.get("confidence") in ("low", "medium", "high") else None,
+        "pre_checklist": pre_checklist,
     }  # fmt: skip

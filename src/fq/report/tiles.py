@@ -91,7 +91,6 @@ RANKING_FACTS = ("Rank", "Value_Score", "Quality_Score", "Value_Rank", "Quality_
 # at a glance); `company_facts` leaves them out there so they are not shown twice.
 HEADLINE_FACTS = [
     ("Price", "currentPrice", ",.2f", 1, " $"),
-    ("Owner yield", "EPV_Per_Share_Yield", ".1f", 1, "%"),
     ("Market cap", "Market Cap", ",.1f", 1, " B$"),
     ("EV", "EV", ",.1f", 1, " B$"),
     ("P/E", "trailingPE", ".1f", 1, ""),

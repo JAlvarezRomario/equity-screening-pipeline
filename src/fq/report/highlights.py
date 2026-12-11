@@ -319,8 +319,8 @@ def the_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
 
 
 # Margin of safety (user's design, Nov 29, 2026): the companies that pass grade and check on at least one other list,
-# by the price against the lower of two AI estimates of value per share. Not a source of The List, and not in the
-# forward test (`forward.EXCLUDED_LISTS`).
+# by the price against the lower of two AI estimates of value per share. Not a source of The List; tracked in the
+# forward test from the Dec 30, 2026 freeze.
 MARGIN_LIST = "Margin of safety"
 MARGIN_N = 20
 
@@ -368,16 +368,15 @@ def margin_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
 # The rows by idea (user's choice, Nov 6, 2026); Nov 7, 2026: Growth, Income and Balance sheet became one row, By
 # style; Nov 12, 2026: Start here and By style became "Its five sources", Raw scores "Outside The List" (below).
 GROUPS = {
-    # Nov 9, 2026 (user's choice): the answer, first and shown by default.
+    # Dec 6, 2026 (user's choice): the two syntheses side by side, shown first.
     "list": (
-        "The List",
-        "What passes every test, from the lists below, in combined rank order.",
+        "Start here",
+        "The two syntheses: companies passing every test, in combined rank order or by AI margin of safety.",
     ),
-    # Nov 12, 2026 (user's choice, after a review of the lists): the rows by one rule, whether a list feeds The List.
-    # Nov 15, 2026: no count in the words, so a source added or removed cannot leave them wrong.
+    # Nov 12, 2026 (user's choice): the lists that feed The List, each through one strategy.
     "sources": (
-        "Its sources",
-        "Lists that ask a fair price and a good business together, each through one idea.",
+        "By strategy",
+        "Lists that ask a fair price and a good business together, each through one idea; they feed The List.",
     ),
     # Nov 5, 2026 (user's choice): the rankings hold profitable operating companies only; the other kinds here.
     "kind": (
@@ -385,8 +384,8 @@ GROUPS = {
         "Banks, insurers, REITs and utilities judged against their own kind, outside the rankings.",
     ),
     "outside": (
-        "Outside The List",
-        "Lists that ask one thing alone, so they do not feed The List.",
+        "Raw rankings",
+        "Pure Value and pure Quality walks that ask one thing alone, so they do not feed The List.",
     ),
 }
 
@@ -395,9 +394,11 @@ GROUPS = {
 TABS: tuple[Tab, ...] = (
     Tab(THE_LIST, "the_list", "hl-the-list", sc.THE_LIST_COLUMNS, the_list, group="list", n=THE_LIST_N,
         sort="The_List_Order", checked=False, zero_rerun=False),
+    Tab(MARGIN_LIST, "margin_of_safety", "hl-margin", sc.MARGIN_COLUMNS, margin_list, group="list", n=MARGIN_N,
+        sort="MoS_Order", checked=False, zero_rerun=False),
     Tab("Cheap and good", "cheap_and_good", "hl-top-1", sc.CHEAP_AND_GOOD_COLUMNS, cheap_and_good_list,
         ranked=True, eligible=_eligible_cheap("Rank")),
-    Tab(SHORTLIST, "shortlist", "hl-shortlist", sc.SHORTLIST_COLUMNS, _shortlist, n=sc.SHORTLIST_N,
+    Tab(SHORTLIST, "shortlist", "hl-shortlist", sc.SHORTLIST_COLUMNS, _hurdled(sc.shortlist_list), n=sc.SHORTLIST_N,
         funnel=sc.shortlist_funnel, label="Boring businesses"),
     Tab("Compounders", "compounders", "hl-compounders", sc.COMPOUNDER_COLUMNS, _plain(sc.compounder_list)),
     Tab("Ascending ROIC", "ascending_roic", "hl-ascending-roic", sc.ASCENDING_ROIC_COLUMNS,
@@ -409,18 +410,12 @@ TABS: tuple[Tab, ...] = (
         sort="Kind_Rank"),
     Tab("Insurers", "insurers", "hl-insurers", sc.FINANCIAL_KIND_COLUMNS, _plain(sc.insurer_list), group="kind",
         sort="Kind_Rank"),
-    Tab("Real estate", "real_estate", "hl-real-estate", sc.REAL_ESTATE_COLUMNS, _plain(sc.real_estate_list),
-        group="kind", sort="Kind_Rank"),
-    Tab("Utilities", "utilities", "hl-utilities", sc.UTILITY_COLUMNS, _plain(sc.utility_list), group="kind",
-        sort="Kind_Rank"),
-    Tab("Deep discount", "deep_discount", "hl-deep-discount", sc.DEEP_DISCOUNT_COLUMNS, deep_discount_walk,
-        group="outside", sort="Discount_Order", ranked=True, eligible=_eligible_deep, label="Below fire-sale value"),
+    Tab("Real estate", "real_estate", "hl-real-estate", sc.REAL_ESTATE_COLUMNS, _plain(sc.real_estate_utility_list),
+        group="kind", sort="Kind_Rank", label="Real estate & Utilities"),
     Tab("Cheapest", "cheapest", "hl-top-2", sc.VALUE_LIST_COLUMNS, cheapest_list, group="outside",
         sort="Value_Rank", ranked=True, eligible=_eligible_cheap("Value_Rank")),
     Tab("Best businesses", "best_businesses", "hl-top-3", sc.QUALITY_LIST_COLUMNS, best_business_list, group="outside",
         sort="Quality_Rank", ranked=True, eligible=_eligible_quality),
-    Tab(MARGIN_LIST, "margin_of_safety", "hl-margin", sc.MARGIN_COLUMNS, margin_list, group="outside", n=MARGIN_N,
-        sort="MoS_Order", checked=False, zero_rerun=False),
 )
 # fmt: on
 TAB = {t.name: t for t in TABS}
@@ -640,16 +635,21 @@ class Highlights:
             rows += list(zip(shown["Ticker"], [name] * len(shown), shown["Grade_Pass"], checks, strict=True))
         return pd.DataFrame(rows, columns=["Ticker", "List", "Grade_Pass", "Check_Pass"])
 
-    def places(self) -> dict[str, str]:
-        """Ticker -> "Cheap and good #4 · Compounders #2": every tab that shows the company and its row there, as the
-        index page shows it (below the grade bar last), for the company page's "Why it's here" strip."""
-        out: dict[str, list[str]] = {}
+    def places_structured(self) -> dict[str, list[dict]]:
+        """Ticker -> [{"label", "place", "panel"}]: every tab that shows the company and its row there, as the index
+        page shows it (below the grade bar last), so company pages can link back to each tab."""
+        out: dict[str, list[dict]] = {}
         for tab in TABS:
             shown = self.shown(tab.name)
             shown = shown.assign(_fails=fails(shown)).sort_values(["_fails", tab.sort], kind="stable")
             for i, ticker in enumerate(shown["Ticker"], 1):
-                out.setdefault(ticker, []).append(f"{tab.label or tab.name} #{i}")
-        return {t: " · ".join(p) for t, p in out.items()}
+                out.setdefault(ticker, []).append({"label": tab.label or tab.name, "place": i, "panel": tab.panel})
+        return out
+
+    def places(self) -> dict[str, str]:
+        """Ticker -> "Cheap and good #4 · Compounders #2": every tab that shows the company and its row there, as the
+        index page shows it (below the grade bar last), for the company page's "Why it's here" strip."""
+        return {t: " · ".join(f"{p['label']} #{p['place']}" for p in ps) for t, ps in self.places_structured().items()}
 
     def grade_pool(self) -> list[str]:
         """The companies the grading must grade: every one a tab shows, plus each industry's best ranked

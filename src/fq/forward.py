@@ -44,7 +44,7 @@ import pandas as pd
 
 from fq.fetch import PRICE_BREAK
 from fq.fx import MINOR_UNITS
-from fq.grading import BOOK, check_kind, nav_verdict, passes_shortlist
+from fq.grading import BOOK, check_kind, nav_verdict
 
 log = logging.getLogger(__name__)
 
@@ -77,9 +77,8 @@ ADDED_GLOB = "cohort_added_*.parquet"  # later additions, one file per publicati
 # None since the restart.
 LATE_PIVOTS: dict[str, pd.Timestamp] = {}
 LATE_LISTS: dict[str, pd.Timestamp] = {}
-# Lists the cohort never freezes (user's choice, Nov 29, 2026: Margin of safety is new and unmeasured; it can join
-# later through `LATE_LISTS`, with its own date).
-EXCLUDED_LISTS = frozenset({"Margin of safety"})
+# Lists the cohort never freezes (Dec 7, 2026: Margin of safety now joins the Dec 30 freeze alongside all other tabs).
+EXCLUDED_LISTS: frozenset[str] = frozenset()
 # The cohort is frozen only from the tabs saved on this day (`pipeline.forward_step`; a day keeps its last report's
 # tabs, so the last benchmark report of Dec 30 is the one frozen), at the first online run after it. Until those tabs
 # exist the site shows a placeholder (`forward_page.build_placeholder`).
@@ -147,17 +146,14 @@ def freeze_gate(grades: pd.DataFrame, path: Path) -> Path:
 
 
 def apply_gate(cohort: pd.DataFrame, gate: pd.DataFrame) -> pd.DataFrame:
-    """The cohort less the list members below the moat and management bar (the Shortlist's stricter one on its list,
-    `grading.passes_shortlist`, from the frozen grades); ungraded members and the portfolio stay.
-    `attrs["gated_out"]` counts the companies left out, `attrs["gate_date"]` is the last grade's date."""
+    """The cohort less the list members below the moat and management bar (`Passes` from the frozen grades); ungraded
+    members and the portfolio stay. `attrs["gated_out"]` counts the companies left out, `attrs["gate_date"]` is the
+    last grade's date."""
     failed = set(gate.loc[gate["Passes"].eq(False), "Ticker"])
-    strict = [passes_shortlist(m, g) for m, g in zip(gate["Moat"], gate["Management"], strict=True)]
-    failed_strict = set(gate.loc[pd.Series(strict, index=gate.index, dtype=object).eq(False), "Ticker"])
-    on_shortlist = cohort["List"].isin([SHORTLIST_COHORT, RENAMED.get(SHORTLIST_COHORT, SHORTLIST_COHORT)])
     out_rows = (
         cohort["List"].ne(PORTFOLIO_LIST)
         & ~cohort["List"].isin(LATE_LISTS)
-        & (cohort["Ticker"].isin(failed) | (on_shortlist & cohort["Ticker"].isin(failed_strict)))
+        & cohort["Ticker"].isin(failed)
     )
     out = cohort.loc[~out_rows].reset_index(drop=True)
     out.attrs["gated_out"] = cohort.loc[out_rows, "Ticker"].nunique()

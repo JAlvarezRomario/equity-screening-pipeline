@@ -140,12 +140,23 @@ document.addEventListener('DOMContentLoaded', () => {
         if (link) window.location.href = link.href;
     });
 
+    // --- Intro card: remember open/collapsed state for returning readers ---
+    const introDetails = document.querySelector('.intro-details');
+    if (introDetails) {
+        const savedIntro = store.get('fq-intro-open');
+        if (savedIntro === '0') introDetails.open = false;
+        introDetails.addEventListener('toggle', () => {
+            store.set('fq-intro-open', introDetails.open ? '1' : '0');
+        });
+    }
+
     // --- Highlights: one tab strip over the lists (all lists show without JavaScript) ---
     const tabs = document.querySelector('.tabs');
     if (tabs) {
         const card = tabs.closest('.card');
         const buttons = Array.from(tabs.querySelectorAll('[role="tab"]'));
-        const select = id => {
+        const hasPanel = id => buttons.some(b => b.dataset.panel === id);
+        const select = (id, pushHash = false) => {
             buttons.forEach(b => {
                 const on = b.dataset.panel === id;
                 b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -165,21 +176,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
             store.set('fq-tab-2', id);
+            if (pushHash && history.replaceState) {
+                try { history.replaceState(null, '', `#${id}`); } catch (e) { /* ignore */ }
+            }
         };
         buttons.forEach((b, i) => {
-            b.addEventListener('click', () => select(b.dataset.panel));
+            b.addEventListener('click', () => select(b.dataset.panel, true));
             b.addEventListener('keydown', ev => {
                 const step = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : 0;
                 if (!step) return;
                 const next = buttons[(i + step + buttons.length) % buttons.length];
-                select(next.dataset.panel);
+                select(next.dataset.panel, true);
                 next.focus();
             });
         });
+        const hashId = () => (window.location.hash || '').replace(/^#/, '');
+        const initialHash = hashId();
         const saved = store.get('fq-tab-2');
         card.classList.add('tabbed');
         tabs.hidden = false;
-        select(buttons.some(b => b.dataset.panel === saved) ? saved : buttons[0].dataset.panel);
+        if (hasPanel(initialHash)) {
+            select(initialHash, false);
+            const hl = document.getElementById('highlights');
+            if (hl) hl.scrollIntoView({behavior: 'smooth'});
+        } else {
+            select(hasPanel(saved) ? saved : buttons[0].dataset.panel, false);
+        }
+        window.addEventListener('hashchange', () => {
+            const h = hashId();
+            if (hasPanel(h)) {
+                select(h, false);
+                const hl = document.getElementById('highlights');
+                if (hl) hl.scrollIntoView({behavior: 'smooth'});
+            }
+        });
     }
 
     // --- Holdings & Watchlist: mutually exclusive switches for the whole page ---
@@ -357,10 +387,46 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (showAll) showAll.addEventListener('click', () => { ensureAllRows().then(ok => { if (ok) filterTable(); }); });
 
+    function updateWhtCounts() {
+        const on = whtOn();
+        document.querySelectorAll('.tab-count').forEach(badge => {
+            const val = on ? badge.dataset.wht0 : badge.dataset.base;
+            if (val !== undefined) badge.textContent = val;
+        });
+        document.querySelectorAll('#highlights .tab-panel').forEach(panel => {
+            const fold = panel.querySelector('details.below-bar');
+            if (fold) {
+                const rows = Array.from(fold.querySelectorAll('tbody tr'));
+                const visible = on
+                    ? rows.filter(r => r.dataset.wht0 === '1').length
+                    : rows.filter(r => r.dataset.extra !== '1').length;
+                const summary = fold.querySelector('summary');
+                if (summary) {
+                    summary.textContent = `${visible} below the moat and management bar or the check of their numbers`;
+                }
+                fold.hidden = visible === 0;
+            }
+            const cnt = panel.querySelector('.list-count');
+            if (cnt) {
+                if (!cnt.dataset.baseText) cnt.dataset.baseText = cnt.textContent;
+                if (on) {
+                    const mainTable = panel.querySelector(':scope > .list-scroll tbody');
+                    const nMain = mainTable
+                        ? Array.from(mainTable.querySelectorAll('tr')).filter(r => r.dataset.wht0 === '1').length
+                        : 0;
+                    cnt.textContent = `${nMain} zero-withholding ${nMain === 1 ? 'company' : 'companies'} shown.`;
+                } else {
+                    cnt.textContent = cnt.dataset.baseText;
+                }
+            }
+        });
+    }
+
     if (whtButton) {
         whtButton.addEventListener('click', () => {
             body.classList.toggle('wht0-mode');
             whtButton.setAttribute('aria-pressed', whtOn() ? 'true' : 'false');
+            updateWhtCounts();
             filterTable();
         });
     }

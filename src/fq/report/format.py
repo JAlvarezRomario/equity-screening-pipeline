@@ -250,6 +250,8 @@ def summary_rows(df: pd.DataFrame, columns=SUMMARY_COLUMNS, groups: bool = False
              "compounder": bool(r.get("Compounder") == True),  # noqa: E712
              "operating": bool(r.get("Financial_Mode") != True and r.get("Business_Model") != "asset_heavy"),  # noqa: E712
              "q70": bool(pd.notna(r.get("Quality_Score")) and float(r.get("Quality_Score")) >= 70.0),
+             "v70": bool(pd.notna(r.get("Value_Score")) and float(r.get("Value_Score")) >= 70.0),
+             "listed": bool(isinstance(r.get("On_Lists"), str) and r.get("On_Lists")),
              "clean": not any(r.get(f) == True for f in warn_flags),  # noqa: E712
              "wht0": bool(r.get("Dividend_WHT") == 0),
              "cells": [table_cell(r.get(col), col, spec, scale, suffix, groups) for _, col, spec, scale, suffix in columns]}

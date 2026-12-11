@@ -121,6 +121,13 @@ def _render_company_batch(args: tuple) -> None:
         # The mood line ("Cheap (Value 99)...") reads the numbers as right: left out when they may not be.
         verdict = [] if unreliable else [n for n in notes if isinstance(mood, str) and n == mood]
         groups = company_facts(row, also_skip=shown_above, counts=counts)
+        on_lists_links = None
+        raw_links = row.get("On_Lists_Links")
+        if isinstance(raw_links, str) and raw_links.strip():
+            try:
+                on_lists_links = json.loads(raw_links)
+            except ValueError:
+                on_lists_links = None
         row_df = row.to_frame().T
         page = company_tpl.render(
             ticker=ticker,
@@ -135,6 +142,7 @@ def _render_company_batch(args: tuple) -> None:
             drivers=drivers,
             history_wide=len(parse_history(row.get("DPS_Hist"))) >= charts.LONG_HISTORY_MIN_YEARS,
             on_lists=row.get("On_Lists") if isinstance(row.get("On_Lists"), str) else None,
+            on_lists_links=on_lists_links,
             verdict=verdict,
             charts=charts.company_charts_html(row_df, ticker, cfg, periods, treasury_yield=treasury_yield),
             nav_note=(

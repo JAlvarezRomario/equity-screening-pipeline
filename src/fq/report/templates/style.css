@@ -94,6 +94,7 @@ p { margin: 0.5em 0; }
 
 .container { max-width: 1400px; margin: 0 auto; padding: 2em 2em 0; }
 main { display: flex; flex-direction: column; gap: 1.5em; }
+#ai-cards { display: flex; flex-direction: column; gap: 1.5em; }
 
 /* --- Header --- */
 .site-header {
@@ -140,7 +141,9 @@ html.light .icon-moon { display: none !important; }
 .empty { color: var(--muted); font-style: italic; }
 
 /* How to read this page */
-.intro .meta { margin: -0.3em 0 1.1em; font-size: 0.92em; }
+.intro .meta { margin: 0 0 0.5em; font-size: 0.92em; }
+.intro-details { margin-top: 0; }
+.intro-summary { font-size: 1.05em; font-weight: 650; color: var(--text) !important; }
 .definitions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1em 2em; margin: 0 0 0.8em; }
 .definitions dt { font-weight: 650; display: flex; align-items: center; gap: 0.45em; }
 .definitions dd { margin: 0.2em 0 0; color: var(--muted); }
@@ -166,6 +169,12 @@ html.light .icon-moon { display: none !important; }
 }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
+.tab-count {
+  display: inline-block; margin-left: 0.45em; padding: 0.05em 0.45em; border-radius: 999px;
+  font-size: 0.78em; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted);
+}
+.tabs button[aria-selected="true"] .tab-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
 /* The List (Nov 9, 2026): the answer, its tab set apart from the others. */
 .tabs button.tab-main { font-weight: 650; color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .tabs button.tab-main[aria-selected="true"] { color: #fff; box-shadow: none; }
@@ -195,6 +204,15 @@ thead th[aria-sort="ascending"]::after { content: " \2191"; color: var(--accent)
 thead th[aria-sort="descending"]::after { content: " \2193"; color: var(--accent); }
 tbody tr:hover td { background-color: var(--accent-soft); }
 td.ticker { white-space: nowrap; font-weight: 600; }
+.ticker-pills { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 0.35em; vertical-align: middle; }
+.ticker-pills .flag-tag, .ticker-pills .held, .ticker-pills .watched { margin-left: 0; }
+.list-scroll td.ticker { white-space: normal; min-width: 110px; max-width: 190px; }
+.list-scroll .ticker-pills { display: flex; margin-left: 0; margin-top: 3px; }
+.list-scroll th:first-child, .list-scroll td:first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: inset -1px 0 var(--border);
+}
+.list-scroll thead th:first-child { z-index: 3; background: var(--surface-2); }
+.list-scroll tbody tr:hover td:first-child { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.na { color: var(--border-strong); }
 td.pos, .facts dd.pos { color: var(--pos); }

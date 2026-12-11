@@ -131,6 +131,17 @@ def test_utilities_list_holds_its_own_kind_with_debt_bounded_and_the_dividend_he
     assert sc.kind(df).eq("utility").all()
 
 
+def test_real_estate_utility_list_combines_both_kinds_in_kind_rank_order():
+    reits = _frame(5, Rank_Group="real_estate", Business_Model="asset_heavy", Owner_Yield=7.0, Interest_Coverage=3.0,
+                   NetDebt_to_EBIT=7.0)  # fmt: skip
+    utils = _frame(5, Rank_Group="utility", Business_Model="asset_heavy", Owner_Yield=9.0, Interest_Coverage=3.0,
+                   NetDebt_to_EBIT=6.0)  # fmt: skip
+    utils["Ticker"] = [f"U{i}" for i in range(5)]
+    df = pd.concat([reits, utils], ignore_index=True)
+    out = sc.real_estate_utility_list(df)
+    assert out["Ticker"].tolist() == ["U0", "T0"]  # both rank #1 in their kind; U0 breaks tie on higher Owner_Yield
+
+
 def _payers(n: int, **cols) -> pd.DataFrame:
     """Dividend payers passing every Income gate unless `cols` says: a clean 15-year record growing 4% a year (Income's
     own record, `Income_Unbroken_Years`, as well as the 5% one)."""

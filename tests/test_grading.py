@@ -368,9 +368,9 @@ def test_best_businesses_walk_down_quality_keeping_both_grades_four_and_one_abov
 def test_the_untested_pill_counts_data_holes_not_blanks_by_design():
     from fq.report import screens as sc
 
-    row = pd.Series({"Beneish_M": float("nan"), "Accruals": -2.0, "FCF_Positive_Share": 100.0,
+    row = pd.Series({"Beneish_M": float("nan"), "Accruals": float("nan"), "FCF_Positive_Share": 100.0,
                      "Gross_Margin_Held": 0.5, "Incremental_ROIC": float("nan"), "EPS_Rev_90d": float("nan")})  # fmt: skip
-    assert sc.untested(row) == ["Beneish M-score"]  # incremental ROIC and estimates may be blank by design
+    assert sc.untested(row) == ["accruals"]  # Beneish M dropped Dec 6, 2026; incremental ROIC and estimates may be blank by design
 
 
 def test_boring_businesses_asks_nothing_breaking_now(monkeypatch):

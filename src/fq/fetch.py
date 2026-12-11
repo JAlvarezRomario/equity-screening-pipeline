@@ -662,7 +662,7 @@ def fetch_ticker(ticker: str, cfg: S.Settings, rates: dict[str, float]) -> dict 
         return None
 
     currency = info.get("currency", "USD")
-    fin_currency = S.FINANCIAL_CURRENCY_OVERRIDES.get(ticker, info.get("financialCurrency", currency))
+    fin_currency = S.FINANCIAL_CURRENCY_OVERRIDES.get(ticker, info.get("financialCurrency") or currency)
     fin_rate, price_rate = fx.usd_rate(rates, fin_currency), fx.usd_rate(rates, currency)
     # A minor-unit quote (London pence): price in pence, market cap in pounds.
     cap_rate = fx.usd_rate(rates, fx.MINOR_UNITS.get(currency, (currency, 1))[0])

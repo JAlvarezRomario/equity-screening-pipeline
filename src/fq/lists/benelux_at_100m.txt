@@ -1,0 +1,69 @@
+# Dutch, Belgian and Austrian companies on Euronext Amsterdam (.AS), Euronext Brussels (.BR) and Wiener Borse (.VI) of 100 M USD
+# and more beyond every other benchmark list, primary home-country listings only. Built Dec 9, 2026 from Yahoo's screener (exchanges
+# AMS, BRU, VIE; market cap >= 100 M USD at cached EUR rate), verified by Yahoo headquarters country (Netherlands, Belgium, Austria),
+# net of every other benchmark list and of excluded_tickers.txt; one share class per company.
+# Left out: Vienna Global Market foreign cross-listings, HEIO.AS (HEIA.AS held), NRP.AS (NRP.JO), CENER.BR (CENER.AT),
+# VIO.BR (VIO.AT), TITC.BR (TITC.AT), RHIM.VI (RHIM.L), KTN.VI (KTN.DE), 1AST.VI (1AST.DE). HAL.AS kept as operating industrial
+# holding. Short records are left to the ranking. Refresh by hand.
+HAL.AS
+STR.VI
+OBS.VI
+TKA.VI
+FLU.VI
+BTS.VI
+SOLV.BR
+OBEL.BR
+FLUX.BR
+SPA.BR
+ENRGY.BR
+FAST.AS
+BKS.VI
+AMAG.VI
+SIP.BR
+EXM.BR
+BMAG.VI
+SMRX.VI
+FACC.VI
+ETS.VI
+AGR.VI
+WEHB.BR
+ROS.VI
+CPINV.BR
+FLOB.BR
+BIOG.VI
+TINC.BR
+SBO.VI
+ADKO.VI
+COMB.BR
+NEXTA.BR
+IBAB.BR
+ASCE.BR
+HOMI.BR
+VAN.BR
+MTLS.BR
+DECB.BR
+SEM.VI
+BHD.VI
+MOUR.BR
+CFEB.BR
+CAMB.BR
+FAA.VI
+EVS.BR
+ECONB.BR
+MAN.VI
+4X0.VI
+FKA.VI
+IMMO.BR
+ROCK.BR
+BPOST.BR
+ZAG.VI
+ROU.BR
+QRF.BR
+WEB.BR
+TEXF.BR
+BNB.BR
+INCLU.BR
+HYL.BR
+HRX5.VI
+UBS.VI
+ONTEX.BR

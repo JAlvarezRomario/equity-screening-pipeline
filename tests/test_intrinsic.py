@@ -466,7 +466,10 @@ def test_the_list_shows_at_most_twenty_with_the_rate_and_the_terminal_growth(mon
         pd.DataFrame({"Ticker": names, "MoS": np.arange(30.0) - 2, "MoS_Low": 1.0, "IV_Trap": "none"}), hl.MARGIN_N
     )
     assert len(out) == 20 and (out["MoS"] > 0).all()
-    assert {"IV_Rate", "IV_Growth"} <= {c[1] for c in sc.MARGIN_COLUMNS}
+    from fq.report import value_line
+
+    assert "IV_Rate" in {c[1] for c in sc.MARGIN_COLUMNS}
+    assert "terminal growth 2.0%" in str(value_line.svg(10.0, 20.0, 18.0, spread=11.0, growth=2.0))
     data = json.dumps(_data(growth_terminal=9.0))
     got = intrinsic.add_margin(_frame(), _stored(Data_1=data, Data_2=data)).iloc[0]
     assert got["IV_Growth"] == 2.0  # as used: a figure above the cap is the cap

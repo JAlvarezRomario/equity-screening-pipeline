@@ -77,9 +77,10 @@
   </aside>
 </section>
 
-{% if on_lists or verdict %}
+{% if on_lists or on_lists_links or verdict or grade or checks or value %}
 <section class="card why-here" aria-label="Why it is on the site">
-  {% if on_lists %}<p><span class="label">On the lists</span> {{ on_lists }}</p>{% endif %}
+  {% if on_lists_links %}<p><span class="label">On the lists</span> {% for item in on_lists_links %}<a href="../index.html#{{ item.panel }}">{{ item.label }} #{{ item.place }}</a>{% if not loop.last %} &middot; {% endif %}{% endfor %}</p>{% elif on_lists %}<p><span class="label">On the lists</span> {{ on_lists }}</p>{% endif %}
+  {% if grade or checks or value %}<p class="why-note"><span class="label">AI review</span> {% if grade %}Moat {{ grade.moat }} &middot; Mgmt {{ grade.mgmt }}{% endif %}{% for c in checks %}{% if grade or not loop.first %} &middot; {% endif %}{{ c.title }}: {{ c.verdict }}{% endfor %}{% if value %}{% if grade or checks %} &middot; {% endif %}MoS {{ value.mos }}{% endif %} &mdash; <a href="#ai-cards">Jump to details &darr;</a></p>{% endif %}
   {% for v in verdict %}<p class="why-note">{{ v }}</p>{% endfor %}
 </section>
 {% endif %}
@@ -159,9 +160,12 @@
   {% if charts.long_history and not history_wide %}{{ history_card() }}{% endif %}
 </div>
 
+{% if value or checks or grade %}
+<div id="ai-cards">
 {% if value %}
 <section class="card value-card" aria-label="Intrinsic value">
   <h2 class="chart-title">Intrinsic value <span>per share, US dollars, AI estimate</span></h2>
+  {% if value.pre_checklist %}<p class="muted">Estimated before the value-trap checklist was added; not eligible for the Margin of safety list until refreshed.</p>{% endif %}
   <p class="check-headline">Margin of safety {{ value.mos }} against the lower of two estimates, {{ value.one }} and a sceptic's {{ value.two }} (spread {{ value.spread }}{% if value.wide %}, a wide range{% endif %}), discounted at {{ value.rate }}.</p>
   <div class="vline-wrap">{{ value.svg }}</div>
   <p class="muted vline-legend"><span class="vl-key vl-key-0"></span> price with 0% margin of safety <span class="vl-key vl-key-30"></span> with 30% <span class="vl-key vl-key-band"></span> the two estimates <span class="vl-key vl-key-dot"></span> today's price</p>
@@ -238,6 +242,8 @@
   {% endif %}
   <p class="muted grade-detail">{{ grade.detail }} Written by an AI model (Gemini) from its own knowledge and this page's figures; it can be wrong or out of date. Shown, never scored.</p>
 </section>
+{% endif %}
+</div>
 {% endif %}
 
 {% if holders %}
