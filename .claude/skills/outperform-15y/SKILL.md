@@ -193,8 +193,8 @@ All commands run from the project root.
    peers' price / owner earnings and price / NAV today (P10 / P50 / P90) next to the exit multiples you chose blind;
    the Value score and ranks; and the site lists it is on. If the cross-check is far from your base case, say so in
    the memo and why; do not change the appraisal.
-   The bar: base ≥ max(S&P base + 4, 10%) + the country's sovereign spread over the US; bear ≥ max(S&P base − 1,
-   6%) + the same spread. P(beat) is measured against that bar. A live price more than 25% from the stored one is
+   The bar: base ≥ max(S&P base + 4, 10%) + the country's sovereign spread over the US; bear ≥ max(S&P bear, 4%) +
+   the same spread (the stock's P10 against the index's P10). P(beat) is measured against the base bar. A live price more than 25% from the stored one is
    flagged `split_suspected`: settle it before trusting the verdict.
    - **OUTPERFORM CANDIDATE**: the gates pass, base ≥ the bar and bear ≥ the floor (on the governing lens).
    - **WATCH**: the business passes, but the price is above the maximum buy price. The memo gives that price.
@@ -211,7 +211,9 @@ from the S&P 500, P(beat the bar), price / maximum buy price, pending.
   `summary.md` and `outperform_candidates.md` (every company passing the bar, and why) from the reveals.
 - `history.py refresh [--exclude T ...]` re-reveals prior OUTPERFORM CANDIDATE and WATCH tickers at today's price,
   each on its own set; never re-appraises, never touches REJECTs. A flip marked "split suspected" is not a promotion
-  until the per-share figures are checked.
+  until the per-share figures are checked. `--regate` also re-reveals each REJECT held back only by a Year-10 fail
+  written before the durability gate (Dec 11, 2026), recomputing that gate from the same locked figures (`reveal.py
+  --regate`; the appraisal is not edited and its verdict is marked "re-gated").
 - `history.py report --batch T1 T2 ...` prints the new batch beside every active OUTPERFORM CANDIDATE.
 
 ## Memo template

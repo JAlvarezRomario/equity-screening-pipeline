@@ -59,3 +59,75 @@ def test_refresh_uses_each_tickers_set_and_flags_split(tmp_history, monkeypatch)
     assert sorted(calls) == [("AAA", "portfolio"), ("BBB", "benchmark")]  # never the REJECT
     assert flips == [("AAA", "WATCH", "OUTPERFORM CANDIDATE", True)]
     assert "split suspected" in history.SUMMARY_MD.read_text(encoding="utf-8")
+
+
+def test_refresh_regate_reveals_only_old_year10_rejects(tmp_history, monkeypatch):
+    gates = {"OLD": {"forensic": "pass", "business": "pass", "year10": "fail"},
+             "BIZ": {"forensic": "pass", "business": "fail", "year10": "fail"},
+             "NEW": {"forensic": "pass", "business": "pass", "year10": "fail"}}  # fmt: skip
+    for t, g in gates.items():
+        _reveal(tmp_history, t, "REJECT", "benchmark")
+        when = "2026-12-11T10:00:00Z" if t == "NEW" else "2026-12-10T12:00:00Z"
+        (tmp_history / f"{t}_appraisal.json").write_text(json.dumps({"ticker": t, "written_at": when, "gates": g}))
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd[2], "--regate" in cmd))
+        return type("P", (), {"returncode": 0, "stderr": ""})()
+
+    monkeypatch.setattr(history.subprocess, "run", fake_run)
+    history.refresh(set())
+    assert calls == []  # without --regate, REJECTs are never refreshed
+    history.refresh(set(), regate=True)
+    assert calls == [("OLD", True)]
+
+
+def test_outperform_md_includes_high_prob_watch_grades_model_and_risks(tmp_history):
+    import pandas as pd
+
+    data_dir = history.ROOT / "data"
+    data_dir.mkdir(parents=True)
+    pd.DataFrame([{"Ticker": "W_HI", "Moat": 3.5, "Management": 4.0}]).to_parquet(
+        data_dir / "grades.parquet", index=False
+    )
+
+    def _write_case(t: str, verdict: str, p_edge: float) -> None:
+        (tmp_history / f"{t}_appraisal.json").write_text(
+            json.dumps({
+                "ticker": t,
+                "set": "benchmark",
+                "written_at": "2026-12-11",
+                "thesis": f"{t} business model summary.",
+                "risks": [f"{t} main risk one", f"{t} main risk two"],
+            }),
+            encoding="utf-8",
+        )
+        (tmp_history / f"{t}_reveal.json").write_text(
+            json.dumps({
+                "ticker": t,
+                "set": "benchmark",
+                "verdict": verdict,
+                "company_irr": {"base": 12.5, "bear": 5.5},
+                "sp500_irr": {"base": 6.96},
+                "p_edge": p_edge,
+                "price_usd": 10.0,
+                "max_buy_price_usd": 9.5,
+                "price_to_max": 1.05,
+                "target_irr": 10.96,
+                "bear_floor_irr": 6.0,
+            }),
+            encoding="utf-8",
+        )
+
+    _write_case("W_HI", "WATCH", 0.62)
+    _write_case("W_LO", "WATCH", 0.50)
+    _write_case("REJ", "REJECT", 0.70)
+
+    history.sync()
+    md = history.OUTPERFORM_MD.read_text(encoding="utf-8")
+    assert "W_HI" in md
+    assert "W_LO" not in md
+    assert "REJ" not in md
+    assert "3.50/5" in md and "4/5" in md
+    assert "W_HI business model summary." in md
+    assert "W_HI main risk one" in md

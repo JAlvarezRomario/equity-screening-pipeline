@@ -48,9 +48,24 @@ def test_lock_reappraise_is_recorded_and_sticks():
 
 
 def test_bar_floor_and_spread():
-    assert reveal.bar(6.96, 0.0) == pytest.approx((10.96, 6.0))  # today: the 6% floor binds, by 0.04
-    assert reveal.bar(3.0, 0.0) == pytest.approx((10.0, 6.0))  # the absolute floors bind
-    assert reveal.bar(6.96, 2.5) == pytest.approx((13.46, 8.5))
+    assert reveal.bar(6.96, 4.08, 0.0) == pytest.approx((10.96, 4.08))  # the bear case against the index's bear case
+    assert reveal.bar(3.0, 1.0, 0.0) == pytest.approx((10.0, 4.0))  # the absolute floors bind
+    assert reveal.bar(6.96, 4.08, 2.5) == pytest.approx((13.46, 6.58))
+
+
+def test_regate_only_old_written_fails():
+    old = {**_app(4.0, bear_g=0.0, written="fail"), "written_at": "2026-12-10T12:00:00Z"}  # base 1.15x, bear 0.78x
+    assert reveal.regatable(old)
+    assert reveal.year10_checks(old, ["earnings"])[0] == "fail"  # without --regate the written fail stands
+    assert reveal.year10_checks(old, ["earnings"], regate=True)[0] == "pass"
+    new = {**old, "written_at": "2026-12-11T10:00:00Z"}  # written under the durability gate: its fail is judgement
+    assert not reveal.regatable(new)
+    assert reveal.year10_checks(new, ["earnings"], regate=True)[0] == "fail"
+
+
+def test_regate_keeps_a_computed_fail():
+    old = {**_app(0.0, written="fail"), "written_at": "2026-12-10"}  # flat in dollars: 0.78x real, a fail today too
+    assert reveal.year10_checks(old, ["earnings"], regate=True)[0] == "fail"
 
 
 def test_year10_computed_overrides_written_pass():

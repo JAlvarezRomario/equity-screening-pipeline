@@ -5,7 +5,8 @@
 Reads output/analyses/.work/<TICKER>_appraisal.json (written blind, from the dossier), fetches the latest live price
 in US dollars from Yahoo Finance (falling back to the pipeline's stored price if offline, or with `--stored-price`),
 and works out the 15-year IRR of each case against the S&P 500's (`returns.py`, one engine), the
-chance of beating the index by the bar (`bar()`: MARGIN points plus the country spread), the highest price that still does, and a verdict. The pipeline's
+chance of beating the index by the bar (`bar()`: MARGIN points plus the country spread; the bear case against the
+index's bear case), the highest price that still does, and a verdict. The pipeline's
 own AI values and margin of safety are shown last, as a cross-check only. Saves <TICKER>_reveal.json beside it.
 The appraisal is never to be edited after this has run (the reveal records its hash).
 """
@@ -29,9 +30,11 @@ ROOT = Path(__file__).resolve().parents[4]
 SKILL = Path(__file__).resolve().parents[1]
 WORK = ROOT / "output" / "analyses" / ".work"
 MARGIN = 4.0  # points a year over the S&P 500 base case (user, Dec 10, 2026)
-BEAR_SLACK = 1.0  # the bear case may fall this far below the S&P 500 base case ("roughly match the index")
 MIN_TARGET = 10.0  # absolute floors under the bar, should the index ever be priced for a low return (user, Dec 11, 2026)
-MIN_FLOOR = 6.0
+MIN_FLOOR = 4.0  # the bear case is held to the S&P 500's bear case, P10 against P10 (user, Dec 11, 2026)
+# The Year-10 gate became a durability gate (1.0x / 0.7x, from 1.5x / 0.85x) at this time; a "fail" written before it
+# was judged on the old rule, and `--regate` recomputes it from the same locked figures (user, Dec 11, 2026).
+DURABILITY_GATE_AT = pd.Timestamp("2026-12-11T07:44:25Z")
 STALE_DAYS = 7
 SP_STALE_DAYS = 92
 CROSS = ["Ticker", "IV", "IV_Low", "IV_High", "IV_Rate", "MoS", "MoS_Low", "IV_Trap", "IV_Trap_Reason", "On_Lists",
@@ -189,11 +192,19 @@ def _finite(v):
     return v
 
 
-def bar(sp_base: float, spread: float) -> tuple[float, float]:
+def bar(sp_base: float, sp_bear: float, spread: float) -> tuple[float, float]:
     """The target for the base case and the floor for the bear case, % a year: S&P base + MARGIN (at least
-    MIN_TARGET) and S&P base - BEAR_SLACK (at least MIN_FLOOR), each plus the country's sovereign spread over the US
-    (`fq.universe.sovereign_spread`, the hurdle the Margin of safety list also adds; user, Dec 11, 2026)."""
-    return max(sp_base + MARGIN, MIN_TARGET) + spread, max(sp_base - BEAR_SLACK, MIN_FLOOR) + spread
+    MIN_TARGET) and the S&P 500's own bear case (at least MIN_FLOOR), each plus the country's sovereign spread over
+    the US (`fq.universe.sovereign_spread`, the hurdle the Margin of safety list also adds). The bear case is the
+    stock's P10, so it is held to the index's P10, not to its median (user, Dec 11, 2026)."""
+    return max(sp_base + MARGIN, MIN_TARGET) + spread, max(sp_bear, MIN_FLOOR) + spread
+
+
+def regatable(app: dict) -> bool:
+    """An appraisal written before the durability gate, with its Year-10 gate written as a fail: that fail was judged
+    against 1.5x / 0.85x, so `--regate` may replace it with the gate computed from the same locked figures."""
+    at = pd.to_datetime(app.get("written_at"), errors="coerce", utc=True)
+    return app["gates"].get("year10") == "fail" and pd.notna(at) and at < DURABILITY_GATE_AT
 
 
 def lock(prev: dict | None, sha: str, reappraise: bool) -> dict:
@@ -214,10 +225,14 @@ def lock(prev: dict | None, sha: str, reappraise: bool) -> dict:
     return out
 
 
-def year10_checks(app: dict, gov: list[str]) -> tuple[str, list[str], dict]:
+def year10_checks(app: dict, gov: list[str], regate: bool = False) -> tuple[str, list[str], dict]:
     """The Year-10 gate as computed on each governing lens, against the one written. A computed "fail" overrides a
-    written "pass"; within the tolerance ("near") the written gate stands. Returns (gate, warnings, detail)."""
+    written "pass"; within the tolerance ("near") the written gate stands. With `regate` and an appraisal written
+    under the old rule (`regatable`), the written fail is set aside and "near" counts as a pass (the rule's "about").
+    Returns (gate, warnings, detail)."""
     written = app["gates"].get("year10")
+    if regate and regatable(app):
+        written = "pass"
     detail, warns, failed = {}, [], False
     for name in gov:
         status, m = returns.year10_gate(returns.lens(app, name), app["us_inflation_pct"])
@@ -239,6 +254,9 @@ def main() -> None:
     )
     ap.add_argument("--reappraise", action="store_true",
                     help="Accept an appraisal that changed after its reveal; recorded as edited_after_reveal.")  # fmt: skip
+    ap.add_argument("--regate", action="store_true",
+                    help="For an appraisal written before the durability gate whose Year-10 was written as a fail: "
+                         "recompute that gate from the same locked figures under today's rule; recorded as regated.")  # fmt: skip
     a = ap.parse_args()
     t = a.ticker.strip().upper()
     path = WORK / f"{t}_appraisal.json"
@@ -283,7 +301,7 @@ def main() -> None:
     from fq.universe import sovereign_spread
 
     spread = sovereign_spread(row.get("country"))
-    target, floor = bar(sp_irr["base"], spread)
+    target, floor = bar(sp_irr["base"], sp_irr["bear"], spread)
     edge = target - sp_irr["base"]  # the simulated edge is the bar: 4 points plus the spread (or more at the floor)
     res = {}
     for name in returns.LENSES:
@@ -305,7 +323,8 @@ def main() -> None:
     p_beat = min(res[n]["simulation"]["p_beat"] for n in gov)
     caps = [res[n]["max_buy_price_usd"] for n in gov]
     p_max = math.nan if any(math.isnan(c) for c in caps) else min(caps)  # a lens no price satisfies: none
-    y10, y10_warns, y10_detail = year10_checks(app, gov)
+    regated = bool(a.regate and regatable(app))
+    y10, y10_warns, y10_detail = year10_checks(app, gov, regate=regated)
     gates = {**app["gates"], "year10": y10}
     gates_failed = [g for g, v in gates.items() if v == "fail"]
 
@@ -345,6 +364,7 @@ def main() -> None:
            "appraisal_sha256": sha, **locked, "price_usd": price, "price_at": str(price_at),
            "price_jump_pct": None if math.isnan(jump) else round(jump * 100, 1), "split_suspected": split_suspected,
            "sovereign_spread_pct": spread, "year10": y10_detail, "year10_overridden": bool(y10_warns),
+           "regated": regated, "year10_written": app["gates"].get("year10"),
            "price_source": price_source, "stored_price_usd": stored_price,
            "currency": row.get("currency"), "market_cap_usd_bn": _num(row.get("Market Cap")),
            "owner_yield_pipeline_pct": _num(row.get("Owner_Yield")),
@@ -404,11 +424,13 @@ def main() -> None:
             + " / ".join(f"{v:.1f}%" for v in r["exit_sensitivity"].values())
         )
     print(f"\nBar: base >= {target:.2f}% (max(S&P base + {MARGIN:g}, {MIN_TARGET:g}) + country spread {spread:.2f}), "
-          f"bear >= {floor:.2f}% (max(S&P base - {BEAR_SLACK:g}, {MIN_FLOOR:g}) + spread)")  # fmt: skip
+          f"bear >= {floor:.2f}% (max(S&P bear, {MIN_FLOOR:g}) + spread)")  # fmt: skip
     for name, d in y10_detail.items():
         print(f"Year-10 ({name}, computed): base {d['base']:.2f}x, bear {d['bear']:.2f}x real USD: {d['status']}")
     for w in y10_warns:
         print(f"** {w} **")
+    if regated:
+        print(f"** Re-gated: the Year-10 fail was written under the old 1.5x / 0.85x rule; today's gives {y10} **")
     if locked["edited_after_reveal"]:
         print("** This appraisal was changed after an earlier reveal (--reappraise): recorded, and the memo must say so **")
     print(f"VERDICT: {verdict} ({why}); P(beat by >= {edge:.3g}) {p_edge:.0%}, max buy price ${p_max:,.4g}")

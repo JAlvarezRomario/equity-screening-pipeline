@@ -18,9 +18,14 @@ flows, which is the same identity without the approximation.
 The index's 15-year return is computed from today's starting point (`sp500.json`), not from its past record. At the
 Nov 25, 2026 inputs (P/E 24.5, yield 1.4%) the bear, base and bull cases give 4.3%, 7.2% and 9.1% before
 withholding, and about 4.1%, 7.0% and 8.9% after the 15% a foreign holder bears in a UCITS fund.
-- **Base ≥ max(S&P base + 4, 10%) + country spread; bear ≥ max(S&P base − 1, 6%) + country spread** (`reveal.bar`).
+- **Base ≥ max(S&P base + 4, 10%) + country spread; bear ≥ max(S&P bear, 4%) + country spread** (`reveal.bar`).
   It moves with the index and still asks for a wide edge (+4 points a year is about 1.75x the wealth after 15
   years). The absolute floors bind only if the index is ever priced for a low return.
+- **The bear case against the index's bear case** (user, Dec 11, 2026). The bear case is the stock's P10, so it is
+  held to the index's P10 (4.1% at the Nov 25 inputs), not to its median less a point (about 6%), which asked the
+  stock's bad decade to match the index's ordinary one. The edge is still demanded where it belongs, in the base
+  case, and P(beat) shows how much of the spread clears it. Under the old floor it fixed the maximum buy price in
+  110 of 113 reveals, and 13 businesses that cleared the base bar failed only there.
 - The country spread is the sovereign's default spread over the US (`fq.universe.sovereign_spread`, the same hurdle
   the site's Margin of safety list adds). Withholding and FX drift are already in the cash flows; the spread prices
   the remaining risk of owning a company under a weaker state (expropriation, capital controls, a lost decade).

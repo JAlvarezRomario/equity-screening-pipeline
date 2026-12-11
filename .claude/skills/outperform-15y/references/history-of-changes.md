@@ -69,6 +69,15 @@ user's case of $9.00 (Blue Creek at full run-rate, demand holding) it was 6.3%, 
 - **Validation** of ranges (payout as a fraction, positive exits, withholding 0–60%).
 - **Split guard** in `refresh`: a flip on a suspected split is flagged, not taken as a promotion; each ticker is
   refreshed on its own set.
+- **The bear floor** (user's choice, same day): bear ≥ max(S&P bear, 4%) + spread, from max(S&P base − 1, 6%) +
+  spread. Of 174 reveals, 13 cleared the base bar and failed only the bear floor (HUMAN.BK by 0.07 points, 2161.HK by
+  0.18); the floor bound the maximum buy price in 110 of 113 non-rejects. P10 is now compared with P10.
+- **Re-gate** (user's choice, same day): `reveal.py --regate` and `history.py refresh --regate` recompute the
+  Year-10 gate of appraisals written before the durability gate (written fail under 1.5x / 0.85x) from the same
+  locked figures; no appraisal is edited. Simulated on the stored reveals: 25 of 40 such REJECTs leave REJECT
+  (0837.HK to OUTPERFORM CANDIDATE, the rest to WATCH under the old floor). 1830.HK, BBWI and YB stay rejected on the
+  bear's 0.7x, which the user kept even where the bear IRR clears the floor: the IRR rests on the exit multiple, the
+  gate does not. With both changes, 13 OUTPERFORM CANDIDATEs instead of 1 and 36 REJECTs instead of 61.
 - **Growth capex**: the pipeline's `Growth_Capex_Owner` is 0 (not NaN) both when it found no growth and when it could
   not judge; the dossier now adds capex above D&A only where it could not judge (cyclicals, other models, no D&A).
 - **screen-outperform**: `NAV_to_Price` is stored in percent and was read as a ratio, which shut the NAV arm;
