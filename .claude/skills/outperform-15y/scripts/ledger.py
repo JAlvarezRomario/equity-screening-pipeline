@@ -1,0 +1,308 @@
+"""Accountability for outperform-15y (Dec 12, 2026): an append-only record of every reveal, the method version each one
+was made under, and three diagnostics that need no price returns (the user judges the method by logic, not returns).
+
+- `append` / `backfill`: `output/analyses/ledger.jsonl`, one line per reveal, never rewritten. A refresh adds a line; it
+  never changes an earlier one, so what was claimed, at what price and under which method, stays on record.
+- `method_version`: a short hash of what decides a verdict (the engine, the bar, the index's scenarios, SKILL.md and
+  method.md). Verdicts are compared only within one version.
+- `noise`: how far apart two blind appraisals of one company land, from the reveals already stored (the skill's value
+  at the bar against the pipeline's two AI passes); it sets the winner's-curse shrinkage the reveal prints.
+- `leak`: whether the blind numbers track the hidden price (partial correlation, controls for what the dossier shows).
+- `calibrate`: per-share owner earnings (or NAV) reported since a reveal against the bands it predicted.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[4]
+SKILL = Path(__file__).resolve().parents[1]
+ANALYSES = ROOT / "output" / "analyses"
+WORK = ANALYSES / ".work"
+LEDGER = ANALYSES / "ledger.jsonl"
+PATH_YEARS = 5  # the predicted per-share path stored at each reveal, for `calibrate`
+MAX_SHRINK = 0.9
+
+
+def method_version() -> str:
+    """Twelve hex characters over the engine, the bar and the written method (line endings normalised)."""
+    import reveal  # same folder
+
+    h = hashlib.sha256()
+    for f in (SKILL / "scripts" / "returns.py", SKILL / "SKILL.md", SKILL / "references" / "method.md"):
+        h.update(f.read_bytes().replace(b"\r\n", b"\n"))
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    h.update(json.dumps([reveal.MARGIN, reveal.MIN_TARGET, reveal.MIN_FLOOR, sp.get("scenarios"), sp.get("wht_pct")],
+                        sort_keys=True).encode())  # fmt: skip
+    return h.hexdigest()[:12]
+
+
+def entry(rev: dict, source: str = "reveal") -> dict:
+    """The ledger line for one reveal: what was claimed, at what price, under which method."""
+    return {"ticker": rev.get("ticker"), "set": rev.get("set"), "logged_at": datetime.now().isoformat(timespec="seconds"),
+            "source": source, "revealed_at": rev.get("revealed_at"), "method_version": rev.get("method_version"),
+            "appraisal_sha256": rev.get("appraisal_sha256"), "edited_after_reveal": bool(rev.get("edited_after_reveal")),
+        "reappraise_reason": rev.get("reappraise_reason"),
+            "regated": bool(rev.get("regated")), "price_usd": rev.get("price_usd"), "price_at": rev.get("price_at"),
+            "verdict": rev.get("verdict"), "company_irr": rev.get("company_irr"), "target_irr": rev.get("target_irr"),
+            "bear_floor_irr": rev.get("bear_floor_irr"), "p_edge": rev.get("p_edge"),
+            "p_edge_shrunk": (rev.get("shrunk") or {}).get("p_edge"), "max_buy_price_usd": rev.get("max_buy_price_usd"),
+            "path": rev.get("path")}  # fmt: skip
+
+
+def append(rev: dict, source: str = "reveal", path: Path | None = None) -> None:
+    """Add one line. The file is only ever appended to."""
+    path = path or LEDGER  # read at call time, so a patched `LEDGER` holds
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry(rev, source), default=str) + "\n")
+
+
+def read(path: Path | None = None) -> list[dict]:
+    path = path or LEDGER
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def backfill(path: Path | None = None) -> int:
+    """Seed the ledger from the reveals on disk, once (lines marked `backfill`: the latest kept state of each reveal,
+    which for a refreshed ticker is not its first price). Does nothing when the ledger already has lines."""
+    path = path or LEDGER
+    if read(path):
+        return 0
+    n = 0
+    for p in sorted(WORK.glob("*_reveal.json")):
+        try:
+            append(json.loads(p.read_text(encoding="utf-8")), "backfill", path)
+            n += 1
+        except (OSError, ValueError):
+            continue
+    return n
+
+
+def first_reveal(prev: dict | None, current: dict) -> dict:
+    """The first claim on record for a ticker, kept through refreshes and re-appraisals. A reveal written before this
+    field existed passes on its own figures, marked not exact (a refresh may already have replaced its price)."""
+    if prev and isinstance(prev.get("first_reveal"), dict):
+        return prev["first_reveal"]
+    src = prev or current
+    keep = ("revealed_at", "price_usd", "verdict", "company_irr", "target_irr", "p_edge", "max_buy_price_usd")
+    return {**{k: src.get(k) for k in keep}, "exact": prev is None}
+
+
+# ---- predicted per-share path ----
+
+
+def predicted_path(view: dict, price_usd: float, years: int = PATH_YEARS) -> dict[str, list[float]]:
+    """Owner earnings (or NAV) per share in USD for years 1..`years` under bear, base and bull, as the engine sees them
+    at this price (buybacks included). The per-share figure is the cash flow before payout and withholding, recovered
+    from `returns.flows` with payout 1 and no exit."""
+    import returns
+
+    paid = returns.effective_price(view, price_usd)
+    out = {}
+    for name in returns.CASES:
+        c = {**view["cases"][name], "payout": 1.0}  # the exit lands in year 15, outside the stored years
+        oe0 = c.get("oe_ps0_usd", view["oe_ps0_usd"])
+        cash = returns.flows(c, oe0, view.get("fx_drift_pct", 0.0), 0.0, paid)
+        out[name] = [round(x, 6) for x in cash[:years]]
+    return out
+
+
+# ---- noise and the winner's curse ----
+
+
+def _mad_sd(xs: list[float]) -> float:
+    """A robust standard deviation (1.4826 x the median absolute deviation)."""
+    xs = sorted(x for x in xs if isinstance(x, (int, float)) and math.isfinite(x))
+    if len(xs) < 8:
+        return math.nan
+    med = xs[len(xs) // 2]
+    dev = sorted(abs(x - med) for x in xs)
+    return 1.4826 * dev[len(dev) // 2]
+
+
+def _reveals() -> list[dict]:
+    out = []
+    for p in sorted(WORK.glob("*_reveal.json")):
+        try:
+            out.append(json.loads(p.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def noise(reveals: list[dict] | None = None) -> dict:
+    """How far one blind appraisal's value per share lands from another's, in log points, from the stored reveals.
+
+    The skill's value is its base case's price at the bar (`max_price_base_usd`, earnings lens); the pipeline's two AI
+    passes give a value each (`base_guarded`, or their own base). The disagreement between the skill and a pass,
+    measured about its median (the two discount at different rates, a constant offset that drops out), is split
+    equally between the two methods: sd_skill = sd(log skill / pass) / sqrt(2). The two AI passes agree far more
+    closely with each other (`sd_log_value_ai_pair`), but they share their input, their model and their method, so that
+    agreement says little about the error of either; it is reported, not used."""
+    reveals = _reveals() if reveals is None else reveals
+    ai_pairs, skill_vs = [], []
+    for r in reveals:
+        skill = ((r.get("lenses") or {}).get("earnings") or {}).get("max_price_base_usd")
+        passes = (r.get("pipeline_cross_check") or {}).get("ai_passes") or []
+        vals = []
+        for p in passes:
+            v = p.get("base_guarded") if isinstance(p.get("base_guarded"), (int, float)) else p.get("base")
+            vals.append(v if isinstance(v, (int, float)) and v > 0 else None)
+        if len(vals) == 2 and all(vals):
+            ai_pairs.append(math.log(vals[0] / vals[1]))
+        if isinstance(skill, (int, float)) and skill > 0:
+            skill_vs += [math.log(skill / v) for v in vals if v]
+    sd_skill_ai = _mad_sd(skill_vs)
+    return {"sd_log_value_skill": sd_skill_ai / math.sqrt(2), "sd_log_value_ai_pair": _mad_sd(ai_pairs),
+            "n_pairs": len(ai_pairs), "n_skill": len(skill_vs)}  # fmt: skip
+
+
+def cohort_excess(reveals: list[dict] | None = None) -> tuple[float, float, int]:
+    """The median and the robust spread of (base IRR - bar) across the stored reveals that cleared their gates."""
+    reveals = _reveals() if reveals is None else reveals
+    xs = []
+    for r in reveals:
+        co, t = r.get("company_irr") or {}, r.get("target_irr")
+        if r.get("verdict") != "REJECT" and isinstance(co.get("base"), (int, float)) and isinstance(t, (int, float)):
+            xs.append(co["base"] - t)
+    xs = sorted(x for x in xs if math.isfinite(x))
+    if len(xs) < 8:
+        return math.nan, math.nan, len(xs)
+    return xs[len(xs) // 2], _mad_sd(xs), len(xs)
+
+
+def shrink(view: dict, price: float, base_irr: float, target: float, sd_log_value: float,
+           median_excess: float, sd_excess: float) -> dict:  # fmt: skip
+    """The winner's-curse correction. A value error of `sd_log_value` in log points moves the base IRR as a price error
+    of the same size would; its square over the cohort's spread of (base - bar) is the share of that spread that is
+    noise, and the base IRR's excess over the bar is pulled toward the cohort's median by that share. Returns the
+    shrunk base IRR, the shrink factor and the price at which the base case returns it (for the shrunk P(beat))."""
+    import returns
+
+    if any(math.isnan(x) for x in (sd_log_value, median_excess, sd_excess, base_irr)) or sd_excess <= 0:
+        return {}
+    up = returns.case_irr(view, "base", price * math.exp(-sd_log_value))
+    down = returns.case_irr(view, "base", price * math.exp(sd_log_value))
+    sd_irr = (up - down) / 2
+    if not math.isfinite(sd_irr):
+        return {}
+    k = min(sd_irr**2 / sd_excess**2, MAX_SHRINK)
+    excess = base_irr - target
+    shrunk = base_irr - k * (excess - median_excess)
+    return {"k": round(k, 3), "sd_irr": round(sd_irr, 2), "base_irr": shrunk,
+            "price_equivalent": returns.max_price(view, shrunk, "base")}  # fmt: skip
+
+
+# ---- leak ----
+
+
+def _partial_corr(y, x, controls) -> float:
+    import numpy as np
+
+    X = np.column_stack([np.ones(len(y)), controls])
+    ry = y - X @ np.linalg.lstsq(X, y, rcond=None)[0]
+    rx = x - X @ np.linalg.lstsq(X, x, rcond=None)[0]
+    return float(np.corrcoef(ry, rx)[0, 1])
+
+
+def leak(only: str | None = None) -> dict:
+    """Do the blind numbers track the hidden price? The partial correlation of the base exit multiple, and of the base
+    growth, with log(price / start) at the reveal, holding constant what the dossier shows (moat, Quality score,
+    ROIC, the recorded per-share growth; for the exit also the growth chosen). Near 0: blind. Well above 0: the price
+    (or the fame that goes with it) reaches the numbers, from the model's memory or from the name. `only`:
+    `anonymous` or `named` appraisals (by the appraisal's `anonymous_numbers`)."""
+    import numpy as np
+    import pandas as pd
+
+    rows = []
+    for r in _reveals():
+        t = r.get("ticker")
+        try:
+            a = json.loads((WORK / f"{t}_appraisal.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        e = (r.get("lenses") or {}).get("earnings") or {}
+        if not isinstance(a.get("cases"), dict) or not e.get("price_to_start"):
+            continue
+        anon = isinstance(a.get("anonymous_numbers"), dict)
+        if (only == "anonymous" and not anon) or (only == "named" and anon):
+            continue
+        b = a["cases"]["base"]
+        src = a["anonymous_numbers"]["cases"]["base"] if anon and only == "anonymous" else b
+        rows.append({"Ticker": t, "lp": math.log(max(e["price_to_start"], 1e-3)), "exit": src["exit_multiple"],
+                     "g": (src["g1_5"] + src["g6_10"] + src["g11_15"]) / 3})  # fmt: skip
+    if len(rows) < 20:
+        return {"n": len(rows), "exit": math.nan, "growth": math.nan}
+    d = pd.DataFrame(rows)
+    rk = pd.read_parquet(ROOT / "data" / "ranked_benchmark.parquet",
+                         columns=["Ticker", "Quality_Score", "ROIC_Norm", "Per_Share_Compounding"])  # fmt: skip
+    g = pd.read_parquet(ROOT / "data" / "grades.parquet", columns=["Ticker", "Moat"]).drop_duplicates(
+        "Ticker", keep="last"
+    )
+    d = d.merge(rk, on="Ticker", how="left").merge(g, on="Ticker", how="left")
+    d["Moat"] = d["Moat"].fillna(d["Moat"].median())
+    d = d.dropna(subset=["Quality_Score", "ROIC_Norm", "Per_Share_Compounding", "Moat"])
+    base = d[["Quality_Score", "ROIC_Norm", "Per_Share_Compounding", "Moat"]].to_numpy(float)
+    lp = d["lp"].to_numpy(float)
+    return {"n": len(d),
+            "exit": _partial_corr(d["exit"].to_numpy(float), lp, np.column_stack([base, d["g"].to_numpy(float)])),
+            "growth": _partial_corr(d["g"].to_numpy(float), lp, base)}  # fmt: skip
+
+
+# ---- calibration on fundamentals ----
+
+
+def calibrate() -> dict:
+    """Owner earnings (or NAV) per share reported since each reveal against the P10-P90 band it predicted. A reveal
+    counts once the pipeline's latest TTM ends at least 0.9 years after the TTM the reveal stood on. Coverage should
+    be about 80%; a base path that sits above most outcomes is optimism. Single years are noisier than the normal
+    level the cases start from, so a cyclical will miss more often: read it by kind."""
+    import pandas as pd
+
+    led = [e for e in read() if isinstance(e.get("path"), dict) and e["path"].get("anchor_end")]
+    first: dict[str, dict] = {}
+    for e in led:
+        first.setdefault(e["ticker"], e)  # the earliest prediction per ticker
+    rows = []
+    for t, e in first.items():
+        p = e["path"]
+        path = ROOT / "data" / f"ranked_{e.get('set') or 'benchmark'}.parquet"
+        try:
+            row = pd.read_parquet(path, filters=[("Ticker", "==", t)])
+        except Exception:
+            continue
+        if row.empty:
+            continue
+        row = row.iloc[0]
+        end, anchor = pd.to_datetime(row.get("PeriodEnd_TTM"), errors="coerce"), pd.to_datetime(p["anchor_end"])
+        years = (end - anchor).days / 365.25 if pd.notna(end) else math.nan
+        if not years >= 0.9:
+            continue
+        i = min(int(round(years)), PATH_YEARS) - 1
+        if p.get("lens") == "nav":
+            eq = pd.to_numeric(row.get("Common Stock Equity_TTM"), errors="coerce")
+        else:
+            eq = pd.to_numeric(row.get("Owner_Earnings_TTM"), errors="coerce")
+        sh = pd.to_numeric(row.get("Ordinary Shares Number_TTM"), errors="coerce")
+        if not (sh > 0) or pd.isna(eq):
+            continue
+        actual = float(eq / sh)
+        lo, mid, hi = (p["cases"][k][i] for k in ("bear", "base", "bull"))
+        rows.append({"ticker": t, "years": round(years, 1), "actual": actual, "bear": lo, "base": mid, "bull": hi,
+                     "inside": lo <= actual <= hi, "above_base": actual >= mid})  # fmt: skip
+    n = len(rows)
+    return {"n": n, "coverage": sum(r["inside"] for r in rows) / n if n else math.nan,
+            "share_above_base": sum(r["above_base"] for r in rows) / n if n else math.nan, "rows": rows}  # fmt: skip

@@ -14,6 +14,13 @@ Commands (run from project root):
     uv run python .claude/skills/outperform-15y/scripts/history.py report --batch T1 T2 ...
         Print the combined ranked markdown table: all tickers from the new batch PLUS all prior
         OUTPERFORM CANDIDATEs (and any prior WATCH promoted to OUTPERFORM CANDIDATE on live price).
+
+    uv run python .claude/skills/outperform-15y/scripts/history.py ledger [--backfill]
+    uv run python .claude/skills/outperform-15y/scripts/history.py leak
+    uv run python .claude/skills/outperform-15y/scripts/history.py calibrate
+        Accountability (`ledger.py`, Dec 12, 2026): the append-only record of reveals (seeded once from the reveals on
+        disk with --backfill), whether the blind numbers track the hidden price, and per-share outcomes against the
+        bands each reveal predicted.
 """
 
 from __future__ import annotations
@@ -36,6 +43,8 @@ HISTORY_CSV = ANALYSES / "history.csv"
 SUMMARY_MD = ANALYSES / "summary.md"
 OUTPERFORM_MD = ANALYSES / "outperform_candidates.md"
 REVEAL_SCRIPT = Path(__file__).resolve().parent / "reveal.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ledger  # noqa: E402
 
 
 def _load_names() -> dict[str, str]:
@@ -166,6 +175,9 @@ def sync() -> list[dict]:
                 "price_to_max": _r2(rev.get("price_to_max")),
                 "split_suspected": bool(rev.get("split_suspected")),
                 "edited_after_reveal": bool(rev.get("edited_after_reveal")),
+                "reappraise_reason": rev.get("reappraise_reason"),
+                "p_edge_shrunk_pct": _pct100((rev.get("shrunk") or {}).get("p_edge")),
+                "method_version": rev.get("method_version"),
                 "regated": bool(rev.get("regated")),
                 "pending": pending_str,
                 "memo_file": _latest_memo(t),
@@ -188,6 +200,18 @@ def sync() -> list[dict]:
     _write_summary_md(rows)
     _write_outperform_md(rows)
     return rows
+
+
+def _pct100(v) -> float | None:
+    f = _fin(v)
+    return None if f is None else round(f * 100.0, 1)
+
+
+def clean(r: dict, version: str | None = None) -> bool:
+    """A verdict that stands on its first blind appraisal: never edited after a reveal, never re-gated, and (when
+    `version` is given) made under the current method."""
+    return (not r.get("edited_after_reveal") and not r.get("regated")
+            and (version is None or r.get("method_version") == version))  # fmt: skip
 
 
 def _fmt_price(v) -> str:
@@ -228,6 +252,8 @@ def _flags(r: dict) -> str:
         out.append("edited after reveal")
     if r.get("regated"):
         out.append("re-gated")
+    if r.get("method_version") is None:
+        out.append("before the ledger")
     return f" ({'; '.join(out)})" if out else ""
 
 
@@ -406,9 +432,9 @@ def _cell(text: str) -> str:
 
 
 def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation: dict[str, str]) -> str:
-    hdr = ("| Ticker | Company | Verdict | Incorporated | Market cap | Net cash (+) / debt (−), % of cap | Div. yield "
-           "| WHT (HQ) | Price / Max buy | P(≥bar) | In one sentence |")  # fmt: skip
-    lines = [hdr, "|---|---|---|---|---|---|---|---|---|---|---|"]
+    hdr = ("| Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap "
+           "| Div. yield | WHT (HQ) | Price / Max buy | P(≥bar) | P(≥bar), shrunk | In one sentence |")  # fmt: skip
+    lines = [hdr, "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         t = r["ticker"]
         f = facts.get(t, {})
@@ -425,11 +451,24 @@ def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation:
         verdict = "OUTPERFORM" if r["verdict"] == "OUTPERFORM CANDIDATE" else r["verdict"]
         thesis = str(_appraisal(t).get("thesis") or "").strip()
         lines.append(
-            f"| [{t}](#{_anchor(t)}) | {_cell(r['name'])} | {verdict} | {incorporation.get(t.upper(), '?')} | {cap_s} "
+            f"| [{t}](#{_anchor(t)}) | {_cell(r['name'])} | {verdict} | {_record_label(r)} "
+            f"| {incorporation.get(t.upper(), '?')} | {cap_s} "
             f"| {'n/a' if nc is None else f'{nc:+.0f}%'} | {_pct(f.get('div_yield'), '.1f')} | {wht_s} | {pm} "
-            f"| {_pct(r['p_edge_pct'], '.0f')} | {_cell(_first_sentence(thesis)) or '—'} |"
+            f"| {_pct(r['p_edge_pct'], '.0f')} | {_pct(r.get('p_edge_shrunk_pct'), '.0f')} "
+            f"| {_cell(_first_sentence(thesis)) or '—'} |"
         )
     return "\n".join(lines)
+
+
+def _record_label(r: dict) -> str:
+    """How the verdict was reached: on the first blind appraisal, or after an edit or a re-gate."""
+    if r.get("edited_after_reveal"):
+        if r.get("reappraise_reason") == "research":
+            return "re-appraised on the pipeline's new research"
+        return "edited after reveal"
+    if r.get("regated"):
+        return "re-gated"
+    return "first appraisal"
 
 
 def _write_outperform_md(rows: list[dict]) -> None:
@@ -449,6 +488,10 @@ def _write_outperform_md(rows: list[dict]) -> None:
         f"names whose price stands nearest their maximum buy price, to {CANDIDATE_SLOTS} "
         f"(out of {len(rows)} analysed). Market data from the pipeline's ranked set; withholding is the statutory "
         "rate on a non-resident individual before treaties, keyed on the headquarters country in brackets.\n",
+        "**Blind record** says whether the verdict stands on the first blind appraisal or came after the price was seen "
+        "(an appraisal edited after its reveal, or a gate recomputed under a later rule): only the first kind is a "
+        "blind result. **P(≥bar), shrunk** corrects for the winner's curse: the top of many noisy appraisals is where "
+        "the noise ran most in their favour (`ledger.shrink`).\n",
         "## Summary",
     ]
     if chosen:
@@ -524,6 +567,12 @@ def main() -> None:
     p_rep = sub.add_parser("report", help="Print combined table: new batch + prior OUTPERFORM CANDIDATEs")
     p_rep.add_argument("--batch", nargs="+", required=True, help="Tickers in the newly analysed batch")
 
+    p_led = sub.add_parser("ledger", help="Summarise the append-only ledger of reveals")
+    p_led.add_argument("--backfill", action="store_true", help="Seed an empty ledger from the reveals on disk, once")
+    p_leak = sub.add_parser("leak", help="Do the blind numbers track the hidden price?")
+    p_leak.add_argument("--only", choices=["anonymous", "named"], default=None)
+    sub.add_parser("calibrate", help="Per-share outcomes against the bands each reveal predicted")
+
     args = ap.parse_args()
     if args.cmd == "sync":
         rows = sync()
@@ -551,6 +600,42 @@ def main() -> None:
                 selected.append(r)
                 tags[t] = "PRIOR OC" if r["original_verdict"] == "OUTPERFORM CANDIDATE" else "PROMOTED (was WATCH)"
         print(_fmt_table(selected, tags))
+    elif args.cmd == "ledger":
+        if args.backfill:
+            print(f"Backfilled {ledger.backfill()} lines (none when the ledger already had lines)")
+        lines = ledger.read()
+        version = ledger.method_version()
+        rows = list(_load_existing_history().values())  # as of the last sync; nothing is rewritten here
+        oc = [r for r in rows if r["verdict"] == "OUTPERFORM CANDIDATE"]
+        print(f"{ledger.LEDGER}: {len(lines)} lines, {len({x['ticker'] for x in lines})} tickers; "
+              f"current method version {version}")  # fmt: skip
+        print(f"OUTPERFORM CANDIDATEs: {len(oc)}; on their first blind appraisal under this method: "
+              f"{sum(clean(r, version) for r in oc)}; on their first blind appraisal under any method: "
+              f"{sum(clean(r) for r in oc)}")  # fmt: skip
+        edited = sum(bool(r.get("edited_after_reveal")) for r in rows)
+        print(
+            f"All reveals: {len(rows)}; edited after reveal {edited}; re-gated {sum(bool(r.get('regated')) for r in rows)}"
+        )
+    elif args.cmd == "leak":
+        out = ledger.leak(args.only)
+        print(f"Blind numbers against the hidden price (n {out['n']}, {args.only or 'all'} appraisals): partial "
+              f"correlation of the base exit multiple with log(price / start) {out['exit']:+.2f}; of the base growth "
+              f"{out['growth']:+.2f}. Controls: moat, Quality score, normal ROIC, recorded per-share growth (and, for "
+              "the exit, the growth chosen). Near 0 is blind; above about 0.2 the price, or the fame that goes with "
+              "it, reaches the numbers.")  # fmt: skip
+    elif args.cmd == "calibrate":
+        out = ledger.calibrate()
+        if not out["n"]:
+            print("No reveal has a year of reported figures after it yet: nothing to calibrate.")
+        else:
+            print(f"{out['n']} reveals with a year or more of figures after them: {out['coverage']:.0%} inside the "
+                  f"bear-bull band (about 80% if calibrated); {out['share_above_base']:.0%} at or above the base path "
+                  "(about 50%; below it, the bases were optimistic).")  # fmt: skip
+            for r in out["rows"]:
+                print(
+                    f"  {r['ticker']}: {r['years']}y, actual {r['actual']:.4g} against "
+                    f"{r['bear']:.4g} / {r['base']:.4g} / {r['bull']:.4g}{'' if r['inside'] else '  OUTSIDE'}"
+                )
 
 
 if __name__ == "__main__":

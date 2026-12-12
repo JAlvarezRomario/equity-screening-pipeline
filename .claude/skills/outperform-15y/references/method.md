@@ -2,7 +2,7 @@
 
 Contents: the return identity · the bar · kept from the framework · the Year-10 gate: durability, not growth ·
 dropped or simplified · reading the pipeline's columns · probabilities · the NAV lens · the exit sensitivity · cycles
-and growth capex · the benchmark's other sources · surplus cash. What changed when, and the cases behind it: `history-of-changes.md` (background only).
+and growth capex · the benchmark's other sources · surplus cash · buybacks · ruin · blindness and accountability. What changed when, and the cases behind it: `history-of-changes.md` (background only).
 
 ## The return identity (the framework's, kept)
 15-year USD total return ≈ (1 + per-share owner-earnings growth) × (exit multiple / entry multiple)^(1/15)
@@ -73,8 +73,9 @@ calibration (73 analyses) was made under the old gate, so its finding that high-
 gate, not their returns.
 
 ## Dropped or simplified, and why
-- Filing APIs, scrubbers, entity anonymisation: the pipeline already holds about 10 years of checked statements, and
-  its grade and check reports were written blind to the price.
+- Filing APIs and scrubbers: the pipeline already holds about 10 years of checked statements, and its grade and
+  check reports were written blind to the price. Entity anonymisation was dropped at first and came back for the
+  numbers step on Dec 12, 2026 (below: blindness), once the stored appraisals showed the price reaching them.
 - PreToolUse hooks: two scripts (dossier, then reveal) are enough for one analyst. The reveal stores the
   appraisal's hash and refuses a changed appraisal unless `--reappraise`, which is recorded.
 - Recomputing Beneish and Altman: the pipeline has `Beneish_M`, `Altman_Z`, `Accruals` and the `Distress` flag.
@@ -105,10 +106,21 @@ gate, not their returns.
 ## Probabilities: what they mean
 `simulate` draws each side's assumptions together (one draw for the stock, an independent one for the index) from a
 two-piece normal through bear (P10), base (median) and bull (P90). The probability is only as good as the three cases:
-it turns their spread into a single number. It is not a frequency measured from history. The stock and the index are
-drawn independently, which overstates how widely the gap between them spreads when the stock moves with the market.
-FX drift is fixed unless the appraisal gives `fx_drift_sd_pct`, the uncertainty of the 15-year average drift; it is
-then drawn with its own independent draw (the cases and the maximum buy price keep the central drift).
+it turns their spread into a single number. It is not a frequency measured from history.
+- **Exits share the market** (Dec 12, 2026): in 15 years the stock and the index sell in the same market, so the
+  stock's exit is drawn on `0.5 x z_index + 0.87 x z_stock` (`returns.EXIT_RHO`). The rest of the two sides stays
+  independent. Before, fully independent draws widened the spread of the difference and pulled every P toward 50%.
+- **Ruin** is a jump the two-piece normal cannot draw: with `p_ruin_15y`, that share of the draws ends at a uniform
+  year with `ruin_recovery` x the price paid (below).
+- FX drift is fixed unless the appraisal gives `fx_drift_sd_pct`, the uncertainty of the 15-year average drift; it is
+  then drawn with its own independent draw (the cases and the maximum buy price keep the central drift).
+- **The winner's curse.** A P(beat) is the analyst's own number. Ranked across many appraisals, the top ones are
+  those whose errors ran most in their favour. `ledger.noise` measures the error from the reveals already stored: the
+  skill's value at the bar against the pipeline's two AI passes, its spread about the median (the rates differ),
+  split equally between the two methods. On Dec 12, 2026 that was about 0.15 in log value (15%), about 1–2 points of
+  IRR. `ledger.shrink` pulls the base IRR's excess over the bar toward the cohort's median by noise² / the cohort's
+  spread², and the shrunk P(beat) is simulated at the price that gives that base. The verdict stands on the unshrunk
+  figures; the ranking and the candidates file show both.
 
 ## The NAV lens
 For holdings, asset managers, insurers and banks, what compounds is net asset value per share; consolidated earnings,
@@ -158,8 +170,72 @@ assumptions drift toward justifying it.
   and flags what changed since the pipeline's fetch; the searches go to those flags first. The reveal flags a live
   price more than 25% from the stored one as `split_suspected`. Missing or stale pipeline output never blocks a
   verdict; it is named as pending in the memo.
-- **After the reveal:** each AI pass by case against the price, peers' price / owner earnings and price / NAV today
-  (a check on the exit chosen blind, never a reason to change it), the Value score and ranks, and the site lists.
+- **Quarterly trajectory (`Q4`–`Q0`), diagnostics and structured check summaries:** `dossier.py` surfaces the pipeline's
+  five-quarter revenue, pretax, net income, unusual items and interest (to spot intra-year inflections hidden inside
+  TTM), its accounting/inflation basis (`Accounting_Standard`, `Inflation_Basis`, `Lease_Adjusted`, `CapEx_Estimated`,
+  `TTM_Check_Gap`, `Shock_Gross_Margin`, price-stripped `Anomaly_Notes`), and the full structured topics, `Tag`,
+  `Headline` and `Why` of both `earnings` and `book` checks. Use these as the baseline and spend the 2–3 allowed web
+  searches on what the pipeline structurally cannot see (newer filings, segment/customer disaggregation, governance and
+  15-year structural runways).
+- **After the reveal:** each AI pass by case against the price (with `Base after guards` computed live via
+  `intrinsic.guarded_pass` whenever `full_analysis.csv` lacks `IV_1`/`IV_2`), decomposed into `OE/sh`, `ROIC 1-5 / 6-10`,
+  `Surplus/sh` and growth next to this appraisal's inputs; peers' price / owner earnings and price / NAV today (a check
+  on the exit chosen blind, never a reason to change it); Value score, ranks, site lists, and thematic flags
+  (`Compounder`, `Asset_Play`, `Cannibal`, `Dislocation`) plus `BV/Price` and `NAV/Price`. Note why the two methods
+  intentionally differ: `intrinsic.py` is a conservative 10-year DCF designed to avoid false bargains (hard 8%/4%/2%
+  growth caps, 0% terminal growth below Moat 4.0, lower of two passes), whereas `outperform-15y` measures 15-year
+  total return against the S&P 500 + 4% with uncapped reinvestment-funded growth, through-cycle starts, and a NAV lens.
+
+## Buybacks (Dec 12, 2026)
+A buyback is a dividend reinvested in the stock at the market's price. Without taxes the two give nearly the same
+IRR (Miller and Modigliani); with withholding, the buyback keeps what the dividend loses. What differs is the
+per-share growth: the same cash retires more shares when the stock is cheap. Folded into a blind `g`, that accretion
+had to be guessed without the price, and an expensive cannibal's growth was overstated. With `buyback` in a case,
+`g*` is the business's growth per share before buybacks, and `returns.flows` retires `buyback / multiple_t` of the
+shares each year, the multiple drifting geometrically from today's (known at the reveal) to the exit. The Year-10
+durability gate leaves buybacks out (it is blind); the reveal's IRRs include them.
+
+## Funding
+Growth paid for by retained cash needs a return on that cash: g = reinvestment rate x ROIIC, so ROIIC needed =
+g / (1 − payout − buyback). `returns.py check` prints it against the record's `Incremental_ROIC` and
+`ROIC_Ex_Goodwill` and warns above 1.25x the better of the two. It is a warning, not a gate: pricing power,
+asset-light growth and negative working capital grow without retained cash, and the memo must say which applies.
+
+## Ruin (Dec 12, 2026)
+The bear case is a P10 of a business that survives. Over 15 years some do not: a default, an expropriation, capital
+controls, a contract structure (VIE) that fails, a fraud, a take-private far below value. `p_ruin_15y` is that
+chance, `ruin_recovery` the share of the price then recovered. The dossier suggests a start
+(`dossier.ruin_prior`): the 15-year cumulative default rate of the credit grade the balance sheet resembles, plus a
+state risk by sovereign spread (`references/base-rates.md`). The sovereign spread in the bar prices the country's
+average risk to returns; ruin is the company's own tail. Both are kept, and the memo names what each covers.
+
+## Implied expectations
+The reveal solves for the constant growth that today's price needs for the base case (its payout, buyback and exit
+kept) to clear the bar, and to match the S&P 500. Set beside the appraisal's own growth, it shows where the edge
+comes from: if the price already asks for the growth the appraisal expects, the verdict rests on the exit multiple
+and the yield, and the exit sensitivity says how much.
+
+## Blindness and accountability (Dec 12, 2026)
+- **The leak.** Over 176 stored appraisals, the base exit multiple chosen blind correlated 0.62 with the hidden entry
+  price / owner earnings. Holding moat, Quality, ROIC, recorded growth and the chosen growth constant, it was still
+  0.51, and 0.34 for the base growth. Fame and the model's memory of valuations reach the numbers even when the
+  price is never read. `history.py leak` recomputes it. Hence the anonymous numbers step (SKILL.md 1b): an agent that
+  does not know the company writes the start, growth, payout, buyback and exit from indices and ratios. The named
+  step moves them only for named evidence, and `returns.py check` prints each move.
+- **The ledger.** `output/analyses/ledger.jsonl` gets one line per reveal and is never rewritten. Each line holds the
+  price, the IRRs, P, the verdict, the appraisal's hash, whether it was edited after a reveal or re-gated, the
+  predicted per-share path for five years, and the method version (`ledger.method_version`: a hash of the engine, the
+  bar, the index's scenarios, SKILL.md and this file). The reveal JSON keeps `first_reveal`, so a refresh no longer
+  overwrites the first claim.
+- **Clean verdicts.** On Dec 12, 2026 all four OUTPERFORM CANDIDATEs had been re-appraised after a reveal, and the
+  bar and the gates had changed three times in three days after verdicts were seen. A verdict reached after the
+  price was seen is not a blind result. The candidates file marks each one ("Blind record"), and `history.py ledger`
+  counts the candidates on their first blind appraisal under the current method.
+- **Calibration without prices.** The user judges the method by logic, not by price returns. What can be checked
+  without prices is the forecast of the business: `history.py calibrate` sets the owner earnings (or NAV) per share
+  reported a year or more after a reveal against the bear–bull band predicted for that year. About 80% should fall
+  inside, about half above the base path. Single years are noisier than the normal level the cases start from, so
+  read the misses by kind (cyclicals miss more).
 
 ## Surplus cash
 `surplus_cash_ps_usd` (earnings lens only) is excess cash per share beyond operating needs, haircut as `intrinsic.py`

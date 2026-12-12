@@ -15,6 +15,16 @@ engine with earnings per share = 1 / P/E per unit of price and payout = dividend
 Surplus cash (`surplus_cash_ps_usd`, earnings lens only, already haircut) is an equity bridge: it comes off the price
 paid today, as `intrinsic.py` adds it at present value (Dec 11, 2026; it was once added undiscounted to year 15, which
 credited about a fifth of it).
+
+Buybacks (Dec 12, 2026): a case may give `buyback`, the share of owner earnings spent on repurchases. `g*` is then
+the growth of the business per share before buybacks, and the engine retires shares at each year's price: the entry
+multiple (price / owner earnings, known only at the reveal) drifting geometrically to the exit multiple. Accretion
+therefore depends on the price, which the appraiser never sees: a cannibal bought cheap retires more of itself. A case
+without `buyback` keeps the old meaning (buybacks folded into `g*`), so locked appraisals reveal unchanged.
+
+Ruin (Dec 12, 2026): optional `p_ruin_15y`, the chance over 15 years that the holder loses the business (bankruptcy,
+delisting, expropriation, a VIE or fraud), and `ruin_recovery`, the share of the price then recovered. Only the
+simulation draws it, as a jump at a uniform year; the bear, base and bull cases stay conditional on survival.
 """
 
 from __future__ import annotations
@@ -38,6 +48,13 @@ YEAR10_BASE = 1.0  # base case at least this multiple of today's per-share figur
 YEAR10_BEAR = 0.7  # and the bear case at least this
 YEAR10_TOL = 0.05  # "about": within 5% short of either, the analyst's written gate stands
 MIN_PRICE = 1e-6  # the effective price never falls to zero when surplus cash exceeds the price
+# The stock's exit multiple and the index's share one market-wide valuation factor: in 15 years both sell in the same
+# market. 0.5 is a judgement (a company's multiple moves with the market's but mostly with its own record); without it
+# the simulation treated the two exits as independent and widened the spread of the difference.
+EXIT_RHO = 0.5
+MAX_RETIRE = 0.5  # at most half the shares retired in one year, whatever the multiple
+RUIN_MAX = 0.5
+FUNDING_TOL = 1.25  # required return on new capital this far above the record: name the runway
 
 
 def growth_path(case: dict) -> list[float]:
@@ -45,13 +62,28 @@ def growth_path(case: dict) -> list[float]:
     return [case["g1_5"]] * 5 + [case["g6_10"]] * 5 + [case["g11_15"]] * 5
 
 
-def flows(case: dict, oe_ps0: float, fx_drift_pct: float = 0.0, wht_pct: float = 0.0) -> list[float]:
-    """Cash per share received in years 1..15 (USD), the exit in year 15 included."""
-    oe, out = oe_ps0, []
-    for g in growth_path(case):
-        oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)
-        out.append(case["payout"] * oe * (1 - wht_pct / 100))
-    out[-1] += case["exit_multiple"] * oe
+def multiple_path(entry: float, exit_multiple: float, years: int = YEARS) -> list[float]:
+    """Price / owner earnings in years 1..`years`, drifting geometrically from `entry` (today) to `exit_multiple`."""
+    if not (entry > 0 and exit_multiple > 0):
+        return [exit_multiple] * years
+    return [entry * (exit_multiple / entry) ** (t / years) for t in range(1, years + 1)]
+
+
+def flows(
+    case: dict, oe_ps0: float, fx_drift_pct: float = 0.0, wht_pct: float = 0.0, price0: float | None = None
+) -> list[float]:
+    """Cash per share received in years 1..15 (USD), the exit in year 15 included. With `buyback` in the case and the
+    price paid (`price0`), each year retires `buyback` / that year's multiple of the shares; owner earnings per
+    remaining share rise by as much."""
+    oe, shares, out = oe_ps0, 1.0, []
+    b = case.get("buyback") or 0.0
+    path = multiple_path(price0 / oe_ps0, case["exit_multiple"]) if b > 0 and price0 and oe_ps0 > 0 else None
+    for t, g in enumerate(growth_path(case)):
+        oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)  # per original share, before buybacks
+        out.append(case["payout"] * oe / shares * (1 - wht_pct / 100))
+        if path:
+            shares *= 1 - min(b / path[t], MAX_RETIRE)
+    out[-1] += case["exit_multiple"] * oe / shares
     return out
 
 
@@ -103,7 +135,53 @@ def _is_num(v) -> bool:
 def case_irr(app: dict, name: str, price_usd: float) -> float:
     case = app["cases"][name]
     oe0 = case.get("oe_ps0_usd", app["oe_ps0_usd"])
-    return irr(effective_price(app, price_usd), flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0)))
+    paid = effective_price(app, price_usd)
+    return irr(paid, flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), paid))
+
+
+def required_roiic(case: dict) -> float:
+    """The return on new capital, %, that the case's growth needs if retained cash funds it: average nominal growth of
+    the business / (1 - payout - buyback). NaN when nothing is retained (growth then has to come from pricing, margin or
+    negative working capital, which the memo must name)."""
+    kept = 1 - case["payout"] - (case.get("buyback") or 0.0)
+    g = sum(growth_path(case)) / YEARS
+    return g / kept if kept > 0.02 and g > 0 else (0.0 if g <= 0 else math.nan)
+
+
+def funding_warnings(app: dict, record: dict[str, float]) -> list[str]:
+    """Each case whose growth needs a return on new capital above `FUNDING_TOL` x the best of the record
+    (`Incremental_ROIC`, `ROIC_Ex_Goodwill`, in %). A warning, not a rule: asset-light growth, pricing power and
+    negative working capital grow without retained cash, and the memo must say which applies."""
+    best = max((v for v in record.values() if _is_num(v) and v > 0), default=math.nan)
+    out = []
+    for name in CASES:
+        need = required_roiic(app["cases"][name])
+        if math.isnan(need):
+            out.append(f"{name}: growth with nothing retained (payout + buyback near 1): name its source")
+        elif not math.isnan(best) and need > best * FUNDING_TOL:
+            out.append(f"{name}: growth needs {need:.0f}% on new capital; the record's best is {best:.0f}% "
+                       "(name the runway, or lower g)")  # fmt: skip
+    return out
+
+
+def implied_growth(app: dict, price_usd: float, target_irr: float, case: str = "base") -> float:
+    """The constant 15-year growth, %, at which `case` (its payout, buyback and exit kept) returns `target_irr` at
+    `price_usd`: what the price already asks of the business. NaN outside -30..60%."""
+    lo, hi = -30.0, 60.0
+
+    def at(g: float) -> float:
+        c = {**app["cases"][case], "g1_5": g, "g6_10": g, "g11_15": g}
+        return case_irr({**app, "cases": {**app["cases"], case: c}}, case, price_usd)
+
+    if not (at(lo) <= target_irr <= at(hi)):
+        return math.nan
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        if at(mid) < target_irr:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
 
 
 def year10_multiple(app: dict, name: str, us_inflation_pct: float) -> float:
@@ -156,10 +234,14 @@ def simulate(
     min_exit: float = 1.0,
 ) -> dict:
     """P(stock IRR - index IRR >= margin) and P(stock IRR >= index IRR). Each draw moves all of a side's assumptions
-    together (one z for the stock, an independent one for the index): good and bad years come as a package.
+    together (one z for the stock, an independent one for the index): good and bad years come as a package. The
+    exit multiples share a market factor (`EXIT_RHO`, Dec 12, 2026): the stock's exit is drawn on
+    `rho x z_index + sqrt(1 - rho^2) x z_stock`.
     `min_exit` floors the stock's drawn exit multiple (1.0 for earnings; 0.2 for NAV, where bear exits sit below 1x).
     `fx_drift_sd_pct` (optional, chosen blind) is the uncertainty of the 15-year average FX drift: the stock's drift is
-    drawn as `fx_drift_pct + sd x z` with its own independent z (Dec 11, 2026). Missing or 0 keeps it fixed."""
+    drawn as `fx_drift_pct + sd x z` with its own independent z (Dec 11, 2026). Missing or 0 keeps it fixed.
+    `p_ruin_15y` (optional) replaces that share of the draws by a ruin at a uniform year: dividends until then, and
+    `ruin_recovery` x the price paid in that year."""
     rng = random.Random(seed)
     sp_cases = {k: sp500_case(sp, k) for k in CASES}
     eps0 = sp_cases["base"][1]
@@ -167,18 +249,28 @@ def simulate(
     oe0s = [c[k].get("oe_ps0_usd", app["oe_ps0_usd"]) for k in CASES]
     paid = effective_price(app, price_usd)
     drift, drift_sd = app.get("fx_drift_pct", 0.0), _fx_sd(app)
+    p_ruin, recovery = ruin(app)
+    keys = CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in CASES) else ())
+    w = math.sqrt(1 - EXIT_RHO**2)
     beat = edge = 0
     diffs = []
     for _ in range(n):
         z1, z2 = rng.gauss(0, 1), rng.gauss(0, 1)
-        stock = {k: _draw(*(c[x][k] for x in CASES), z1) for k in CASE_KEYS}
-        stock["exit_multiple"] = max(stock["exit_multiple"], min_exit)
+        stock = {k: _draw(*(c[x].get(k, 0.0) for x in CASES), z1) for k in keys}
+        stock["exit_multiple"] = max(_draw(*(c[x]["exit_multiple"] for x in CASES), EXIT_RHO * z2 + w * z1), min_exit)
         stock["payout"] = min(max(stock["payout"], 0.0), 1.0)
+        if "buyback" in stock:
+            stock["buyback"] = min(max(stock["buyback"], 0.0), 1.0 - stock["payout"])
         oe0 = max(_draw(*oe0s, z1), 1e-9)
         idx = {k: _draw(*(sp_cases[x][0][k] for x in CASES), z2) for k in CASE_KEYS}
         idx["exit_multiple"] = max(idx["exit_multiple"], 1.0)
         fx = drift + drift_sd * rng.gauss(0, 1) if drift_sd > 0 else drift
-        a = irr(paid, flows(stock, oe0, fx, app.get("wht_pct", 0.0)))
+        cash = flows(stock, oe0, fx, app.get("wht_pct", 0.0), paid)
+        if p_ruin > 0 and rng.random() < p_ruin:
+            year = rng.randrange(YEARS)
+            stock_cash = cash[:year] + [recovery * paid]
+            cash = stock_cash + [0.0] * (YEARS - len(stock_cash))
+        a = irr(paid, cash)
         b = irr(1.0, flows(idx, eps0, 0.0, sp.get("wht_pct", 0.0)))
         d = a - b
         diffs.append(d)
@@ -187,6 +279,13 @@ def simulate(
     diffs.sort()
     return {"p_edge": edge / n, "p_beat": beat / n, "diff_p10": diffs[n // 10], "diff_p50": diffs[n // 2],
             "diff_p90": diffs[9 * n // 10], "n": n}  # fmt: skip
+
+
+def ruin(app: dict) -> tuple[float, float]:
+    """(`p_ruin_15y`, `ruin_recovery`), both fractions; (0, 0) when not given."""
+    p, r = app.get("p_ruin_15y"), app.get("ruin_recovery")
+    return (min(max(float(p), 0.0), RUIN_MAX) if _is_num(p) else 0.0,
+            min(max(float(r), 0.0), 1.0) if _is_num(r) else 0.0)  # fmt: skip
 
 
 def max_price(app: dict, target_irr: float, case: str = "base") -> float:
@@ -276,6 +375,12 @@ def _validate_lens(view: dict | None, name: str, start: str) -> list[str]:
                 if k not in missing and case[k] <= GROWTH_MIN]  # fmt: skip
         if "oe_ps0_usd" in case and not (_is_num(case["oe_ps0_usd"]) and case["oe_ps0_usd"] > 0):
             bad.append(f"{name} {c}: its own start must be a number above zero")
+        if "buyback" in case:
+            bb = case["buyback"]
+            if not (_is_num(bb) and 0 <= bb <= 1):
+                bad.append(f"{name} {c}: buyback must be a fraction in 0..1 (share of owner earnings)")
+            elif "payout" not in missing and case["payout"] + bb > PAYOUT_MAX[name]:
+                bad.append(f"{name} {c}: payout + buyback above {PAYOUT_MAX[name]}")
     v = view.get("oe_ps0_usd")
     if not _is_num(v) or v <= 0:
         bad.append(f"{start} must be a number above zero (a loss-maker has nothing to compound)")
@@ -303,6 +408,10 @@ def validate(app: dict) -> list[str]:
         bad.append(f"fx_drift_pct must be a number within ±{FX_DRIFT_MAX:g} (% a year)")
     if "us_inflation_pct" in app and not _is_num(app["us_inflation_pct"]):
         bad.append("us_inflation_pct must be a number (percent)")
+    for k, hi in (("p_ruin_15y", RUIN_MAX), ("ruin_recovery", 1.0)):
+        v = app.get(k)
+        if v is not None and not (_is_num(v) and 0 <= v <= hi):
+            bad.append(f"{k} must be a fraction in 0..{hi:g}")
     sd = app.get("fx_drift_sd_pct")
     if sd is not None and not (_is_num(sd) and 0 <= sd <= FX_SD_MAX):
         bad.append(f"fx_drift_sd_pct must be a number in 0..{FX_SD_MAX:g} (% a year)")
@@ -339,6 +448,66 @@ def _check(path: str) -> None:
                    "near": "near: within 5% of the bar, your judgement (write pass or fail with the reason)"}  # fmt: skip
         print(f"    Year-10 gate (base >= about {YEAR10_BASE:g}x, bear >= about {YEAR10_BEAR:g}x): {meaning[status]}"
               + ("" if lname in governing(app) else " (this lens does not govern)"))  # fmt: skip
+        if any(view["cases"][k].get("buyback") for k in CASES):
+            print(
+                "    Buybacks: the Year-10 figures above leave them out (blind); the reveal retires shares at the price"
+            )
+        if lname == "earnings":
+            record = _record(app)
+            for w in funding_warnings(view, record):
+                print(f"    Funding: {w}")
+            if record:
+                need = required_roiic(view["cases"]["base"])
+                shown = ", ".join(f"{k} {v:.0f}%" for k, v in record.items() if _is_num(v))
+                print(f"    Funding: base needs {need:.0f}% on new capital; record: {shown or 'n/a'}")
+    for line in anonymous_drift(app):
+        print(f"  {line}")
+    p_ruin, rec = ruin(app)
+    print(
+        f"  Ruin over 15 years: {p_ruin:.0%}, recovery {rec:.0%} of the price"
+        + ("" if "p_ruin_15y" in app else " (not given: write `p_ruin_15y` with a reason, SKILL.md step 4)")
+    )
+
+
+def anonymous_drift(app: dict) -> list[str]:
+    """How far the named appraisal moved from the anonymous numbers (`anonymous_numbers`, written by an appraiser who
+    did not know the company): the start as an index on the record's normal level, the average growth and the exit,
+    per case. Each move needs a reason in `lens_notes`; together they are where the name, and with it any memory of
+    the price, entered."""
+    anon = app.get("anonymous_numbers")
+    if not isinstance(anon, dict) or not isinstance(anon.get("cases"), dict) or not isinstance(app.get("cases"), dict):
+        return []
+    out = ["Anonymous numbers against this appraisal (state each move's reason in `lens_notes`):"]
+    rec = anon.get("oe_ps0_usd_record")
+    if _is_num(rec) and rec > 0 and _is_num(anon.get("start_index")):
+        out.append(f"  start index {anon['start_index']:g} -> {app['oe_ps0_usd'] / rec * 100:.0f}")
+    for k in CASES:
+        a, c = anon["cases"].get(k) or {}, app["cases"][k]
+        try:
+            ga, gc = (sum(x[g] for g in ("g1_5", "g6_10", "g11_15")) / 3 for x in (a, c))
+            out.append(f"  {k}: growth {ga:.1f} -> {gc:.1f}%/yr; exit {a['exit_multiple']:g} -> {c['exit_multiple']:g}x; "
+                       f"payout {a.get('payout', 0):g} -> {c['payout']:g}; buyback {a.get('buyback', 0):g} -> "
+                       f"{c.get('buyback', 0):g}")  # fmt: skip
+        except (KeyError, TypeError):
+            out.append(f"  {k}: anonymous case incomplete")
+    return out
+
+
+def _record(app: dict) -> dict[str, float]:
+    """The record's return on new and on tangible capital, %, from the ranked set (price-free columns); empty when the
+    set or the ticker is not on disk."""
+    path = Path(__file__).resolve().parents[4] / "data" / f"ranked_{app.get('set') or 'benchmark'}.parquet"
+    try:
+        import pandas as pd
+
+        row = pd.read_parquet(path, columns=["Ticker", "Incremental_ROIC", "ROIC_Ex_Goodwill"],
+                              filters=[("Ticker", "==", app["ticker"])])  # fmt: skip
+    except Exception:
+        return {}
+    if row.empty:
+        return {}
+    vals = {k: float(pd.to_numeric(row.iloc[0][k], errors="coerce")) for k in ("Incremental_ROIC", "ROIC_Ex_Goodwill")}
+    return {k: v for k, v in vals.items() if _is_num(v)}
 
 
 def _sp(path: str) -> None:

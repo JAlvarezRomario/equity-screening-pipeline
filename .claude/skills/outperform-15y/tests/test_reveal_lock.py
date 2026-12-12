@@ -86,3 +86,39 @@ def test_year10_pass_needs_no_warning():
 def test_finite_json():
     out = reveal._finite({"a": math.inf, "b": [1.0, math.nan], "c": {"d": 2.5}, "e": "x"})
     assert json.loads(json.dumps(out, allow_nan=False)) == {"a": None, "b": [1.0, None], "c": {"d": 2.5}, "e": "x"}
+
+
+def test_ai_passes_computes_guarded_fallback_when_csv_missing(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from fq import intrinsic
+
+    case = {"owner_earnings": 100.0, "growth_1_5": 6.0, "growth_6_10": 4.0, "growth_terminal": 2.0,
+            "roic_1_5": 18.0, "roic_6_10": 15.0, "surplus_net": 50.0}  # fmt: skip
+    payload = json.dumps({
+        "marks": dict.fromkeys(intrinsic.MARKS, 1),
+        "cases": {"low": case, "base": case, "high": case},
+    })
+    df = pd.DataFrame([{
+        "Ticker": "AAA", "Shares_M": 10.0, "Fin_Rate": 1.0,
+        "Low_1": 100.0, "Base_1": 120.0, "High_1": 150.0, "Rate_1": 8.0, "Data_1": payload,
+        "Low_2": 90.0, "Base_2": 110.0, "High_2": 130.0, "Rate_2": 8.4, "Data_2": payload,
+    }])
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    df.to_parquet(data_dir / "intrinsic.parquet", index=False)
+    monkeypatch.setattr(reveal, "ROOT", tmp_path)
+
+    row = pd.Series({
+        "Ticker": "AAA", "Business_Model": "operating", "Cyclical": False, "NetDebt_to_EBIT": 0.0,
+        "Ordinary Shares Number_TTM": 10e6, "Owner_Earnings_TTM": 100e6, "PeriodEnd_TTM": "2026-09-30",
+    })
+    grade = pd.Series({"Moat": 4.0, "Management": 4.0})
+    res = reveal.ai_passes("AAA", cross={}, rate_now=1.0, price=100.0, row=row, grade=grade, checks={}, spread=0.0)
+    assert len(res) == 2
+    for p in res:
+        assert p["guarded_source"] == "computed"
+        assert not math.isnan(p["base_guarded"]) and p["base_guarded"] > 0
+        assert p["oe_ps"] == pytest.approx(10.0)
+        assert p["roic_1_5"] == pytest.approx(18.0) and p["roic_6_10"] == pytest.approx(15.0)
+        assert p["surplus_ps"] == pytest.approx(2.5)  # 50% haircut on $5/sh surplus with mgmt >= 3.5

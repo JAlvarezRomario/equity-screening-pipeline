@@ -3,6 +3,33 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 12, 2026: the skill may ask the pipeline for missing research (budget EUR 3)
+The user allowed it: when a new WATCH or OUTPERFORM CANDIDATE lacks the pipeline's grade, checks or AI value passes,
+`research.py` runs `fq research` (new: grade, earnings check, book check where the NAV lens is asked for, values;
+for named companies, on a list or not, under one hard cap, no site rebuild). The user's budget is EUR 3 in all,
+tracked in `.work/llm_budget.json` from the pipeline's own `Cost_USD`, at most $1.25 a company. The company is then
+appraised again (fresh anonymous numbers, `--reappraise --reason research`), and the first verdict stays on record.
+
+## Dec 12, 2026: blindness, accountability and the engine, after a review of the 181 reveals
+The user asked how sound the skill is: first principles, statistics, probability, accountability. Measured on the
+stored appraisals and reveals:
+- **The price leaked into the blind numbers.** The partial correlation of the blind base exit with the hidden entry
+  price / owner earnings was 0.51 (n 176; 0.34 for the base growth), after holding constant what the dossier shows.
+  Added: the anonymous numbers step (`dossier.py --anonymous`, SKILL.md 1b) and `history.py leak`.
+- **Accountability.** All four candidates had been re-appraised after a reveal (three began as WATCH or REJECT); 27
+  of 181 appraisals were edited after a reveal and 34 were re-gated; `refresh` overwrote each reveal's first price.
+  Added: the append-only `ledger.jsonl`, the method version, `first_reveal`, the "Blind record" column, and the rule
+  that the method is not changed because of how many names pass it.
+- **Winner's curse.** The candidates sat at price / max buy of 0.87–1.00, the margin where noise decides. Added: the
+  noise measured from the reveals (about 15% of value, split between the skill and the AI passes) and the shrunk
+  P(beat), shown beside the verdict's.
+- **Engine.** Buybacks are retired at the revealed price (`buyback`), not folded into a blind growth. There is now a
+  funding check (ROIIC needed against the record), a ruin tail (`p_ruin_15y`, `ruin_recovery`, a suggested prior),
+  correlated exits (ρ 0.5), and the growth the price asks for. Locked appraisals reveal with unchanged case IRRs: 675
+  of 675 reproduced at their stored prices. P(beat) moves through the correlated exits.
+- **Outside view beyond 5 years**: `references/base-rates.md` and step 3b. `history.py calibrate` checks the
+  forecasts of the business, never the price.
+
 ## Dec 12, 2026: demand in 15 years and the currency check, after 4imprint (FOUR.L)
 The user asked how 4imprint fares as marketing goes digital. Its appraisal had weighed rivals for its customers
 (Amazon Business, direct-from-China sellers) and AI as a tool, but never whether firms keep buying branded physical

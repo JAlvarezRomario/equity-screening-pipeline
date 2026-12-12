@@ -1,8 +1,9 @@
-"""Command line interface: `fq fetch | rank | report | run | grade | holders | forward | evaluate | clean`.
+"""Command line interface: `fq fetch | rank | report | run | grade | research | holders | forward | evaluate | clean`.
 
 Options and prompts only; the work is in `fq.pipeline`."""
 
 import functools
+import json
 import logging
 from dataclasses import replace
 from pathlib import Path
@@ -297,6 +298,26 @@ def value_cmd(
     cfg = Settings(data_dir=data_dir, output_dir=output_dir, label=DEFAULT_BENCHMARK)
     only = [t.strip().upper() for t in tickers.split(",") if t.strip()] if tickers else None
     pipeline.value_only(cfg, max_usd, max_n, dry_run, report, only)
+
+
+@app.command("research")
+@_usage
+def research_cmd(
+    tickers: Annotated[str, typer.Option(help="The companies, comma-separated (benchmark tickers).")],
+    max_usd: Annotated[float, typer.Option(help="Hard cap in USD over grades, checks and values, calls in flight.")],
+    book: Annotated[str | None, typer.Option(help="Of those, the ones that also get the book check.")] = None,
+    value: Annotated[bool, typer.Option(help="Also the two AI value passes, where due.")] = True,
+    dry_run: Annotated[bool, typer.Option(help="Only count what is due and estimate the cost.")] = False,
+    data_dir: DataDirOpt = Path("data"),
+    output_dir: OutDirOpt = Path("output"),
+) -> None:
+    """The grade, the checks of the numbers and the intrinsic values of named companies, where missing or due, on a
+    list or not (for the outperform-15y skill). The site is not rebuilt. Prints what was made and spent as JSON."""
+    _setup_logging()
+    cfg = Settings(data_dir=data_dir, output_dir=output_dir, label=DEFAULT_BENCHMARK)
+    split = lambda v: [t.strip().upper() for t in (v or "").split(",") if t.strip()]  # noqa: E731
+    out = pipeline.research_only(cfg, split(tickers), split(book), max_usd, value, dry_run)
+    print(json.dumps(out))
 
 
 @app.command("holders")

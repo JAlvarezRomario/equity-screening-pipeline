@@ -16,6 +16,13 @@ In a 25-company strictly price-blind benchmark run (all high-Quality, Moat/Manag
 - Equity-level `EPV_Per_Share_Yield` predicts 15-year per-share IRR far better than EV-based `Owner_Yield`, because excess cash does not compound (it only adds a haircut terminal cushion in Year 15).
 - `Revenue_Per_Share_CAGR` must be weighted alongside `Per_Share_Compounding` so mature firms with one-off buybacks or margin rebounds (`2782.T`, `2875.T`, `PNDORA.CO`) do not slip through and fail the Year-10 real USD growth gate.
 
+## Selection is information (Dec 12, 2026)
+Every ticker this screen hands over passed a cheapness gate (`EPV_Per_Share_Yield` ≥ 8%, or NAV/Price ≥ 0.85x), so
+"it came from the screen" already tells the appraiser it is not expensive. The shuffled, figure-free output and the
+anonymous numbers step of `outperform-15y` (SKILL.md 1b) narrow the leak; they cannot remove it. The screen also
+picks the best past growth and returns, part of which is luck that will not repeat. The appraisal's fade toward base
+rates (`outperform-15y/references/base-rates.md`) and the reveal's winner's-curse shrinkage are the counterweights.
+
 ## Information Firewall Rule (STRICT)
 - When selecting tickers to hand to `outperform-15y`, **ALWAYS run `screen.py` WITHOUT `--explain`**.
 - Default output is **shuffled ticker symbols only** — zero prices, yields, multiples, Value scores, or ranks.

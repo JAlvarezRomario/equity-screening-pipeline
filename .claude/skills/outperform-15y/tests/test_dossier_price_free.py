@@ -223,3 +223,90 @@ def test_fx_drift_sd_suggestion():
     assert dossier.fx_drift_sd("EUR", 0.0, -0.8) == 1.0
     assert dossier.fx_drift_sd("TRY", 4.0, -20.0) == 2.0
     assert dossier.fx_drift_sd("JPY", 0.0, float("nan")) == 2.0
+
+
+def test_quarterly_block_renders_chronological_and_price_free():
+    row = pd.Series({
+        "PeriodEnd_Q4": "2025-09-30", "Total Revenue_Q4": 100e6, "Pretax Income_Q4": 20e6, "Net Income_Q4": 15e6,
+        "PeriodEnd_Q0": "2026-09-30", "Total Revenue_Q0": 120e6, "Pretax Income_Q0": 26e6, "Net Income_Q0": 20e6,
+        "Total Unusual Items_Q0": -2e6, "Interest Expense_Q0": 1e6, "currentPrice": 987654.0,
+    })
+    text = "\n".join(dossier.quarterly_block(row))
+    assert "Recent quarterly trajectory" in text
+    assert text.index("| Q4 |") < text.index("| Q0 |")
+    assert "revenue +20.0% YoY" in text and "pretax income +30.0% YoY" in text
+    for s in SENTINELS:
+        assert s not in text
+    assert dossier.quarterly_block(pd.Series({"Ticker": "EMPTY"})) == []
+
+
+def test_diagnostics_block_strips_prices():
+    row = pd.Series({
+        "Accounting_Standard": "ifrs", "Inflation_Basis": "restated", "Lease_Adjusted": True,
+        "CapEx_Estimated": "TTM", "TTM_Check_Gap": 0.12, "Shock_Gross_Margin": 31.5,
+        "Shock_PeriodEnd": "2022-12-31",
+        "Anomaly_Notes": "TTM Operating Cash Flow removed as implausible. The stock trades at 987654x earnings.",
+    })
+    text = "\n".join(dossier.diagnostics_block(row))
+    assert "IFRS" in text and "IAS 29 hyperinflation" in text and "lease-adjusted: yes" in text
+    assert "CapEx estimated" in text and "TTM check gap" in text and "31.5%" in text
+    assert "TTM Operating Cash Flow removed as implausible" in text
+    for s in SENTINELS:
+        assert s not in text
+
+
+def test_check_summary_lines_surfaces_topics_and_strips_prices():
+    checks = {
+        dossier.grading.EARNINGS: pd.Series({
+            "Pass": False, "Tag": "peak earnings",
+            "Headline": "Margins sit above normal. Stock trades at 987654x.",
+            "Why": "Grey-market tailwind fading.",
+            "Topics": json.dumps([
+                {"name": "Cycle", "status": "fail"},
+                {"name": "Net cash", "status": "caution"},
+            ]),
+        }),
+        dossier.grading.BOOK: pd.Series({
+            "Pass": True, "Tag": "", "Headline": "Going concern at 92% of book.", "Why": "",
+            "Topics": json.dumps([{"name": "Reaches shareholders", "status": "ok"}]),
+        }),
+    }
+    text = "\n".join(dossier.check_summary_lines(checks))
+    assert "Earnings check: pass False | tag: peak earnings | Cycle: fail; Net cash: caution" in text
+    assert "Book check: pass True | Reaches shareholders: ok" in text
+    assert "Margins sit above normal." in text
+    for s in SENTINELS:
+        assert s not in text
+
+
+def test_currency_check_prints_the_flag_not_the_ratio():
+    row = pd.Series({"Ticker": "ZZZ.L", "financialCurrency": "GBP", "Net Income_TTM": 130.0, "marketCap": 1500.0,
+                     "trailingPE": 15.0, "Fin_Rate": 1.30})  # fmt: skip
+    assert dossier.currency_suspect(row)
+    assert not dossier.currency_suspect(row.replace({"ZZZ.L": "FOUR.L"}))  # checked
+    assert not dossier.currency_suspect(row.replace({130.0: 100.0}))  # pounds priced as pounds
+
+
+def _anon_row() -> pd.Series:
+    row = {"Ticker": "ACME", "shortName": "Acme Widgets Corp", "longName": "Acme Widgets Corporation",
+           "country": "United States", "industry": "Widgets", "sector": "Industrials", "Rank_Group": "ranked",
+           "Business_Model": "operating", "currentPrice": 987654.321, "marketCap": 123456e6, "Owner_Yield": 55.55,
+           "Fetched_At": "2026-11-12", "Inflation_Local": 2.5, "Inflation_US": 2.5, "ROIC_Norm": 20.0}  # fmt: skip
+    for i, p in enumerate(dossier.PERIODS):
+        row |= {f"Owner_Earnings_{p}": 100e6 + i * 5e6, f"Ordinary Shares Number_{p}": 50e6,
+                f"Total Revenue_{p}": 1_111_111e6, f"Gross Profit_{p}": 400e6, f"EBIT_{p}": 150e6,
+                f"Cash Dividends Paid_{p}": -40e6, f"Repurchase Of Capital Stock_{p}": -10e6,
+                f"Common Stock Equity_{p}": 777_777e6, f"PeriodEnd_{p}": f"202{i}-06-30"}  # fmt: skip
+    return pd.Series(row)
+
+
+def test_anonymous_sheet_hides_name_ticker_size_and_price(monkeypatch, tmp_path):
+    monkeypatch.setattr(dossier, "ANON", tmp_path)
+    monkeypatch.setattr(dossier, "findings", lambda t: (None, {}))
+    code = dossier.anon_code("ACME")
+    assert code == dossier.anon_code("acme") and code != dossier.anon_code("OTHER")
+    text = dossier.anonymous_sheet(_anon_row(), code, _universe(), _passes())
+    assert code in text and "Record's normal level: 100" in text
+    for banned in ("ACME", "Acme", "Widgets Corp", "1,111,111", "777,777", "2024-06-30", "toll road", *SENTINELS):
+        assert banned not in text, banned
+    assert "A rival wins" not in text  # no report text, only the risk marks

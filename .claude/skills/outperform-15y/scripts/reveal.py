@@ -24,6 +24,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ledger  # noqa: E402
 import returns  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -75,10 +76,45 @@ def peer_multiples(row: pd.Series, universe: pd.DataFrame) -> dict:
     return {"peers": label, "p_oe": _q(100 / oy[oy > 0]), "p_nav": _q(100 / nav[nav > 0])}  # both stored in %
 
 
-def ai_passes(ticker: str, cross: dict, rate_now: float, price: float) -> list[dict]:
+def _saved_treasury_yield() -> float:
+    """Saved 10-year US Treasury yield (%) from `data/treasury_yield.json`, or NaN when absent."""
+    path = ROOT / "data" / "treasury_yield.json"
+    if not path.is_file():
+        return math.nan
+    try:
+        return _num(json.loads(path.read_text(encoding="utf-8")).get("yield"))
+    except (OSError, ValueError, AttributeError):
+        return math.nan
+
+
+def _pass_base_inputs(data: dict, then: float, rate_then: float, rate_now: float, intrinsic) -> dict:
+    """Base-case OE/sh, ROIC 1-5 / 6-10, surplus/sh and growth rates from one pass's JSON assumptions."""
+    base = ((data.get("cases") or {}).get("base") or {}) if isinstance(data, dict) else {}
+    scale_ps = (lambda v: intrinsic.today(v / then, rate_then, rate_now)) if then > 0 else (lambda _: math.nan)
+    oe, surplus = _num(base.get("owner_earnings")), _num(base.get("surplus_net"))
+    return {
+        "oe_ps": scale_ps(oe) if not math.isnan(oe) else math.nan,
+        "surplus_ps": scale_ps(surplus) if not math.isnan(surplus) else math.nan,
+        "roic_1_5": _num(base.get("roic_1_5")),
+        "roic_6_10": _num(base.get("roic_6_10")),
+        "growth": {k: _num(base.get(k)) for k in ("growth_1_5", "growth_6_10", "growth_terminal")},
+    }
+
+
+def ai_passes(
+    ticker: str,
+    cross: dict,
+    rate_now: float,
+    price: float,
+    row: pd.Series | None = None,
+    grade=None,
+    checks: dict | None = None,
+    spread: float = 0.0,
+) -> list[dict]:
     """Each AI value pass at today's exchange rate: its own low / base / high per share (`data/intrinsic.parquet`,
-    before the pipeline's guards), the base after the guards (`IV_1`, `IV_2`, as the site uses), its rate, price over
-    each, and its base-case growth (after the guards, `IV_Data_n`)."""
+    before the pipeline's guards), the base after the guards (`IV_1`, `IV_2` from `full_analysis.csv`, or computed via
+    `intrinsic.guarded_pass` as a fallback when `full_analysis.csv` is stale), its rate, price over each, and its
+    base-case assumptions (OE/sh, ROIC, surplus/sh, growth)."""
     path = ROOT / "data" / "intrinsic.parquet"
     if not path.exists():
         return []
@@ -89,19 +125,50 @@ def ai_passes(ticker: str, cross: dict, rate_now: float, price: float) -> list[d
         return []
     s = hit.iloc[-1]
     rate_then = _num(s.get("Fin_Rate"))
+    then = _num(s.get("Shares_M"))
+    shares_now = intrinsic.newest_shares(row) if row is not None else math.nan
+    can_guard = (
+        row is not None
+        and shares_now > 0
+        and then > 0
+        and abs(shares_now / then - 1) <= intrinsic.SPLIT_JUMP
+    )
+    facts_then = None
+    if can_guard:
+        import dossier
+
+        full = dossier.with_findings(row, grade, checks or {})
+        full = pd.concat([full, pd.Series({"Treasury_Yield": _saved_treasury_yield(), "Sovereign_Spread": spread})])
+        facts_then = intrinsic.facts(full, intrinsic.today(1.0, rate_now, rate_then))
+
     out = []
     for n, name in PASS_NAMES.items():
         own = {k: intrinsic.today(_num(s.get(f"{k}_{n}")), rate_then, rate_now) for k in ("Low", "Base", "High")}
         guarded = _num(cross.get(f"IV_{n}"))
+        rate_used = _num(s.get(f"Rate_{n}"))
         try:
-            data = json.loads(cross.get(f"IV_Data_{n}") or s.get(f"Data_{n}") or "{}")
+            raw_data = json.loads(s.get(f"Data_{n}") or "{}")
         except (TypeError, ValueError):
-            data = {}
-        base = ((data.get("cases") or {}).get("base") or {}) if isinstance(data, dict) else {}
+            raw_data = {}
+        try:
+            data = json.loads(cross.get(f"IV_Data_{n}") or "") if cross.get(f"IV_Data_{n}") else raw_data
+        except (TypeError, ValueError):
+            data = raw_data
+        guarded_source = "csv" if not math.isnan(guarded) else "none"
+        if math.isnan(guarded) and facts_then is not None and isinstance(raw_data, dict) and raw_data:
+            try:
+                done = intrinsic.guarded_pass(raw_data, then, facts_then)
+                guarded = intrinsic.today(done["Base"], rate_then, rate_now)
+                rate_used = done["Rate"]
+                data = done["Data"]
+                guarded_source = "computed"
+            except (TypeError, ValueError, AttributeError):
+                pass
+        inputs = _pass_base_inputs(data, then, rate_then, rate_now, intrinsic)
         out.append({"pass": name, **{k.lower(): v for k, v in own.items()}, "base_guarded": guarded,
-                    "rate": _num(s.get(f"Rate_{n}")),
+                    "guarded_source": guarded_source, "rate": rate_used,
                     "price_to": {k: price / v if v > 0 else math.nan for k, v in {**own, "Guarded": guarded}.items()},
-                    "growth": {k: _num(base.get(k)) for k in ("growth_1_5", "growth_6_10", "growth_terminal")}})  # fmt: skip
+                    **inputs})  # fmt: skip
     return out
 
 
@@ -254,6 +321,9 @@ def main() -> None:
     )
     ap.add_argument("--reappraise", action="store_true",
                     help="Accept an appraisal that changed after its reveal; recorded as edited_after_reveal.")  # fmt: skip
+    ap.add_argument("--reason", choices=["research", "new-report", "user"], default="user",
+                    help="Why an appraisal is redone after its reveal (with --reappraise): the pipeline's research "
+                         "arrived (`research.py`), a new annual report, or the user's request. Recorded.")  # fmt: skip
     ap.add_argument("--regate", action="store_true",
                     help="For an appraisal written before the durability gate whose Year-10 was written as a fail: "
                          "recompute that gate from the same locked figures under today's rule; recorded as regated.")  # fmt: skip
@@ -274,16 +344,13 @@ def main() -> None:
     except (OSError, ValueError):
         prev = None
     locked = lock(prev, sha, a.reappraise)
+    if locked["edited_after_reveal"]:  # the latest reason a re-appraisal was made; kept through refreshes
+        changed = bool(prev) and prev.get("appraisal_sha256") != sha
+        locked["reappraise_reason"] = a.reason if changed else (prev or {}).get("reappraise_reason", "user")
 
     sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
     sp_age = (pd.Timestamp.now() - pd.Timestamp(sp["as_of"])).days
-    rows = pd.read_parquet(ROOT / "data" / f"ranked_{a.set}.parquet",
-                           columns=["Ticker", "shortName", "currentPrice", "currency", "Market Cap", "Fetched_At",
-                                    "Price_At", "Owner_Yield", "EPV_Per_Share_Yield", "Excess_Cash",
-                                    "Ordinary Shares Number_TTM", "Ordinary Shares Number_Y0", "Fin_Rate",
-                                    "industry", "sector", "country", "Rank_Group", "Value_Score", "Value_Rank",
-                                    "Quality_Rank", "Rank"],
-                           filters=[("Ticker", "==", t)])  # fmt: skip
+    rows = pd.read_parquet(ROOT / "data" / f"ranked_{a.set}.parquet", filters=[("Ticker", "==", t)])
     if rows.empty:
         sys.exit(f"{t} not in data/ranked_{a.set}.parquet")
     row = rows.iloc[0]
@@ -316,13 +383,35 @@ def main() -> None:
                      "max_price_base_usd": p_base, "max_price_bear_usd": p_bear,
                      "max_buy_price_usd": min(prices) if len(prices) == 2 else math.nan,
                      "price_to_start": price / view["oe_ps0_usd"],
-                     "exit_sensitivity": returns.exit_sensitivity(view, price)}  # fmt: skip
+                     "exit_sensitivity": returns.exit_sensitivity(view, price),
+                     "implied_growth": {"bar": returns.implied_growth(view, price, target),
+                                        "sp500": returns.implied_growth(view, price, sp_irr["base"])}}  # fmt: skip
     gov = returns.governing(app)
+    # The winner's curse (Dec 12, 2026): the top of many noisy appraisals is where the noise is most favourable. The
+    # base IRR's excess over the bar is pulled toward the cohort's by the share of the cohort's spread that is noise.
+    others = [r for r in ledger._reveals() if r.get("ticker") != t]
+    nz = ledger.noise(others)
+    med_x, sd_x, _ = ledger.cohort_excess(others)
+    for name in gov:
+        view = returns.lens(app, name)
+        shr = ledger.shrink(view, price, res[name]["irr"]["base"], target, nz["sd_log_value_skill"], med_x, sd_x)
+        pe = shr.get("price_equivalent", math.nan) if shr else math.nan
+        if shr and pe == pe and pe > 0:
+            sim = returns.simulate(view, sp, pe, edge, min_exit=0.2 if name == "nav" else 1.0)
+            shr["p_edge"] = sim["p_edge"]
+        res[name]["shrunk"] = shr
     co_irr = {k: min(res[n]["irr"][k] for n in gov) for k in returns.CASES}  # with both, the lower decides
     p_edge = min(res[n]["simulation"]["p_edge"] for n in gov)
     p_beat = min(res[n]["simulation"]["p_beat"] for n in gov)
     caps = [res[n]["max_buy_price_usd"] for n in gov]
     p_max = math.nan if any(math.isnan(c) for c in caps) else min(caps)  # a lens no price satisfies: none
+    shrunk_all = [res[n].get("shrunk") or {} for n in gov]
+    shrunk = ({"base_irr": min(s_["base_irr"] for s_ in shrunk_all), "p_edge": min(s_["p_edge"] for s_ in shrunk_all),
+               "k": max(s_["k"] for s_ in shrunk_all), "sd_log_value": nz["sd_log_value_skill"]}
+              if all("p_edge" in s_ for s_ in shrunk_all) else {})  # fmt: skip
+    lead = gov[0]
+    path = {"lens": lead, "anchor_end": str(row.get("PeriodEnd_TTM")),
+            "cases": ledger.predicted_path(returns.lens(app, lead), price)}  # fmt: skip
     regated = bool(a.regate and regatable(app))
     y10, y10_warns, y10_detail = year10_checks(app, gov, regate=regated)
     gates = {**app["gates"], "year10": y10}
@@ -347,14 +436,16 @@ def main() -> None:
     multiples = peer_multiples(row, universe) if universe is not None else {"peers": "none", "p_oe": empty, "p_nav": empty}
     jump = price / stored_price - 1 if price_source == "live" and stored_price > 0 else math.nan
     split_suspected = bool(not math.isnan(jump) and abs(jump) > PRICE_JUMP)
-    passes = ai_passes(t, cross, _num(row.get("Fin_Rate")), price)
-    ranks = {k: _num(row.get(k)) for k in ("Value_Score", "Value_Rank", "Quality_Rank", "Rank")}
-    import dossier  # same folder; the pipeline's findings, to list what is still pending
+    import dossier  # same folder; the pipeline's findings, to list what is still pending and compute guarded fallback
 
     grade, checks = dossier.findings(t)
+    passes = ai_passes(t, cross, _num(row.get("Fin_Rate")), price, row=row, grade=grade, checks=checks, spread=spread)
+    ranks = {k: _num(row.get(k)) for k in ("Value_Score", "Value_Rank", "Quality_Rank", "Rank")}
+    thematic = [f for f in ("Compounder", "Asset_Play", "Cannibal", "Dislocation") if row.get(f) == True]  # noqa: E712
+    book_ratios = {k: _num(row.get(k)) for k in ("BV_to_Price", "NAV_to_Price", "Dividend_Yield")}
     todo = dossier.pending(t, grade, checks, dossier.load_passes(), "nav" in app)
     after = {"ai_passes": passes, "peer_multiples": multiples, "ranks": ranks, "rank_group": row.get("Rank_Group"),
-             "on_lists": cross.get("On_Lists")}  # fmt: skip
+             "on_lists": cross.get("On_Lists"), "thematic_flags": thematic, "book_ratios": book_ratios}  # fmt: skip
     from fq import intrinsic
 
     shares_m = intrinsic.newest_shares(row)
@@ -375,8 +466,12 @@ def main() -> None:
            "primary_lens": returns.primary(app), "lenses": res, "company_irr": co_irr, "p_edge": p_edge,
            "p_beat": p_beat, "target_irr": target, "bear_floor_irr": floor, "max_buy_price_usd": p_max,
            "price_to_max": price / p_max if p_max and not math.isnan(p_max) else None,
-           "verdict": verdict, "why": why, "pending": todo, "pipeline_cross_check": {**cross, **after}}  # fmt: skip
-    rev_path.write_text(json.dumps(_finite(out), indent=1, default=str), encoding="utf-8")
+           "verdict": verdict, "why": why, "pending": todo, "shrunk": shrunk, "path": path,
+           "method_version": ledger.method_version(), "pipeline_cross_check": {**cross, **after}}  # fmt: skip
+    out["first_reveal"] = ledger.first_reveal(prev, out)
+    out = _finite(out)
+    rev_path.write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+    ledger.append(out)  # append-only: every reveal, refreshes included, stays on record
 
     print(f"# {row.get('shortName')} ({t}): reveal")
     src_note = (
@@ -423,6 +518,15 @@ def main() -> None:
             "Base IRR with the exit multiple x0.75 / x1.5 / x2: "
             + " / ".join(f"{v:.1f}%" for v in r["exit_sensitivity"].values())
         )
+        ig = r["implied_growth"]
+        b = (app["cases"] if name == "earnings" else app["nav"]["cases"])["base"]
+        mine = (b["g1_5"] + b["g6_10"] + b["g11_15"]) / 3
+        print(f"Growth the price asks for (base payout and exit kept): {ig['bar']:.1f}%/yr to clear the bar, "
+              f"{ig['sp500']:.1f}%/yr to match the S&P 500; this appraisal's base averages {mine:.1f}%/yr")  # fmt: skip
+        sh = r.get("shrunk") or {}
+        if "p_edge" in sh:
+            print(f"Shrunk for the winner's curse (k {sh['k']:.2f}, noise {sh['sd_irr']:.1f} pts of IRR): "
+                  f"base {sh['base_irr']:.2f}%, P(beat by >= {edge:.3g}) {sh['p_edge']:.0%}")  # fmt: skip
     print(f"\nBar: base >= {target:.2f}% (max(S&P base + {MARGIN:g}, {MIN_TARGET:g}) + country spread {spread:.2f}), "
           f"bear >= {floor:.2f}% (max(S&P bear, {MIN_FLOOR:g}) + spread)")  # fmt: skip
     for name, d in y10_detail.items():
@@ -433,7 +537,9 @@ def main() -> None:
         print(f"** Re-gated: the Year-10 fail was written under the old 1.5x / 0.85x rule; today's gives {y10} **")
     if locked["edited_after_reveal"]:
         print("** This appraisal was changed after an earlier reveal (--reappraise): recorded, and the memo must say so **")
-    print(f"VERDICT: {verdict} ({why}); P(beat by >= {edge:.3g}) {p_edge:.0%}, max buy price ${p_max:,.4g}")
+    print(f"VERDICT: {verdict} ({why}); P(beat by >= {edge:.3g}) {p_edge:.0%}"
+          + (f" (shrunk {shrunk['p_edge']:.0%})" if shrunk else "") + f", max buy price ${p_max:,.4g}")  # fmt: skip
+    print(f"Method version {out['method_version']}; appended to {ledger.LEDGER}")
     if todo:
         print("Pending (the verdict stands; name these in the memo and re-check when they arrive):")
         print("\n".join(f"- {p}" for p in todo))
@@ -445,17 +551,24 @@ def main() -> None:
               + "; ".join(f"{k} {v}" for k, v in shown.items()))  # fmt: skip
     if passes:
         print(
-            "\n| AI pass | Low | Base | High | Base after guards | Rate | Price / base after guards | Base growth 1-5 / 6-10 / terminal |"
+            "\n| AI pass | Low | Base | High | Base after guards | Rate | Price / base after guards | OE/sh | ROIC 1-5 / 6-10 | Surplus/sh | Base growth 1-5 / 6-10 / term |"
         )
-        print("|---|---|---|---|---|---|---|---|")
+        print("|---|---|---|---|---|---|---|---|---|---|---|")
+        computed_any = False
         for p in passes:
             g = p["growth"]
-            print(f"| {p['pass']} | ${p['low']:,.4g} | ${p['base']:,.4g} | ${p['high']:,.4g} | ${p['base_guarded']:,.4g} "
+            src_mark = "*" if p.get("guarded_source") == "computed" else ""
+            computed_any = computed_any or bool(src_mark)
+            print(f"| {p['pass']} | ${p['low']:,.4g} | ${p['base']:,.4g} | ${p['high']:,.4g} | ${p['base_guarded']:,.4g}{src_mark} "
                   f"| {p['rate']:.1f}% | {p['price_to']['Guarded']:.2f}x "
+                  f"| ${p['oe_ps']:,.4g} | {p['roic_1_5']:.1f} / {p['roic_6_10']:.1f}% | ${p['surplus_ps']:,.4g} "
                   f"| {g['growth_1_5']:.1f} / {g['growth_6_10']:.1f} / {g['growth_terminal']:.1f} |")  # fmt: skip
+        if computed_any:
+            print("*(Base after guards* computed live via `intrinsic.guarded_pass` because `full_analysis.csv` lacked `IV_1`/`IV_2`.)*")
         if "earnings" in res:
             b = app["cases"]["base"]
-            print(f"This appraisal's base growth (earnings lens): {b['g1_5']:g} / {b['g6_10']:g} / {b['g11_15']:g}")
+            print(f"This appraisal's base (earnings lens): OE/sh ${app['oe_ps0_usd']:,.4g}, "
+                  f"surplus/sh ${returns._surplus(app):,.4g}, growth {b['g1_5']:g} / {b['g6_10']:g} / {b['g11_15']:g}")  # fmt: skip
     else:
         print("No AI value passes stored for this ticker.")
     m = multiples
@@ -478,6 +591,17 @@ def main() -> None:
     print(f"Ranks ({row.get('Rank_Group')}): Value score {ranks['Value_Score']:.1f}, Value rank {ranks['Value_Rank']:.0f}, "
           f"Quality rank {ranks['Quality_Rank']:.0f}, combined rank {ranks['Rank']:.0f}; "
           f"on lists: {cross.get('On_Lists') or 'none'}")  # fmt: skip
+    sig_parts = []
+    if thematic:
+        sig_parts.append("thematic flags: " + ", ".join(thematic))
+    if not math.isnan(book_ratios["BV_to_Price"]):
+        sig_parts.append(f"BV/Price {book_ratios['BV_to_Price']:.1f}%")
+    if not math.isnan(book_ratios["NAV_to_Price"]):
+        sig_parts.append(f"NAV/Price {book_ratios['NAV_to_Price']:.1f}%")
+    if not math.isnan(book_ratios["Dividend_Yield"]):
+        sig_parts.append(f"stored dividend yield {book_ratios['Dividend_Yield']:.1f}%")
+    if sig_parts:
+        print("Pipeline signals: " + "; ".join(sig_parts))
 
 
 if __name__ == "__main__":

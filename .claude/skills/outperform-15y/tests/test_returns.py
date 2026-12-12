@@ -185,3 +185,67 @@ def test_surplus_ignored_on_nav():
     assert returns.lens(nav_with_cash, "nav")["surplus_cash_ps_usd"] == 0.0
     assert returns.validate(with_cash) == []
     assert any("surplus_cash_ps_usd" in b for b in returns.validate(_app(surplus_cash_ps_usd=-1.0)))
+
+
+def test_buyback_zero_changes_nothing_and_cheaper_retires_more():
+    app = _app()
+    with_zero = _app()
+    for k in returns.CASES:
+        with_zero["cases"][k]["buyback"] = 0.0
+    assert returns.case_irr(with_zero, "base", 15.0) == returns.case_irr(app, "base", 15.0)
+    bb = _app()
+    for k in returns.CASES:
+        bb["cases"][k].update(payout=0.2, buyback=0.3)
+    # cheap, the same cash retires more shares: owner earnings per share grow faster
+    cheap = returns.flows({**bb["cases"]["base"], "payout": 1.0}, 1.0, price0=8.0)
+    dear = returns.flows({**bb["cases"]["base"], "payout": 1.0}, 1.0, price0=40.0)
+    assert cheap[4] > dear[4] > 1.05**5
+    # without taxes a buyback is a dividend reinvested in the stock (about the same IRR); withholding favours it
+    assert returns.case_irr(bb, "base", 15.0) == pytest.approx(returns.case_irr(app, "base", 15.0), abs=0.2)
+    taxed = {**bb, "wht_pct": 30.0}
+    assert returns.case_irr(taxed, "base", 15.0) > returns.case_irr({**app, "wht_pct": 30.0}, "base", 15.0)
+    assert returns.validate(bb) == []
+    bb["cases"]["base"].update(payout=0.5, buyback=0.8)  # 1.3 of owner earnings handed out: a slip
+    assert any("payout + buyback" in b for b in returns.validate(bb))
+
+
+def test_funding_warning():
+    app = _app()  # 5% growth, half retained: needs 10% on new capital
+    assert returns.required_roiic(app["cases"]["base"]) == pytest.approx(10.0)
+    assert returns.funding_warnings(app, {"Incremental_ROIC": 20.0}) == []
+    assert len(returns.funding_warnings(app, {"Incremental_ROIC": 5.0})) == 3
+    assert returns.funding_warnings(app, {}) == []
+
+
+def test_implied_growth_round_trip():
+    app = _app()
+    g = returns.implied_growth(app, 15.0, 9.0)
+    c = {**app["cases"]["base"], "g1_5": g, "g6_10": g, "g11_15": g}
+    assert returns.case_irr({**app, "cases": {**app["cases"], "base": c}}, "base", 15.0) == pytest.approx(9.0, abs=1e-3)
+
+
+def test_ruin_lowers_p_beat():
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    safe = returns.simulate(_app(), sp, 8.0, 4.0, n=3000)
+    risky = returns.simulate(_app(p_ruin_15y=0.2), sp, 8.0, 4.0, n=3000)
+    assert safe["p_edge"] - risky["p_edge"] == pytest.approx(0.2 * safe["p_edge"], abs=0.05)
+    assert any("p_ruin_15y" in b for b in returns.validate(_app(p_ruin_15y=0.9)))
+
+
+def test_correlated_exits_narrow_the_difference(monkeypatch):
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    app = _app()
+    app["cases"]["bear"]["exit_multiple"], app["cases"]["bull"]["exit_multiple"] = 10.0, 20.0
+    together = returns.simulate(app, sp, 15.0, 4.0, n=3000)
+    monkeypatch.setattr(returns, "EXIT_RHO", 0.0)
+    apart = returns.simulate(app, sp, 15.0, 4.0, n=3000)
+    assert together["diff_p90"] - together["diff_p10"] < apart["diff_p90"] - apart["diff_p10"]
+
+
+def test_anonymous_drift_lines():
+    app = _app(anonymous_numbers={"start_index": 100, "oe_ps0_usd_record": 1.0,
+                                  "cases": {k: {"g1_5": 4, "g6_10": 4, "g11_15": 4, "payout": 0.5, "exit_multiple": 10}
+                                            for k in returns.CASES}})  # fmt: skip
+    lines = returns.anonymous_drift(app)
+    assert any("exit 10 -> 15x" in x for x in lines) and any("start index 100 -> 100" in x for x in lines)
+    assert returns.anonymous_drift(_app()) == []

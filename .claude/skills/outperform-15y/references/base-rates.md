@@ -1,0 +1,45 @@
+# Base rates for a 15-year hold (the outside view beyond the pipeline's 5 years)
+
+The pipeline's records span about 5 years, so its base rates bound years 1–5 only. These published findings bound
+the rest. Use them in step 3b: name the reference class, state what it says, and say why this company should depart
+from it. Figures marked "about" are rounded from the sources; check the latest edition before quoting a decimal.
+
+## Single stocks against the index
+- **Most single stocks trail the market over long holds.** Bessembinder (2018, *Journal of Financial Economics*, "Do
+  stocks outperform Treasury bills?"): about four in seven US common stocks returned less than one-month Treasury
+  bills over their listed lives, and about 4% of companies account for all of the market's net wealth creation. The
+  distribution is skewed: the median stock does worse than the mean.
+- So a P(beat by 4 points a year) above about 50% is a strong claim. It needs a cheap price *and* durable economics,
+  and the memo should say which of the two carries it (the reveal's implied growth line shows it).
+
+## Growth does not persist
+- **Growth persistence is close to chance.** Chan, Karceski & Lakonishok (2003, *Journal of Finance*, "The Level and
+  Persistence of Growth Rates"): beyond what chance predicts, few firms sustain above-median growth of operating
+  income for many consecutive years, and analysts' long-term growth forecasts are too optimistic and do not predict
+  the growth that follows. A base case that carries a high past growth rate through 15 years goes against this.
+- **Size caps growth.** Mauboussin & Callahan (2016, *The Base Rate Book*, Credit Suisse): the distribution of sales
+  growth over 1, 3, 5 and 10 years narrows and falls as starting sales grow, and decade-long double-digit growth is
+  rare for large companies. Use its table for the company's size band when the base case's sales growth runs above
+  high single digits for a decade.
+- **Practice here:** fade growth toward the economy's nominal rate (about 4–5% a year in US dollars) by the last five
+  years unless a named runway (a share still to win, a market still forming, a reinvestment rate at a proven ROIIC)
+  says otherwise.
+
+## Returns on capital persist more than growth
+- **High ROIC fades slowly.** Koller, Goedhart & Wessels (*Valuation*, McKinsey, several editions): ROIC is far more
+  persistent than growth. Companies with high returns tend to keep above-median returns for a decade, while the
+  spread over the median narrows. A moat shows up as a slow fade, not as no fade.
+- **Practice here:** the exit multiple of a high-ROIC business may stay above a slow grower's (14–15 at most), but
+  the growth that the ROIC can fund still fades (above).
+
+## Survival over 15 years (for `p_ruin_15y`)
+- **Default rates by credit grade.** S&P Global Ratings' annual global corporate default studies (1981 onward) give
+  15-year cumulative default rates of about 1% for AAA–AA, about 2% for A, about 5% for BBB, about 13% for BB and about
+  23% for B. `dossier.ruin_prior` maps net debt / EBIT, the Altman Z and the distress flag to a grade that resembles
+  the balance sheet. It is a starting point, not a rating.
+- **Equity ruin is more than default.** For a holder, ruin also covers expropriation, capital controls that trap the
+  value, a contract-based structure (VIE) that fails, a take-private far below value, fraud, and delisting. The prior
+  adds a state risk by sovereign spread (and for China and Hong Kong), and the analyst adds what the reports show
+  (related-party dealings, a controlling holder, a regulator's reach).
+- `ruin_recovery`: 0 for a VIE, fraud or expropriation; up to about 0.3–0.5 for a net-cash company that is delisted
+  or taken private.
