@@ -14,3 +14,4 @@ ANP.L     United Kingdom  # Anpario plc, England and Wales
 2161.HK   Cayman Islands  # JBM (Healthcare) Ltd, registered office Grand Cayman (HKEXnews)
 HUMAN.BK  Thailand  # Humanica PCL
 600036.SS China  # China Merchants Bank Co., Ltd., PRC joint-stock company (A and H shares)
+H02.SI    Singapore  # Haw Par Corporation Ltd, incorporated in Singapore 1969 (company description)
