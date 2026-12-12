@@ -289,7 +289,8 @@ def _format_candidate_card(
 
     ratio = f" ({r['price_to_max']:.2f}x)" if r["price_to_max"] is not None else ""
     out = [
-        f"### {r['name']} (`{t}`) — {r['verdict']}{_flags(r)}",
+        f"### {t}",  # the heading is the ticker alone, so its anchor is predictable (`_anchor`)
+        f"**{r['name']}** — {r['verdict']}{_flags(r)}\n",
         f"- **Moat & Management grades:** Moat **{_fmt_grade(moat)}** · Management **{_fmt_grade(mgmt)}**",
         (
             f"- **Returns & Valuation (as of {r['price_updated_at']}):** "
@@ -389,7 +390,9 @@ def _candidate_slots(rows: list[dict]) -> list[dict]:
 
 
 def _anchor(t: str) -> str:
-    return "t-" + "".join(ch if ch.isalnum() else "-" for ch in t.lower())
+    """The id GitHub and VS Code give the heading `### <t>`: lower case, punctuation other than `-` and `_` dropped.
+    Plain Markdown, as some viewers print raw HTML such as `<a id>` as text."""
+    return "".join(ch for ch in t.lower() if ch.isalnum() or ch in "-_")
 
 
 def _first_sentence(text: str) -> str:
@@ -452,7 +455,6 @@ def _write_outperform_md(rows: list[dict]) -> None:
         parts.append(_fmt_overview_table(chosen, facts, incorporation))
         parts.append("\n## Theses\n")
         for r in chosen:
-            parts.append(f'<a id="{_anchor(r["ticker"])}"></a>\n')
             parts.extend(_format_candidate_card(r, grades, summaries))
     else:
         parts.append("_No company passes or stands on WATCH yet._\n")

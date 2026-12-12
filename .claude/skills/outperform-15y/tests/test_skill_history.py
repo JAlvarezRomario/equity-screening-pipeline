@@ -133,10 +133,10 @@ def test_outperform_md_fills_ten_with_nearest_watch_and_links_each_thesis(tmp_hi
     history.sync()
     md = history.OUTPERFORM_MD.read_text(encoding="utf-8")
     table = md.split("## Theses")[0]
-    assert table.index("[OC](#t-oc)") < table.index("[W_LO](#t-w-lo)") < table.index("[W_HI](#t-w-hi)")
+    assert table.index("[OC](#oc)") < table.index("[W_LO](#w_lo)") < table.index("[W_HI](#w_hi)")
     assert "REJ" not in md
     assert "W_FAR6" in md and "W_FAR7" not in md  # ten in all: 1 candidate + 9 WATCH
-    assert '<a id="t-w-hi"></a>' in md
+    assert "\n### W_HI\n" in md and "<a " not in md
     assert "OC business model summary." in table  # the one-sentence summary
     assert "3.50/5" in md and "4/5" in md
     assert "W_HI business model summary." in md

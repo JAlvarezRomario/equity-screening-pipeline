@@ -3,6 +3,21 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 12, 2026: demand in 15 years and the currency check, after 4imprint (FOUR.L)
+The user asked how 4imprint fares as marketing goes digital. Its appraisal had weighed rivals for its customers
+(Amazon Business, direct-from-China sellers) and AI as a tool, but never whether firms keep buying branded physical
+goods at all; the bear case (2-2.5% nominal) only allowed slow erosion. The business gate now asks for demand in 15
+years by rule, and a plausible substitute must be in the bear case's numbers.
+
+The same appraisal found, by hand, that Yahoo tags 4imprint's US-dollar statements as pounds, so the pipeline read
+every figure about 1.3x too high. Across the benchmark 41 companies showed the same signal (earnings that read as
+dollars under another tag; many Hong Kong groups that report in USD), but Weston, Wetherspoon and Petrobras showed it
+too through a wrong Yahoo P/E, so it is a check, not a correction: `fx.statement_currency_suspect`, listed by
+`fq health` and flagged in the dossier, confirmed from the annual report into `lists/financial_currency.txt`.
+
+The user also asked whether HCC's boom years were counted. They are, by the Dec 10 rule below (through-cycle start,
+booms through the average and the payout); HCC's own appraisal predated it and was redone.
+
 ## Dec 10, 2026: the NAV lens, after Brookfield
 The first Brookfield appraisal valued BN only on owner earnings. The consolidated figures carried 100% of
 subsidiaries' non-recourse debt, capex and depreciation while BN owns about 40% of them, giving $0.19 a share and
