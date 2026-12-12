@@ -940,7 +940,8 @@ def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame, passes: p
               f"- Return on incremental capital: {_fmt(_num(row.get('Incremental_ROIC')), '.1f', '%')}",
               f"- Book value per share, yearly growth, ex-dividend: {_fmt(_num(row.get('Book_Per_Share_Compounding')), '+.1f', '%')}",
               f"- Moat {_fmt(f['moat'], '.2f')} / 5, management {_fmt(f['mgmt'], '.2f')} / 5"
-              + ("" if grade is not None else " (not graded)")]  # fmt: skip
+              + ("" if grade is not None else " (not graded)"),
+              f"- Held by insiders: {_fmt(_num(row.get('heldPercentInsiders')) * 100, '.0f', '%')}"]  # fmt: skip
     e = checks.get(grading.EARNINGS)
     if e is not None:
         lines.append(f"- Earnings check: pass {e.get('Pass')}; topics: "

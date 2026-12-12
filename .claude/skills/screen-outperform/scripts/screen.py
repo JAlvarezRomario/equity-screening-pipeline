@@ -8,7 +8,8 @@ Ranks the pipeline's universe by an explicit 15-year outperformance prior combin
   2. Year-10 real compounding runway (`Revenue_Per_Share_CAGR`, `Per_Share_Compounding`,
      `Share_Reduction_Rate`, or `NAV_Compounding`), and
   3. Durability & forensic cleanliness (`Quality_Score`, `ROIC_Norm`, Moat/Management grades,
-     clean Beneish/FCF/leverage, and penalties for `Peak_Margin` / `Cyclical`).
+     clean Beneish/FCF/leverage, and penalties for `Peak_Margin` / `Cyclical`), and
+  4. A soft owner-alignment bonus (`heldPercentInsiders` between 10% and 60%; operating firms only).
 
 INFORMATION FIREWALL:
 By default, stdout prints ONLY the shuffled list of selected tickers (one per line or space-separated
@@ -44,6 +45,14 @@ MAX_NAV_SHARE = 0.3
 # growth. It must be cheap, steady and not shrinking: these replace the runway gate for it.
 CASH_COW_MIN_YIELD = 12.0  # EPV_Per_Share_Yield, %: flat real earnings then return about 15% a year
 CASH_COW_MIN_SMOOTHNESS = 0.45  # Owner_Smoothness: lumpy earnings are the trap a flat business hides
+# Owner alignment (Dec 12, 2026, from REFERENCES/Screening Long-Term Market Outperformers.pdf, Pillar 6): founder-led
+# firms beat by about 4.4% a year after controls (Fahlenbrach 2009); family-controlled firms by about 3% a year, 5.4%
+# among small caps (Credit Suisse Family 1000). A soft bonus, never a gate (the user's choice): 0 below 10% held by
+# insiders, rising to the full bonus at 20%, held to 60%, and 0 above, where control (a wedge between votes and cash
+# flows, related-party leakage, a thin float) matters more than alignment. Yahoo's figure counts any insider block,
+# a parent's included, so the appraisal's business gate still says who the owner is. Operating firms only.
+OWNER_MIN, OWNER_FULL, OWNER_MAX = 0.10, 0.20, 0.60
+OWNER_BONUS = 0.05  # 5 prior points
 NAV_MODELS = frozenset({"holding", "bank", "insurer", "float", "client_cash"})
 DUAL_CHEAP_MODELS = frozenset({"asset_heavy"})
 
@@ -58,6 +67,7 @@ NEEDED_COLS = [
     "Excess_Inflation_10Y", "Peak_Margin_Ratio",
     "Beneish_M", "FCF_Conversion", "NetDebt_to_EBIT",
     "Data_Suspect", "Accounting_Flag", "Cyclical", "Peak_Margin", "Distress",
+    "heldPercentInsiders",
 ]
 
 
@@ -100,6 +110,22 @@ def _cash_cow(df: pd.DataFrame, epv: pd.Series) -> pd.Series:
     smooth = pd.to_numeric(df.get("Owner_Smoothness"), errors="coerce")
     return ((epv >= CASH_COW_MIN_YIELD) & (epv <= 45.0) & (trend >= 0) & (psc >= 0)
             & (smooth >= CASH_COW_MIN_SMOOTHNESS)).fillna(False)  # fmt: skip
+
+
+def _insiders(df: pd.DataFrame) -> pd.Series:
+    """Share held by insiders as a fraction; NaN where Yahoo gives none or one above 100% (a glitch)."""
+    if "heldPercentInsiders" not in df:
+        return pd.Series(np.nan, index=df.index)
+    held = pd.to_numeric(df["heldPercentInsiders"], errors="coerce")
+    return held.where(held <= 1.0)
+
+
+def _owner_bonus(df: pd.DataFrame) -> pd.Series:
+    """Owner-alignment bonus in prior points / 100 (see OWNER_*): a ramp from OWNER_MIN to OWNER_FULL, flat to
+    OWNER_MAX, 0 outside and where Yahoo gives no figure or one above 100% (a glitch)."""
+    held = _insiders(df)
+    ramp = ((held - OWNER_MIN) / (OWNER_FULL - OWNER_MIN)).clip(0.0, 1.0)
+    return (ramp.where(held <= OWNER_MAX, 0.0) * OWNER_BONUS).fillna(0.0)
 
 
 def _clip_norm(s: pd.Series, lo: float, hi: float) -> pd.Series:
@@ -286,8 +312,15 @@ def score_universe(
         exc_inf = pd.to_numeric(cand["Excess_Inflation_10Y"], errors="coerce").fillna(0.0)
         penalty += np.where(exc_inf > 0.05, 0.06, 0.0)
 
+    # Operating firms only: a bank's or insurer's insider block is mostly a state, a parent or a foundation (China
+    # Construction Bank's 58% is Central Huijin), which is control, not the founder or family the evidence measures.
+    owner = np.where(is_nav_c, 0.0, _owner_bonus(cand).to_numpy())
+
     w_cheap, w_growth = np.where(is_cow, 0.55, 0.40), np.where(is_cow, 0.23, 0.38)
-    cand["Prior_Score"] = (w_cheap * cheap_score + w_growth * growth_score + 0.22 * qual_score + vet_bonus - penalty) * 100.0
+    cand["Prior_Score"] = (
+        w_cheap * cheap_score + w_growth * growth_score + 0.22 * qual_score + vet_bonus + owner - penalty
+    ) * 100.0
+    cand["Insiders_Pct"] = (_insiders(cand) * 100.0).round(1)
     cand["Route"] = np.where(is_nav_c, "nav", np.where(is_cow, "cash_cow", "growth"))
     cand["Lens_Hint"] = np.where(is_nav_c, "nav", "earnings")
     cand["Cash_Pct"] = (cash_pct * 100.0).round(1)
@@ -362,7 +395,7 @@ def main() -> None:
                 "Ticker", "shortName", "country", "Lens_Hint", "Route", "Prior_Score",
                 "Quality_Score", "Value_Score", "EPV_Per_Share_Yield", "Cash_Pct",
                 "ROIC_Norm", "Revenue_Per_Share_CAGR", "Per_Share_Compounding",
-                "Share_Reduction_Rate", "Moat", "Management", "Earn_Pass",
+                "Share_Reduction_Rate", "Insiders_Pct", "Moat", "Management", "Earn_Pass",
             ] if c in res.columns
         ]
         pd.set_option("display.max_columns", 20)

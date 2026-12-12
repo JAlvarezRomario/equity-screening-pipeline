@@ -96,6 +96,24 @@ def test_cash_cow_route(root):
     assert dict(zip(res["Ticker"], res["Route"], strict=True)) == {"COW": "cash_cow", "GROWER": "growth"}
 
 
+def test_owner_alignment_is_a_soft_bonus(root):
+    _write(root, [_op("OWNED", heldPercentInsiders=0.30), _op("WIDE", heldPercentInsiders=0.02),
+                  _op("CONTROLLED", heldPercentInsiders=0.85), _op("GLITCH", heldPercentInsiders=1.15),
+                  _op("UNKNOWN")])  # fmt: skip
+    res = screen.score_universe("benchmark", max_per_country=0, max_per_industry=0).set_index("Ticker")
+    prior = res["Prior_Score"]
+    assert prior.idxmax() == "OWNED" and prior["OWNED"] - prior["WIDE"] == pytest.approx(5.0)
+    assert prior["CONTROLLED"] == prior["WIDE"] == prior["GLITCH"] == prior["UNKNOWN"]  # no bonus, no gate
+    assert screen._owner_bonus(pd.DataFrame({"heldPercentInsiders": [0.15]}))[0] == pytest.approx(0.025)
+
+
+def test_owner_bonus_skips_nav_models(root):
+    _write(root, [{**_bank("STATE", 120.0), "heldPercentInsiders": 0.58}, _bank("WIDE", 120.0)])
+    res = screen.score_universe("benchmark", max_per_country=0, max_per_industry=0, max_nav_share=1.0)
+    prior = res.set_index("Ticker")["Prior_Score"]
+    assert prior["STATE"] == prior["WIDE"]  # a state or parent block in a bank is control, not alignment
+
+
 def _run(root: Path, *args: str) -> list[str]:
     env = {**os.environ, "FQ_SKILL_ROOT": str(root)}
     proc = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=root, capture_output=True, text=True,

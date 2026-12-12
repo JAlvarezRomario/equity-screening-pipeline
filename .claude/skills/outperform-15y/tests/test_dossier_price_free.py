@@ -291,7 +291,8 @@ def _anon_row() -> pd.Series:
     row = {"Ticker": "ACME", "shortName": "Acme Widgets Corp", "longName": "Acme Widgets Corporation",
            "country": "United States", "industry": "Widgets", "sector": "Industrials", "Rank_Group": "ranked",
            "Business_Model": "operating", "currentPrice": 987654.321, "marketCap": 123456e6, "Owner_Yield": 55.55,
-           "Fetched_At": "2026-11-12", "Inflation_Local": 2.5, "Inflation_US": 2.5, "ROIC_Norm": 20.0}  # fmt: skip
+           "Fetched_At": "2026-11-12", "Inflation_Local": 2.5, "Inflation_US": 2.5, "ROIC_Norm": 20.0,
+           "heldPercentInsiders": 0.234}  # fmt: skip
     for i, p in enumerate(dossier.PERIODS):
         row |= {f"Owner_Earnings_{p}": 100e6 + i * 5e6, f"Ordinary Shares Number_{p}": 50e6,
                 f"Total Revenue_{p}": 1_111_111e6, f"Gross Profit_{p}": 400e6, f"EBIT_{p}": 150e6,
@@ -307,6 +308,7 @@ def test_anonymous_sheet_hides_name_ticker_size_and_price(monkeypatch, tmp_path)
     assert code == dossier.anon_code("acme") and code != dossier.anon_code("OTHER")
     text = dossier.anonymous_sheet(_anon_row(), code, _universe(), _passes())
     assert code in text and "Record's normal level: 100" in text
+    assert "Held by insiders: 23%" in text  # owner alignment, a ratio (Dec 12, 2026)
     for banned in ("ACME", "Acme", "Widgets Corp", "1,111,111", "777,777", "2024-06-30", "toll road", *SENTINELS):
         assert banned not in text, banned
     assert "A rival wins" not in text  # no report text, only the risk marks

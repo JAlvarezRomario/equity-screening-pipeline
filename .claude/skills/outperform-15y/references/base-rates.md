@@ -48,6 +48,20 @@ from it. Figures marked "about" are rounded from the sources; check the latest e
 - **Practice here:** the exit multiple of a high-ROIC business may stay above a slow grower's (14–15 at most), but
   the growth that the ROIC can fund still fades (above).
 
+## Owner-operators and family control (for the business gate's owner alignment)
+- **Founders.** Fahlenbrach (2009, *Journal of Financial and Quantitative Analysis*): US founder-CEO firms earned
+  about 4.4% a year above a four-factor benchmark after firm, age, tenure and industry controls (1993–2002), and still
+  beat outside technology. Founders invested more in R&D and capex and made more focused acquisitions.
+- **Families.** Credit Suisse Research Institute, *Family 1000* (2006–2022): listed firms with at least 20% family or
+  founder ownership or votes beat their sectors by about 3% a year, in every region, and by about 5.4% among small
+  caps. First- and second-generation firms beat third-generation-and-later ones by about 3.5% a year.
+- **The caveat.** Concentrated control with votes above the cash-flow stake (dual class, pyramids), above all where
+  minority law is weak, brings tunnelling, related-party leakage and VIE risk. Alignment means a stake that rises and
+  falls with the minority's; control alone is not alignment.
+- **Practice here:** these are averages over many firms, not a reason to raise one company's growth. Weigh alignment
+  in capital allocation (payout, buybacks, acquisitions) and in `p_ruin_15y` / `ruin_recovery`. Source: the summary in
+  `REFERENCES/Screening Long-Term Market Outperformers.pdf` (Pillar 6); check the originals before quoting a decimal.
+
 ## Survival over 15 years (for `p_ruin_15y`)
 - **Default rates by credit grade.** S&P Global Ratings' annual global corporate default studies (1981 onward) give
   15-year cumulative default rates of about 1% for AAA–AA, about 2% for A, about 5% for BBB, about 13% for BB and about

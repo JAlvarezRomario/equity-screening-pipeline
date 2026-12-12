@@ -144,8 +144,15 @@ All commands run from the project root.
      acquisitions at a proven ROIIC). A single product cycle caps `g6_10` and `g11_15` near the economy's rate.
      Weigh the **Long dividend record** (payment-level unbroken years, recession falls in
      2009/2020/2015, recent cuts) when present as a 15–20 year stress test. Is capital allocated per share? Look at the share count path, buybacks against
-     dilution, and acquisitions measured by ROIC excluding goodwill against ROIC. Weigh governance and the control
-     wedge (insider and holder stakes, related parties mentioned in the reports).
+     dilution, and acquisitions measured by ROIC excluding goodwill against ROIC.
+     **Owner alignment** (Dec 12, 2026; `references/base-rates.md`): say who controls the company (founder-led, a
+     first- or second-generation family, a later generation, a parent or the state, widely held) and their stake
+     (the dossier's "Held by insiders", which also counts a parent's block); whether votes and cash flows are aligned
+     (dual-class shares, pyramids, golden shares); and the related-party record. A founder or early-generation owner
+     with a real stake and aligned votes is, on average, a tailwind (Fahlenbrach; Credit Suisse Family 1000); control
+     with a wedge, especially where the law is weak, cuts the other way. It is never a pass or fail by itself: it
+     moves capital allocation in the cases (payout, buyback, acquisitions), `p_ruin_15y` and `ruin_recovery`, and the
+     memo names it.
      **Cash reaches the holder:** a business that does not grow is worth only what it pays out. Where the base case
      grows little (below about 3% a year real), the record must show the cash returned (dividends, or buybacks at
      sensible prices), not hoarded or spent on acquisitions below the cost of capital; otherwise fail, naming it.
@@ -327,6 +334,7 @@ of this batch whose verdict is WATCH or OUTPERFORM CANDIDATE and whose dossier l
 ## Thesis
 ## Gates (forensic, business, Year-10), one paragraph each with the figures used
 Demand in 15 years: <the substitute, how plausible, and where it sits in the cases>
+Owner alignment: <who controls, the stake, aligned or a wedge, related parties; where it sits in the cases>
 ## Lens chosen and why (and the source of each start figure: statements or AI estimate)
 ## Outside view over 15 years (the reference class, its base rates, why this company departs from them)
 ## From the anonymous numbers to these (each move and the named evidence behind it)

@@ -3,6 +3,21 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 12, 2026: owner alignment, after "Screening Long-Term Market Outperformers"
+The user asked whether both skills follow `REFERENCES/Screening Long-Term Market Outperformers.pdf`. Mostly they do:
+they cut the left tail first, the hold is the paper's untouched "Coffee Can" engine, they pair value with quality, and
+the moat is checked by hand. The clearest gap was its Pillar 6, owner-operator alignment (Fahlenbrach; Credit Suisse
+Family 1000). Added, as a soft signal only (the user's choice):
+- the business gate's owner-alignment line and the memo's line;
+- the anonymous sheet's insider stake;
+- base-rates.md's section on it;
+- the screen's bonus of up to 5 points for insiders at 10–60%, for operating firms only (in banks the block was the state or a parent: China Construction Bank's 58% is Central Huijin).
+It is never a gate. Considered and left out for now: less weight on trailing growth in the screen, asset growth
+against EBITDA growth, interest coverage and liquidity floors, gross profitability, and a basket view of the
+candidates. Rejected on principle: a momentum floor (the price path never enters), annual banding (the hold is
+untouched), and EV/EBIT in place of the equity owner yield. The engine and the bar are unchanged. The method version
+moves because SKILL.md is hashed; the change is argued from the literature, not from the pass count.
+
 ## Dec 12, 2026: a refresh keeps re-gated names re-gated (bookkeeping, not a method change)
 `history.py refresh` re-priced WATCH names without `--regate`, so 21 names re-gated on Dec 11 fell back to the
 Year-10 fail written in their locked appraisals under the old rule and flipped to REJECT with no change in price or
