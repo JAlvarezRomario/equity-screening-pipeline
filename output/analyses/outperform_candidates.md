@@ -1,14 +1,24 @@
-# outperform-15y: Outperform Candidates & High-Probability WATCH (>50%)
+# outperform-15y: the ten nearest to beating the S&P 500
 
-Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P base + 4, 10%) + country spread`, Bear IRR ≥ floor `max(S&P bear, 4%) + spread`): **4**. High-probability **`WATCH`** (`P(≥bar) > 50%`): **7** (out of 181 analysed).
+Every **`OUTPERFORM CANDIDATE`** (4: the gates pass, base IRR ≥ the bar `max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`), then the **`WATCH`** names whose price stands nearest their maximum buy price, to 10 (out of 181 analysed). Market data from the pipeline's ranked set; withholding is the statutory rate on a non-resident individual before treaties, keyed on the headquarters country in brackets.
 
-## 1. `OUTPERFORM CANDIDATE`
-| Ticker | Company | Verdict | Moat | Mgmt | Base IRR | Bar | Diff vs S&P | Bear IRR | P(≥bar) | Price / Max Buy | Pending | Memo |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3306.HK | JNBY | OUTPERFORM CANDIDATE | 3.50/5 | 4/5 | 13.60% | 11.33% | +6.64 | 6.68% | 67% | $2.626 / $3.192 (0.82x) | none | 2026-12-10_3306.HK.md |
-| 1882.HK | HAITIAN INT'L | OUTPERFORM CANDIDATE | 4/5 | 3.50/5 | 13.03% | 11.24% | +6.07 | 5.48% | 61% | $2.258 / $2.472 (0.91x) | none | 2026-12-11_1882.HK.md |
-| 1585.HK | YADEA | OUTPERFORM CANDIDATE (re-gated) | 3.50/5 | 3.50/5 | 12.70% | 11.33% | +5.74 | 4.78% | 60% | $1.077 / $1.111 (0.97x) | none | 2026-12-10_1585.HK.md |
-| 0837.HK | CARPENTER TAN | OUTPERFORM CANDIDATE (edited after reveal) | 3.25/5 | 3.50/5 | 12.53% | 11.24% | +5.57 | 6.86% | 58% | $0.6386 / $0.7068 (0.90x) | none | 2026-12-11r_0837.HK.md |
+## Summary
+| Ticker | Company | Verdict | Incorporated | Market cap | Net cash (+) / debt (−), % of cap | Div. yield | WHT (HQ) | Price / Max buy | P(≥bar) | In one sentence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| [3306.HK](#t-3306-hk) | JNBY | OUTPERFORM | Cayman Islands | $1.4bn | +13% | 7.1% | 10% (China) | $2.626 / $3.192 (0.82x) | 67% | JNBY operates an asset-light, high-ROIC (40.3%) Chinese contemporary designer apparel house anchored by a sticky WeChat VIP ecosystem (>80% of offline sales) and 60.8% founder ownership that returns ~65–70% of owner earnings in cash dividends. |
+| [1882.HK](#t-1882-hk) | HAITIAN INT'L | OUTPERFORM | Cayman Islands | $3.5bn | +38% | 4.8% | 0% (Hong Kong) | $2.258 / $2.472 (0.91x) | 61% | Haitian International is the world's largest plastic injection molding machine maker by volume, earning ~20% operating margins and ~15% normalized ROIC from unmatched Ningbo manufacturing scale and modular engineering. |
+| [1585.HK](#t-1585-hk) | YADEA | OUTPERFORM | Cayman Islands | $3.3bn | +46% | 5.6% | 10% (China) | $1.077 / $1.111 (0.97x) | 60% | Yadea is China's dominant electric two-wheeler maker, pairing massive manufacturing and dealer scale with vertical battery integration to earn ~25% ROIC and return over half its free cash flow in dividends. |
+| [0837.HK](#t-0837-hk) | CARPENTER TAN | OUTPERFORM | Cayman Islands | $152m | +14% | 8.8% | 0% (Hong Kong) | $0.6386 / $0.7068 (0.90x) | 58% | Carpenter Tan is a debt-free, high-margin (36%+ EBIT margin, 22% ROIC) Chinese heritage wooden-comb franchisor that returns roughly 70% of free cash flow via dividends. |
+| [ANP.L](#t-anp-l) | ANPARIO PLC ORD 23P | WATCH | United Kingdom | $105m | +12% | 2.5% | 0% (United Kingdom) | $6.136 / $6.064 (1.01x) | 49% | Anpario plc is a debt-free UK specialist in natural animal feed additives benefiting from the global regulatory shift away from antibiotic growth promoters, earning 50% gross margins and 24% return on tangible capital. |
+| [9985.HK](#t-9985-hk) | WL DELICIOUS | WATCH | Cayman Islands | $2.1bn | +25% | 6.1% | 10% (China) | $0.8819 / $0.8679 (1.02x) | 48% | Weilong Delicious is China's category-defining spicy snack leader, combining industrialized scale, food-safety trust, and nationwide distribution to earn 20% ROIC and 25%+ operating margins while paying out roughly 75-85% of earnings in dividends. |
+| [3983.T](#t-3983-t) | ORO CO LTD | WATCH | Japan | $166m | +31% | 4.4% | 15.3% (Japan) | $10.83 / $10.59 (1.02x) | 58% | A sticky Japanese vertical cloud ERP growing low double digits with net cash and a founder now returning capital; per-share earnings can compound near 8-10% in yen for a decade. |
+| [2869.HK](#t-2869-hk) | GREENTOWN SER | WATCH | Cayman Islands | $1.7bn | +44% | 5.2% | 10% (China) | $0.5511 / $0.5377 (1.02x) | 55% | Greentown Service is one of China's highest-quality independent residential property managers, backed by >95% HOA retention, Yangtze River Delta density, 14.9% ROIC, $824m net cash, and a post-2023 return to capital discipline (57% FCF payout via dividends and buybacks). |
+| [HUMAN.BK](#t-human-bk) | HUMAN_HUMANICA | WATCH | Thailand | $119m | +10% | 7.1% | 10% (Thailand) | $0.1432 / $0.1394 (1.03x) | 53% | Humanica is Southeast Asia's leading localized HR/payroll SaaS and BPO platform (Workplaze, DataOn, Cadena), generating ~75% recurring revenue, ~25% operating margins, and ~32% ROIC ex-goodwill behind high switching costs and complex ASEAN statutory payroll compliance. |
+| [600036.SS](#t-600036-ss) | CHINA MERCHANTS BANK CO LTD | WATCH | China | $159.5bn | n/a | 5.8% | 10% (China) | $6.357 / $6.185 (1.03x) | 45% | China Merchants Bank is China's highest-quality retail and private-banking franchise, anchored by low-cost payroll deposits, high switching costs, a 10% equity-to-assets cushion, and ~389% NPL provision coverage. |
+
+## Theses
+
+<a id="t-3306-hk"></a>
 
 ### JNBY (`3306.HK`) — OUTPERFORM CANDIDATE
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
@@ -27,6 +37,8 @@ Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P ba
 - **Pending:** none
 - **Full memo:** [2026-12-10_3306.HK.md](2026-12-10_3306.HK.md)
 
+<a id="t-1882-hk"></a>
+
 ### HAITIAN INT'L (`1882.HK`) — OUTPERFORM CANDIDATE
 - **Moat & Management grades:** Moat **4/5** · Management **3.50/5**
 - **Returns & Valuation (as of 2026-12-10):** Base IRR **13.03%** (bar 11.24%; +6.07 pts/yr vs S&P 6.96%), Bear IRR **5.48%** (floor 4.36%), P(≥bar) **61%**. Price **$2.258** vs Max Buy **$2.472** (0.91x).
@@ -42,6 +54,8 @@ Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P ba
   - Protracted Chinese industrial deflation triggering a domestic price war and credit losses on rising customer receivables ($829m, ~113 days).
 - **Pending:** none
 - **Full memo:** [2026-12-11_1882.HK.md](2026-12-11_1882.HK.md)
+
+<a id="t-1585-hk"></a>
 
 ### YADEA (`1585.HK`) — OUTPERFORM CANDIDATE (re-gated)
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
@@ -60,6 +74,8 @@ Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P ba
 - **Pending:** none
 - **Full memo:** [2026-12-10_1585.HK.md](2026-12-10_1585.HK.md)
 
+<a id="t-0837-hk"></a>
+
 ### CARPENTER TAN (`0837.HK`) — OUTPERFORM CANDIDATE (edited after reveal)
 - **Moat & Management grades:** Moat **3.25/5** · Management **3.50/5**
 - **Returns & Valuation (as of 2026-12-11):** Base IRR **12.53%** (bar 11.24%; +5.57 pts/yr vs S&P 6.96%), Bear IRR **6.86%** (floor 4.36%), P(≥bar) **58%**. Price **$0.6386** vs Max Buy **$0.7068** (0.90x).
@@ -77,33 +93,45 @@ Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P ba
 - **Pending:** none
 - **Full memo:** [2026-12-11r_0837.HK.md](2026-12-11r_0837.HK.md)
 
-## 2. High-Probability `WATCH` (`P(≥bar) > 50%`)
-| Ticker | Company | Verdict | Moat | Mgmt | Base IRR | Bar | Diff vs S&P | Bear IRR | P(≥bar) | Price / Max Buy | Pending | Memo |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| TPB.VN | TIEN PHONG COMMERCIAL JST BANK | WATCH | ungraded | ungraded | 15.24% | 13.29% | +8.28 | 5.77% | 59% | $0.4792 / $0.4448 (1.08x) | moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; book check: the NAV lens starts at reported book, with no named bridge items; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal | 2026-12-11_TPB.VN.md |
-| 3983.T | ORO CO LTD | WATCH | ungraded | ungraded | 12.71% | 11.33% | +5.75 | 4.25% | 58% | $10.83 / $10.59 (1.02x) | moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal | — |
-| 2161.HK | JBM HEALTHCARE | WATCH (edited after reveal) | 3.50/5 | 3.50/5 | 12.69% | 11.24% | +5.73 | 4.05% | 58% | $0.2005 / $0.1944 (1.03x) | none | 2026-12-11r_2161.HK.md |
-| 2869.HK | GREENTOWN SER | WATCH (re-gated) | 3.50/5 | 3.50/5 | 12.03% | 11.33% | +5.07 | 4.17% | 55% | $0.5511 / $0.5377 (1.02x) | none | 2026-12-10_2869.HK.md |
-| HUMAN.BK | HUMAN_HUMANICA | WATCH (edited after reveal) | 3.50/5 | 3.50/5 | 13.09% | 12.09% | +6.13 | 4.93% | 53% | $0.1432 / $0.1394 (1.03x) | none | 2026-12-11r_HUMAN.BK.md |
-| 1834.SR | Saudi Manpower Solutions Co. | WATCH (re-gated) | ungraded | ungraded | 11.60% | 11.24% | +4.64 | 4.07% | 52% | $1.124 / $1.091 (1.03x) | moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal | 2026-12-10_1834.SR.md |
-| 9649.SR | Jamjoom Fashion Trading Co. | WATCH | ungraded | ungraded | 11.59% | 11.24% | +4.63 | 3.69% | 52% | $23.34 / $21.71 (1.08x) | moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal | 2026-12-10_9649.SR.md |
+<a id="t-anp-l"></a>
 
-### TIEN PHONG COMMERCIAL JST BANK (`TPB.VN`) — WATCH
-- **Moat & Management grades:** Moat **ungraded** · Management **ungraded**
-- **Returns & Valuation (as of 2026-12-10):** Base IRR **15.24%** (bar 13.29%; +8.28 pts/yr vs S&P 6.96%), Bear IRR **5.77%** (floor 6.41%), P(≥bar) **59%**. Price **$0.4792** vs Max Buy **$0.4448** (1.08x).
-- **Why it is on WATCH:** business passes; at $0.4792 the price is above the most that still clears the bar ($0.4448).
-- **Business model & thesis:** TPBank is a fast-growing, digital-first Vietnamese commercial bank earning ~19-20% ROE on a 23% CASA deposit base, supported by FPT's technology and DOJI's distribution ecosystem. Over 15 years, Vietnam's structural credit deepening should let book value and owner earnings compound near 9-10% nominal VND (~4-5% real USD) even as ROE moderates toward 15%, though investors must underwrite credit cycles, VND depreciation, and related-party governance.
-- **Lens & anchor (`both`):** Primary lens 'both' (lower result governs) because TPB.VN is a commercial bank whose value compounds in net assets while both owner earnings and book value are cleanly anchored in audited statements. Earnings start is $0.090/sh (TTM owner earnings of $287m after inflation capital charge on 3,190.2m split-adjusted shares, below the dossier's $0.0985 clean net income figure), with bear start $0.075/sh for credit normalization. NAV start is reported TTM common book $0.5761/sh (tangible $0.5626/sh), with bear start $0.54/sh for potential NPL provisioning.
-- **Gate (forensic):** KPMG-audited statements; clean net income ($314m TTM) closely matches reported ($317m); equity/assets 8.1% with Basel III CAR ~12-14%; reported NPL 0.96% at end-2025 (broader problem loans ~1.85% in Q1 2026); minor SSC fine was procedural bond-registration timing, not fraud.
-- **Gate (business):** Digital-first Vietnamese retail/SME bank backed by FPT and DOJI with ~23% CASA and 19.8% normalized ROE (93rd percentile of regional bank peers). Retains ~70% of earnings at high ROE while paying cash dividends (~32% of 4y FCF; 5% cash + 15% stock dividend in 2025-26). Credit cyclicality and 31% insider/ecosystem governance are modeled via conservative bear credit costs and 1.0x base exit P/NAV.
-- **Gate (year10):** Pass on both governing lenses: earnings base 1.65x / bear 0.82x real USD; NAV base 1.72x / bear 1.02x real USD (both >= 1.0x base and >= 0.7x bear).
+### ANPARIO PLC ORD 23P (`ANP.L`) — WATCH
+- **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.13%** (bar 11.24%; +4.17 pts/yr vs S&P 6.96%), Bear IRR **4.34%** (floor 4.36%), P(≥bar) **49%**. Price **$6.136** vs Max Buy **$6.064** (1.01x).
+- **Why it is on WATCH:** business passes; at $6.136 the price is above the most that still clears the bar ($6.064).
+- **Business model & thesis:** Anpario plc is a debt-free UK specialist in natural animal feed additives benefiting from the global regulatory shift away from antibiotic growth promoters, earning 50% gross margins and 24% return on tangible capital. Disciplined management (25.7% insider ownership, 17 years of dividend growth, opportunistic 20% share count reduction) supports steady high-single-digit nominal per-share compounding, moderated by agricultural cyclicality and small-cap scale.
+- **Lens & anchor (`earnings`):** Primary lens is earnings (operating specialty feed-additives manufacturer, 100% parent share). Because earnings check is pending and TTM operating margin (16.9%) sits well above the 5-year average (13.2%, which included the 2023 ag trough), Base starts at $0.48/sh (~$7.9M, ~14.5% normalized EBIT margin on $63M revenue — a ~10% haircut to TTM $0.535/sh and below the dossier's $0.5265/sh suggested start). Bear starts at $0.40/sh (~12% margin); Bull at $0.52/sh. Surplus cash cushion $0.395/sh (50% haircut on $0.79/sh excess cash, mgmt 4.0 >= 3.5). Base g1_5 of 10.0% nominal GBP (~6.6% real) sits well below Packaged Foods peer P90 (14.5% real), matching the 10-year +9.9%/yr DPS CAGR and funded by 65% retention at 16%+ ROIC plus opportunistic buybacks.
+- **Gate (forensic):** Pass: Beneish M -2.42, Altman Z 12.62, accruals +1.7%, 0.74x median FCF conversion (80% positive FCF years), zero debt ($14M cash, 486x interest cover), 0.4% SBC, and 17 consecutive years of unbroken regular dividend growth (held in 2020, +9.9%/yr 10-year CAGR). Earnings check is pending (noted).
+- **Gate (business):** Pass: Moat 3.5/5, management 4.0/5. Niche global natural animal feed additives (Orego-Stim, Bio-Vet) with registrations across >80 countries, 50% gross margin, 24% return on tangible capital (16.7% ROIC), and full AI immunity. Exemplary capital allocation: 25.7% insider ownership, zero debt, 17-year dividend growth, opportunistic 2023 tender offer retiring ~20% of shares, and disciplined bolt-on M&A. Risks are livestock/farm cyclicality, giant agribusiness competitors, and small-cap key-person reliance.
+- **Gate (year10):** Pass: returns.py check gives Base Year-10 OE/share 1.71x real USD (>= 1.5x) and Bear 0.93x real USD (>= 0.85x).
 - **Main risks:**
-  - Vietnamese real estate and unsecured consumer credit cycle driving NPLs above 2-3% and compressing ROE toward 10%.
-  - Related-party credit concentration or governance friction with major shareholders (DOJI / Do Minh Phu family, FPT ecosystem).
-  - VND depreciation exceeding relative PPP (-1%/yr) or sovereign/regulatory tightening by the State Bank of Vietnam.
-  - NIM compression from competition with state-owned and large private Vietnamese banks (VCB, TCB, MBB, ACB).
-- **Pending:** moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; book check: the NAV lens starts at reported book, with no named bridge items; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
-- **Full memo:** [2026-12-11_TPB.VN.md](2026-12-11_TPB.VN.md)
+  - Agricultural and livestock downturns causing cash-strapped farmers to temporarily cut specialty feed additives from rations.
+  - Competitive pressure from multi-billion-dollar agribusiness and nutrition giants (Cargill, DSM-Firmenich, Adisseo).
+  - Key-person reliance in a compact 162-employee organization and UK AIM small-cap illiquidity.
+  - Raw material (oregano essential oil, organic acids) cost volatility or regulatory delays in key export markets.
+- **Pending:** earnings check: no AI normal year; the start is the record's normal level only; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
+- **Full memo:** [2026-12-10_ANP.L.md](2026-12-10_ANP.L.md)
+
+<a id="t-9985-hk"></a>
+
+### WL DELICIOUS (`9985.HK`) — WATCH
+- **Moat & Management grades:** Moat **3.50/5** · Management **3.25/5**
+- **Returns & Valuation (as of 2026-12-10):** Base IRR **11.16%** (bar 11.33%; +4.20 pts/yr vs S&P 6.96%), Bear IRR **4.64%** (floor 4.45%), P(≥bar) **48%**. Price **$0.8819** vs Max Buy **$0.8679** (1.02x).
+- **Why it is on WATCH:** business passes; at $0.8819 the price is above the most that still clears the bar ($0.8679).
+- **Business model & thesis:** Weilong Delicious is China's category-defining spicy snack leader, combining industrialized scale, food-safety trust, and nationwide distribution to earn 20% ROIC and 25%+ operating margins while paying out roughly 75-85% of earnings in dividends. Although konjac vegetable snacks provide a second growth engine, decelerating TTM growth, discount-channel margin pressure, zero consumer switching costs, and sub-optimal 2025 capital structure decisions warrant conservative growth and exit multiples.
+- **Lens & anchor (`earnings`):** Primary lens is earnings (operating branded packaged foods manufacturer, 100% parent share). Base/bull start at $0.0671/sh (the record's normal level of $163.1M, matching the earnings check's $165M / $0.0679/sh at a normalized 23% operating margin rather than TTM's 25.6%). Bear starts at $0.060/sh (~10% lower for channel margin compression). Surplus cash cushion set to $0.0/sh per the management < 3.5 haircut and 2025 balance-sheet inefficiency. Base g1_5 of 7.0% nominal CNY sits comfortably below Packaged Foods peer P90 (14.5% real) and is funded by 25% retention at 20%+ ROIIC plus existing net cash.
+- **Gate (forensic):** Pass: Beneish M -2.19, Altman Z 7.32, accruals -2.9%, 0.0x net debt/EBIT ($793M cash vs $267M debt, 80x interest coverage), post-IPO SBC 0.4%, and clean earnings check. Cash is verified by $424M in actual HKD dividends paid over 2023-2025 (104% of FCF), though simultaneous cash/debt expansion in 2025 warrants monitoring.
+- **Gate (business):** Pass: Moat 3.5/5, management 3.25/5. Dominant branded Chinese spicy snack leader (Latiao + Konjac) with 20.2% normalized ROIC, 34% incremental ROIC, 48% gross margin, and full immunity to AI. Risks are zero consumer switching costs, discount snack-chain margin pressure (TTM EBIT -3.7% YoY), 78.6% family control with 2025 equity/debt bloat, and China macro/food-safety exposure.
+- **Gate (year10):** Pass: returns.py check gives Base Year-10 OE/share 1.51x real USD (>= 1.5x) and Bear 0.92x real USD (>= 0.85x).
+- **Main risks:**
+  - Discount snack chains (Busy Ming, Wanchen) squeeze wholesale margins and promote private-label konjac alternatives.
+  - Food-safety scandal or shifting Chinese youth dietary preferences erodes brand trust in Latiao or konjac snacks.
+  - Controlling family (78.6% stake) repeats value-dilutive equity issuance or poor treasury management of the $793M cash pile.
+  - Prolonged Chinese consumer deflation or agricultural input spikes (konjac powder, wheat flour, soybean oil) compress margins.
+- **Pending:** AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
+- **Full memo:** [2026-12-10_9985.HK.md](2026-12-10_9985.HK.md)
+
+<a id="t-3983-t"></a>
 
 ### ORO CO LTD (`3983.T`) — WATCH
 - **Moat & Management grades:** Moat **ungraded** · Management **ungraded**
@@ -121,22 +149,7 @@ Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P ba
 - **Pending:** moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
 - **Full memo:** [3983.T_memo.md](3983.T_memo.md)
 
-### JBM HEALTHCARE (`2161.HK`) — WATCH (edited after reveal)
-- **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **12.69%** (bar 11.24%; +5.73 pts/yr vs S&P 6.96%), Bear IRR **4.05%** (floor 4.36%), P(≥bar) **58%**. Price **$0.2005** vs Max Buy **$0.1944** (1.03x).
-- **Why it is on WATCH:** business passes; at $0.2005 the price is above the most that still clears the bar ($0.1944).
-- **Business model & thesis:** JBM Healthcare owns a portfolio of century-old Hong Kong OTC and Proprietary Chinese Medicine brands (Po Chai Pills, Ho Chai Kung, Nong's CCMG) protected by multi-generational consumer trust and GMP/regulatory barriers, earning ~16% ROIC (48% ex-goodwill) with zero AI disruption risk. As post-COVID reopening normalizes, modest organic growth plus Greater Bay Area cross-border expansion and bolt-on brand acquisitions can compound mid-single-digit real earnings per share, provided management reins in debt-funded dividends and M&A.
-- **Lens & anchor (`earnings`):** Earnings lens, start $0.02196/sh (earnings check normal year, ~record normal). New: both AI value passes rate earnings stability high and flag receivables +71% on 7% sales growth and debt doubled to fund acquisitions and a large dividend to the controlling holder; the check cautions on working capital and debt-funded dividends. Base growth lowered from 7.5/6.5/4.5 to 6/5.5/4 nominal HKD, exit 10.5 to 10; bear now starts at $0.019 with no growth for five years. HKD peg: drift 0, sd 1. Re-appraisal (Dec 11, 2026) at the user's request, after new pipeline output arrived; the analyst had seen the earlier reveal's price and maximum buy price in outperform_candidates.md before writing it (not blind to price).
-- **Gate (forensic):** Beneish M -1.94, Altman Z'' 4.52, accruals -3.1%, median FCF/NI 1.09x (100% positive FCF), net debt/EBIT 1.30x, interest cover 21.8x, SBC 1.4% of revenue, earnings check passed. Yellow flag in Mar-26: receivables jumped from $17m to $29m (-$16m WC outflow), halving FCF to $12m while debt more than doubled ($22m to $50m) to fund $22m dividends and $16m M&A—watch closely, but not a forensic fail.
-- **Gate (business):** Moat 3.5/5, management 3.5/5. Century-old Southern Chinese heritage OTC/TCM brands (Po Chai Pills, Ho Chai Kung, Nong's CCMG clinic ecosystem) with GMP/registration barriers, 55.7% gross margin, 30.6% EBIT margin, 15.9% ROIC (47.6% ex-goodwill), immune to AI, and -9.7% share count reduction since Mar-23. Tempered by mature HK core (>70% revenue), 73.4% controlling shareholder (Jacobson Pharma spin-off ties), 59% goodwill/assets, and Mar-26 debt-funded dividend.
-- **Gate (year10):** Near, judged pass: base 1.34x, bear 0.70x real USD, at the bar; the bear starts 13% lower and holds flat five years, then grows 1%.
-- **Main risks:**
-  - Continued debt-funded dividends and overpayment for fading OTC/wellness brands (goodwill/intangibles already 59% of assets)
-  - Controlling shareholder governance risk (73.4% insider stake) and related-party ties with former parent Jacobson Pharma
-  - Working-capital deterioration or wholesaler channel stuffing (receivables surged from $17m to $29m in Mar-26)
-  - Product safety/contamination recall or structural decline in Mainland tourist demand in Hong Kong
-- **Pending:** none
-- **Full memo:** [2026-12-11r_2161.HK.md](2026-12-11r_2161.HK.md)
+<a id="t-2869-hk"></a>
 
 ### GREENTOWN SER (`2869.HK`) — WATCH (re-gated)
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
@@ -155,6 +168,8 @@ Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P ba
 - **Pending:** none
 - **Full memo:** [2026-12-10_2869.HK.md](2026-12-10_2869.HK.md)
 
+<a id="t-human-bk"></a>
+
 ### HUMAN_HUMANICA (`HUMAN.BK`) — WATCH (edited after reveal)
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
 - **Returns & Valuation (as of 2026-12-11):** Base IRR **13.09%** (bar 12.09%; +6.13 pts/yr vs S&P 6.96%), Bear IRR **4.93%** (floor 5.21%), P(≥bar) **53%**. Price **$0.1432** vs Max Buy **$0.1394** (1.03x).
@@ -172,36 +187,21 @@ Active **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P ba
 - **Pending:** none
 - **Full memo:** [2026-12-11r_HUMAN.BK.md](2026-12-11r_HUMAN.BK.md)
 
-### Saudi Manpower Solutions Co. (`1834.SR`) — WATCH (re-gated)
-- **Moat & Management grades:** Moat **ungraded** · Management **ungraded**
-- **Returns & Valuation (as of 2026-12-10):** Base IRR **11.60%** (bar 11.24%; +4.64 pts/yr vs S&P 6.96%), Bear IRR **4.07%** (floor 4.36%), P(≥bar) **52%**. Price **$1.124** vs Max Buy **$1.091** (1.03x).
-- **Why it is on WATCH:** business passes; at $1.124 the price is above the most that still clears the bar ($1.091).
-- **Business model & thesis:** SMASCO is the largest licensed manpower and staffing provider in Saudi Arabia, compounding high-ROIC (~28%) cash flows behind Vision 2030 corporate demand and household services while maintaining a debt-free, net-cash balance sheet. Regulatory price caps in B2C and intense domestic competition cap margins around 8-9%, making this a steady 5-7% nominal grower with a ~65% dividend payout rather than a wide-moat compounder.
-- **Lens & anchor (`earnings`):** Earnings lens chosen: asset-light operating staffing business with Parent_Share 1.00 and high ROIC (27.8%). Base start $0.10/share sits between through-cycle adjusted mean ($0.0967) and record normal ($0.1025) on 400m statement shares; bear starts at $0.085/share (~7.2% trough-ish margin). SAR is pegged to USD so fx_drift_pct = 0.0%. Surplus cash ($0.183/sh) set to $0.0 cushion per ungraded mgmt (<3.5) rule. Base g1_5 of 7.0% nominal (~5.0% real) is below peers P50 (6.0% real).
-- **Gate (forensic):** Clean accounts: Beneish M -2.71, Altman Z'' 5.75, accruals -2.1%, FCF conversion 0.86x (100% positive years), net cash $85m (0.0x net debt/EBIT), interest coverage 24.7x, 0.0% SBC.
-- **Gate (business):** Market leader (~14-16% share) in Saudi manpower solutions with 27.8% normal ROIC (28.2% ex-goodwill) and scale/compliance integration with Qiwa/Mudad/GOSI; tempered by competitive staffing dynamics, MHRSD B2C price caps, and 47.9% parent/insider control. Ungraded (moat/mgmt pending).
-- **Gate (year10):** Fails: base Year-10 OE/share is 1.40x real USD (below ~1.5x bar) and bear is 0.79x real USD (below ~0.85x bar).
-- **Main risks:**
-  - MHRSD regulatory price caps on domestic labor or tighter Saudization/Nitaqat mandates compressing margins or addressable expatriate labor pool.
-  - Price competition from Maharah, Al Mawarid, and new entrants eroding the ~8.3% operating margin.
-  - Saudi fiscal spending slowdown if oil prices weaken, reducing Vision 2030 corporate staffing demand.
-  - Parent/insider control (47.9%, Al Holoul Almutakamela Holding) and short public listing history (IPO 2024; ungraded governance).
-- **Pending:** moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
-- **Full memo:** [2026-12-10_1834.SR.md](2026-12-10_1834.SR.md)
+<a id="t-600036-ss"></a>
 
-### Jamjoom Fashion Trading Co. (`9649.SR`) — WATCH
-- **Moat & Management grades:** Moat **ungraded** · Management **ungraded**
-- **Returns & Valuation (as of 2026-12-10):** Base IRR **11.59%** (bar 11.24%; +4.63 pts/yr vs S&P 6.96%), Bear IRR **3.69%** (floor 4.36%), P(≥bar) **52%**. Price **$23.34** vs Max Buy **$21.71** (1.08x).
-- **Why it is on WATCH:** business passes; at $23.34 the price is above the most that still clears the bar ($21.71).
-- **Business model & thesis:** Jamjoom Fashion operates two high-margin GCC retail brands (Nayomi and Mihyar) across >220 stores, generating ~36% ROIC, 21% incremental ROIC, and double-digit sales growth under Saudi Vision 2030 demographic tailwinds. While unit economics and cash returns are attractive, 84% single-brand concentration in intimate apparel, 70% family ownership with substantial related-party flows, and a short Nomu public record call for a disciplined growth fade and 11x exit multiple.
-- **Lens & anchor (`earnings`):** Earnings lens chosen as an operating specialty apparel retailer (100% parent share). Start anchored at the pipeline's normal owner earnings of $2.0628/share ($16.4m on 7.95m shares), stripping out TTM Jun-26's +$11m working-capital inflow ($3.08/sh) and sitting cleanly between FY24 ($2.35/sh) and FY25 ($1.77/sh). Bear starts at $1.75/share. FX drift set to 0.0% reflecting the SAR/USD peg. Surplus cash set to $0.0/share (ungraded management, $10m net financial debt).
-- **Gate (forensic):** Altman Z 2.90, accruals -25.3%, median FCF conversion 0.73x, 100% positive FCF years, Net Debt/EBIT 0.33x, interest cover 10.9x, SBC 0.0%. Short 3-year public history (Beneish n/a) and rising inventory ($31m to $51m) are monitored but not forensic fails.
-- **Gate (business):** Strong GCC specialty apparel franchise (Nayomi ~84% of sales, Mihyar men's wear; >220 stores) earning 35.7% ROIC and 16.6% EBIT margins on ~70% gross margins with Vision 2030 tailwinds. Narrow fashion moat, 70% KOJ family control with ~26% related-party commercial flows, short public track record (Nomu IPO Sept 2025), and e-commerce competition warrant conservative exit multiples.
-- **Gate (year10):** PASS: Base Year-10 OE/share reaches 1.58x real USD (above 1.5x hurdle) and bear holds at 0.85x real USD (meets 0.85x hurdle).
+### CHINA MERCHANTS BANK CO LTD (`600036.SS`) — WATCH
+- **Moat & Management grades:** Moat **3.25/5** · Management **3.50/5**
+- **Returns & Valuation (as of 2026-12-10):** Base IRR **11.05%** (bar 11.33%; +4.09 pts/yr vs S&P 6.96%), Bear IRR **4.46%** (floor 4.45%), P(≥bar) **45%**. Price **$6.357** vs Max Buy **$6.185** (1.03x).
+- **Why it is on WATCH:** business passes; at $6.357 the price is above the most that still clears the bar ($6.185).
+- **Business model & thesis:** China Merchants Bank is China's highest-quality retail and private-banking franchise, anchored by low-cost payroll deposits, high switching costs, a 10% equity-to-assets cushion, and ~389% NPL provision coverage. State-mandated rate and fee cuts have compressed nominal ROE from ~17% to ~11.5% and kept revenue flat despite 36% asset growth, but NIM is flattening near 1.82% in 3Q26 and retained earnings still compound book value per share organically without dilution while returning ~35-40% of profits in cash dividends.
+- **Lens & anchor (`both`):** Primary lens 'both' (lower governs): CMB is a bank whose value compounds in net assets (NAV lens) while clean net income is transparent and well-anchored (earnings lens). Earnings start is $0.892/share (earnings check's $22,500m normal year on 25,219.85m shares, slightly below TTM Sep-26 $0.9099 to account for provision releases); NAV start is $8.216/share (TTM Sep-26 reported common book per share, as book check is pending; bear starts at $7.40 reflecting a ~10% credit-loss haircut). FX drift set to +1.0%/yr (conservative vs +2.57% PPP given managed CNY and capital controls).
+- **Gate (forensic):** Pass: 10.0% equity/assets, minimal goodwill ($2.36B on $207.2B equity), 0% SBC, 0.94% NPL ratio and 389.4% provision coverage as of 3Q26; earnings check passed with caution on provision smoothing.
+- **Gate (business):** Pass: China's premier retail and wealth-management bank with sticky low-cost CASA deposits, 22-year unbroken dividend record, 0% share dilution since 2022, and 35-40% cash payout; sovereign pricing caps and 44.7% state ownership constrain moat (3.25/5) and ROE but do not break durability.
+- **Gate (year10):** Pass: earnings lens Year-10 base 1.20x, bear 0.75x real USD; NAV lens Year-10 base 1.42x, bear 0.92x real USD (both >= 1.0x base and >= 0.7x bear).
 - **Main risks:**
-  - Governance and control-wedge risk: 70% owned by KOJ Trading with ~26% of revenue tied to related-party commercial flows
-  - Brand concentration: ~84% of revenue from Nayomi, exposed to shifting tastes and fast-fashion/online entrants (e.g., Shein)
-  - Store saturation in Saudi Arabia/GCC and diminishing incremental returns as capex stepped up to $25-26m/yr (ROIC eased from 46% to 36%)
-  - Short public market history (listed on Nomu in September 2025) and lower liquidity on the Parallel Market
-- **Pending:** moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
-- **Full memo:** [2026-12-10_9649.SR.md](2026-12-10_9649.SR.md)
+  - State-mandated 'national service' forcing CMB to absorb distressed regional banks or insolvent LGFV debt, permanently impairing book value.
+  - Prolonged Chinese deflation compressing lending rates toward the zero lower bound and eroding CMB's low-cost CASA deposit advantage.
+  - Tier-1 and Tier-2 residential mortgage default wave overwhelming existing loan-loss reserves.
+  - SOE governance and regulatory risk (44.7% state/CMG block, past 2022 executive corruption purge, capital controls).
+- **Pending:** book check: the NAV lens starts at reported book, with no named bridge items
+- **Full memo:** [2026-12-11_600036.SS.md](2026-12-11_600036.SS.md)
