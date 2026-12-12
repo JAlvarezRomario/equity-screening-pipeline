@@ -161,6 +161,16 @@ def extend(frame: pd.DataFrame, rows: pd.DataFrame) -> tuple[pd.DataFrame, list[
     return out, sorted(touched, reverse=True)
 
 
+def relabel(archive: pd.DataFrame, wrong, right: str) -> pd.DataFrame:
+    """`archive` with the rows tagged with any currency in `wrong` tagged `right`: Yahoo served the same numbers
+    under a misreported currency (`universe.financial_currency_overrides`). No row is dropped."""
+    wrong = {wrong} if isinstance(wrong, str) else set(wrong)
+    wrong = {c for c in wrong if isinstance(c, str) and c} - {right}
+    if archive is None or archive.empty or not wrong:
+        return archive
+    return archive.assign(Currency=archive["Currency"].where(~archive["Currency"].isin(wrong), right))
+
+
 def rows_for(archive: pd.DataFrame, statement: str, currency: str) -> pd.DataFrame:
     """The archived rows of one statement in `currency` (a company that changed its reporting currency keeps its
     older years in the archive, but they are not mixed into the new currency's statements)."""

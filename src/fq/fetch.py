@@ -20,7 +20,7 @@ import yfinance as yf
 
 from fq import fx, inflation, statements
 from fq import settings as S
-from fq.universe import share_classes
+from fq.universe import financial_currency_overrides, share_classes
 
 log = logging.getLogger(__name__)
 
@@ -662,7 +662,9 @@ def fetch_ticker(ticker: str, cfg: S.Settings, rates: dict[str, float]) -> dict 
         return None
 
     currency = info.get("currency", "USD")
-    fin_currency = S.FINANCIAL_CURRENCY_OVERRIDES.get(ticker, info.get("financialCurrency") or currency)
+    stated = info.get("financialCurrency") or currency
+    confirmed = financial_currency_overrides().get(ticker.upper())  # checked against the annual report
+    fin_currency = confirmed or stated
     fin_rate, price_rate = fx.usd_rate(rates, fin_currency), fx.usd_rate(rates, currency)
     # A minor-unit quote (London pence): price in pence, market cap in pounds.
     cap_rate = fx.usd_rate(rates, fx.MINOR_UNITS.get(currency, (currency, 1))[0])
@@ -689,7 +691,7 @@ def fetch_ticker(ticker: str, cfg: S.Settings, rates: dict[str, float]) -> dict 
     income, balance, cashflow = (_safe(lambda: obj.income_stmt), _safe(lambda: obj.balance_sheet),
                                  _safe(lambda: obj.cashflow))  # fmt: skip
     raw_mkt_cap = info.get("marketCap")
-    if fin_currency == "USD" and currency != "USD" and raw_mkt_cap and raw_mkt_cap > 0:
+    if not confirmed and fin_currency == "USD" and currency != "USD" and raw_mkt_cap and raw_mkt_cap > 0:
         local_rate = fx.usd_rate(rates, currency)
         if local_rate is not None and local_rate < 0.20 and not income.empty:
             sample_ni = None
@@ -730,6 +732,9 @@ def fetch_ticker(ticker: str, cfg: S.Settings, rates: dict[str, float]) -> dict 
     # put back into the frames, so every rule below reads the longer record. Written at the end, once the row is whole.
     today = pd.Timestamp.now()
     archived = statements.load(cfg.data_dir, ticker)
+    if confirmed:  # rows archived under the listing's currency (as Yahoo tagged them, then or now) are the same numbers
+        tags = {stated, currency, *(fx.MINOR_UNITS.get(c, (c, 1))[0] for c in (stated, currency))}
+        archived = statements.relabel(archived, tags, row["financialCurrency"])
     frames = dict(zip(statements.STATEMENTS, (income, balance, cashflow), strict=True))
     served = pd.concat(
         [statements.to_long(ticker, name, frame, fin_currency, today) for name, frame in frames.items()],

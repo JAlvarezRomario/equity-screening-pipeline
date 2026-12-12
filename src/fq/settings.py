@@ -170,12 +170,6 @@ NAME_OVERRIDES: dict[str, str] = {
     "ZEP.WA": "ZE PAK SA",
 }
 
-# Tickers where Yahoo's financialCurrency is misreported (e.g. reporting local statements tagged as "USD").
-FINANCIAL_CURRENCY_OVERRIDES: dict[str, str] = {
-    "HCLTECH.NS": "INR",
-    "PTTEP.BK": "THB",
-}
-
 INFO_KEYS: list[str] = [
     "shortName", "dividendYield", "forwardPE", "marketCap", "currency",
     "enterpriseValue", "priceToBook", "pegRatio", "financialCurrency",

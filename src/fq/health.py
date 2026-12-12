@@ -4,7 +4,9 @@ import logging
 
 import pandas as pd
 
+from fq import fx
 from fq import settings as S
+from fq.universe import financial_currency_overrides
 
 log = logging.getLogger(__name__)
 
@@ -67,9 +69,32 @@ def report(df: pd.DataFrame, cfg: S.Settings) -> list[str]:
                 f"No reporting currency stored for {len(missing)} companies (the quote's is used until their next "
                 f"full fetch): {', '.join(missing[:20])}{' ...' if len(missing) > 20 else ''}."
             )
+    suspects = currency_suspects(df)
+    if suspects:
+        warnings.append(
+            f"Statements that look like US dollars tagged with another currency ({len(suspects)}; confirm each from "
+            "its annual report and record it in lists/financial_currency.txt, the currency it reports in or, if "
+            f"Yahoo is right, Yahoo's): {', '.join(suspects[:20])}{' ...' if len(suspects) > 20 else ''}."
+        )
     for message in warnings:
         log.warning(message)
     return warnings
+
+
+def currency_suspects(df: pd.DataFrame) -> list[str]:
+    """Tickers whose statements look like dollars under another currency (`fx.statement_currency_suspect`) and
+    are not yet in `lists/financial_currency.txt`."""
+    need = {"Ticker", "Net Income_TTM", "marketCap", "trailingPE", "Fin_Rate"}
+    if not need <= set(df.columns):
+        return []
+    checked = financial_currency_overrides()
+    flags = [
+        fx.statement_currency_suspect(ni, cap, pe, rate)
+        for ni, cap, pe, rate in zip(
+            df["Net Income_TTM"], df["marketCap"], df["trailingPE"], df["Fin_Rate"], strict=True
+        )
+    ]
+    return [t for t, f in zip(df["Ticker"], flags, strict=True) if f and str(t).upper() not in checked]
 
 
 # Dec 4, 2026: `Gross_Margin_Held` needs a cost shock (US inflation >= 4%) in the window or remembered

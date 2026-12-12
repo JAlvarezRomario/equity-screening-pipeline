@@ -160,6 +160,19 @@ def is_financial(ticker: str, industry, sector=None) -> bool:
 
 
 @cache
+def financial_currency_overrides() -> dict[str, str]:
+    """Ticker -> the currency its statements are really in, from `lists/financial_currency.txt`: Yahoo's
+    `financialCurrency` checked against the annual report. A line that repeats Yahoo's currency records a suspect
+    that was checked and found right (`fx.statement_currency_suspect`, `health.currency_suspects`)."""
+    out = {}
+    for line in _read_lines("financial_currency.txt"):
+        entry = line.split("#")[0].split()
+        if len(entry) >= 2:
+            out[entry[0].upper()] = entry[1].upper()
+    return out
+
+
+@cache
 def _dividend_wht_table() -> tuple[dict[str, float], dict[str, float]]:
     """(country key -> %, ticker -> %) from `lists/dividend_wht.txt`."""
     countries, tickers = {}, {}

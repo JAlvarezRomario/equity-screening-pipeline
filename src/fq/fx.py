@@ -121,6 +121,28 @@ def usd_rate(rates: dict[str, float], currency: str | None) -> float | None:
     return rates[base] / units
 
 
+SUSPECT_MIN_RATE_GAP = 0.15  # a currency within 15% of the dollar (euro, Swiss franc) cannot be told apart
+SUSPECT_TOLERANCE = 0.04
+
+
+def statement_currency_suspect(net_income_usd, market_cap_usd, trailing_pe, fin_rate) -> bool:
+    """True when the statements look like US dollars that Yahoo tagged with another currency: TTM net income, read in
+    the stated currency and converted at `fin_rate` (USD per unit), stands within `SUSPECT_TOLERANCE` of `fin_rate`
+    times the earnings the market prices (market cap / trailing P/E). Read as dollars, the two would agree. A
+    signal only, never a correction: Yahoo's own P/E is sometimes off (Weston, Wetherspoon), so a suspect is
+    confirmed from the annual report's presentation currency and recorded in `lists/financial_currency.txt`.
+    Silent for USD statements, for a rate within `SUSPECT_MIN_RATE_GAP` of 1, and for losses."""
+    try:
+        ni, cap, pe, rate = (float(v) for v in (net_income_usd, market_cap_usd, trailing_pe, fin_rate))
+    except (TypeError, ValueError):
+        return False
+    if not all(v > 0 and v == v and v != float("inf") for v in (ni, cap, pe, rate)):
+        return False
+    if abs(rate - 1.0) < SUSPECT_MIN_RATE_GAP:
+        return False
+    return abs(ni / (cap / pe) / rate - 1.0) < SUSPECT_TOLERANCE
+
+
 def _usd_history(currency: str) -> pd.Series | None:
     """Daily value of one unit of `currency` in USD (index = date), downloaded once per process."""
     if currency not in _history:

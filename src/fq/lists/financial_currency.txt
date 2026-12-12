@@ -1,0 +1,63 @@
+# The currency a company's statements are really in, where Yahoo's `financialCurrency` is wrong, checked against the
+# annual report's presentation currency (`universe.financial_currency_overrides`, read at fetch).
+# `fq health` lists suspects (`fx.statement_currency_suspect`: earnings that read as dollars under another currency's
+# tag); each one checked goes here, with the currency it reports in. A line that repeats Yahoo's currency records a
+# suspect found right, so health stops listing it.
+# TICKER  CURRENCY  # source
+HCLTECH.NS  INR  # local statements tagged USD
+PTTEP.BK    THB  # local statements tagged USD
+FOUR.L      USD  # 4imprint Group plc reports in US dollars (annual report; Yahoo tags GBP)
+
+# Checked Dec 12, 2026 (the 50 suspects of `fq health` on the benchmark cache).
+# Report in US dollars (annual report; the HK ones in HKEXnews results "US$'000"):
+0013.HK  USD  # Hutchmed
+0069.HK  USD  # Shangri-La Asia
+0142.HK  USD  # First Pacific
+0288.HK  USD  # WH Group
+0303.HK  USD  # VTech Holdings
+0551.HK  USD  # Yue Yuen Industrial
+1051.HK  USD  # G-Resources Group (2021 annual report in USD)
+1316.HK  USD  # Nexteer Automotive
+1346.HK  USD  # Lever Style (FY2025 revenue US$200.2m)
+1691.HK  USD  # JS Global Lifestyle
+1731.HK  USD  # Prosperous Industrial (FY2025 revenue US$238.8m)
+1836.HK  USD  # Stella International
+1860.HK  USD  # Mobvista
+1910.HK  USD  # Samsonite
+2038.HK  USD  # FIH Mobile
+2209.HK  USD  # YesAsia Holdings (FY2025 revenue US$501.5m)
+2610.HK  USD  # Nanshan Aluminium International (FY2025 revenue US$1,141.8m)
+3918.HK  USD  # NagaCorp
+9898.HK  USD  # Weibo
+AEP.L    USD  # Anglo-Eastern Plantations
+ALTN.L   USD  # AltynGold
+ANTO.L   USD  # Antofagasta
+AZN.L    USD  # AstraZeneca
+CAPD.L   USD  # Capital Limited
+CMCL.L   USD  # Caledonia Mining
+CTEC.L   USD  # ConvaTec
+ECOR.L   USD  # Ecora Royalties (USD since 2023; comparatives restated)
+ITH.L    USD  # Ithaca Energy
+RPI.L    USD  # Raspberry Pi Holdings
+ICL.TA   USD  # ICL Group
+MPCC.OL  USD  # MPC Container Ships
+SEA1.OL  USD  # Sea1 Offshore (2025 operating revenue USD 271.5m)
+SOFF.OL  USD  # Solstad Offshore (2025 reports in USD)
+YAR.OL   USD  # Yara International
+# Report in the currency Yahoo gives (the signal came from Yahoo's P/E or a coincidence):
+2180.SR    SAR  # Filling and Packing Materials Manufacturing
+ACQ.TO     CAD  # AutoCanada
+CFW.TO     CAD  # Calfrac Well Services
+MRG-UN.TO  CAD  # Morguard North American Residential REIT
+PMZ-UN.TO  CAD  # Primaris REIT
+TVE.TO     CAD  # Tamarack Valley Energy
+WN.TO      CAD  # George Weston
+PALI.V     CAD  # Palisades Goldcorp
+ESNT.L     GBP  # Essentra
+MMIT.L     GBP  # Mobius Investment Trust (NAV in pence)
+PETR4.SA   BRL  # Petrobras
+BTG.SI     SGD  # HG Metal Manufacturing (revenue S$)
+H30.SI     SGD  # Hong Fok
+SHE.SI     SGD  # Soon Hock Enterprise (S$'000)
+PLAN.SW    CHF  # Plazza
+SWON.SW    CHF  # SoftwareOne
