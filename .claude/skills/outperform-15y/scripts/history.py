@@ -9,7 +9,8 @@ Commands (run from project root):
         Re-run reveal.py (live price refresh ONLY — never edits locked appraisals) for all prior
         OUTPERFORM CANDIDATE and WATCH tickers, then sync history files and report any verdict flips.
         With --regate, also re-reveal (with reveal.py --regate) each REJECT whose only failed written gate is a Year-10
-        fail written before the durability gate: that gate is recomputed from the same locked figures.
+        fail written before the durability gate: that gate is recomputed from the same locked figures. A name
+        re-gated before is always re-revealed with --regate, so a refresh keeps it re-gated.
 
     uv run python .claude/skills/outperform-15y/scripts/history.py report --batch T1 T2 ...
         Print the combined ranked markdown table: all tickers from the new batch PLUS all prior
@@ -519,8 +520,9 @@ def _regate_target(t: str) -> bool:
 def refresh(exclude: set[str], set_name: str | None = None, regate: bool = False) -> list[tuple[str, str, str, bool]]:
     """Re-reveal prior OUTPERFORM CANDIDATE and WATCH tickers at today's price, each on its own set (`set_name`
     overrides). With `regate`, also the REJECTs held back only by a Year-10 fail written under the old rule, re-revealed
-    with `reveal.py --regate`. Returns the verdict flips as (ticker, before, after, split suspected): a flip on a
-    suspected split is not a promotion until the per-share figures are checked."""
+    with `reveal.py --regate`; a name whose last reveal was re-gated always is. Returns the verdict flips as (ticker,
+    before, after, split suspected): a flip on a suspected split is not a promotion until the per-share figures are
+    checked."""
     rows = sync()
     targets = [
         r for r in rows
@@ -532,7 +534,9 @@ def refresh(exclude: set[str], set_name: str | None = None, regate: bool = False
 
     for r in targets:
         t = r["ticker"]
-        extra = ["--regate"] if regate and _regate_target(t) else []
+        # A name re-gated before stays re-gated: re-pricing it without --regate would restore the old-rule Year-10
+        # fail written in its locked appraisal and flip a WATCH to REJECT for no reason of price (Dec 12, 2026).
+        extra = ["--regate"] if (r.get("regated") or regate) and _regate_target(t) else []
         proc = subprocess.run(
             [sys.executable, str(REVEAL_SCRIPT), t, "--set", set_name or r.get("set") or "benchmark", *extra],
             cwd=ROOT,

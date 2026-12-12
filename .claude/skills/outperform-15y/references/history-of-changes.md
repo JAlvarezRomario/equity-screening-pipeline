@@ -3,6 +3,12 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 12, 2026: a refresh keeps re-gated names re-gated (bookkeeping, not a method change)
+`history.py refresh` re-priced WATCH names without `--regate`, so 21 names re-gated on Dec 11 fell back to the
+Year-10 fail written in their locked appraisals under the old rule and flipped to REJECT with no change in price or
+figures. A refresh now passes `--regate` for any name whose last reveal was re-gated; the 21 were re-revealed with
+`--regate` and are WATCH again. Engine, bar and gates are unchanged.
+
 ## Dec 12, 2026: checked against the literature on 15-year winners (documentation only)
 The user asked whether the skill and the screen agree with a summary of what beating the S&P 500 by 4 points over 15
 years takes (rarity, Bessembinder's skew; traits: durable high returns, a moat, several growth engines, a sane price,
