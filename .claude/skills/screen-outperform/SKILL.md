@@ -23,6 +23,13 @@ anonymous numbers step of `outperform-15y` (SKILL.md 1b) narrow the leak; they c
 picks the best past growth and returns, part of which is luck that will not repeat. The appraisal's fade toward base
 rates (`outperform-15y/references/base-rates.md`) and the reveal's winner's-curse shrinkage are the counterweights.
 
+## What this screen cannot find (Dec 12, 2026)
+Compounders that start at a full multiple (owner yield below 8%: the platform, med-tech or consumer-brand winners of
+past 15-year leaderboards) are left out on purpose. Growth that would justify such a price rarely lasts (Chan,
+Karceski & Lakonishok; `outperform-15y/references/base-rates.md`), and `outperform-15y` caps the exit at 14–15x, so
+a high entry multiple is a drag it would reject anyway. This is a known blind spot, not a defect: the method buys a
+good business at a sane price and gives up the "great business at any price" winner.
+
 ## Information Firewall Rule (STRICT)
 - When selecting tickers to hand to `outperform-15y`, **ALWAYS run `screen.py` WITHOUT `--explain`**.
 - Default output is **shuffled ticker symbols only** — zero prices, yields, multiples, Value scores, or ranks.

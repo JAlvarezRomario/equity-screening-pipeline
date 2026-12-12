@@ -139,7 +139,10 @@ All commands run from the project root.
      could shrink demand for the product (a substitute technology, a change in how customers behave or spend,
      regulation), not only what could take share from the company, and say how plausible it is. If it is plausible,
      the bear case carries it in numbers (real decline in `g` from the years it bites, a lower exit), not only as a
-     risk in prose; if it is the likely path, the base case does too. Weigh the **Long dividend record** (payment-level unbroken years, recession falls in
+     risk in prose; if it is the likely path, the base case does too. **Growth engines:** where the base case grows
+     above the peers' P50 for more than 5 years, name the engines that carry it (products, markets, geographies,
+     acquisitions at a proven ROIIC). A single product cycle caps `g6_10` and `g11_15` near the economy's rate.
+     Weigh the **Long dividend record** (payment-level unbroken years, recession falls in
      2009/2020/2015, recent cuts) when present as a 15–20 year stress test. Is capital allocated per share? Look at the share count path, buybacks against
      dilution, and acquisitions measured by ROIC excluding goodwill against ROIC. Weigh governance and the control
      wedge (insider and holder stakes, related parties mentioned in the reports).

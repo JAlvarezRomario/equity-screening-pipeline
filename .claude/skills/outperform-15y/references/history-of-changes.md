@@ -3,6 +3,15 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 12, 2026: checked against the literature on 15-year winners (documentation only)
+The user asked whether the skill and the screen agree with a summary of what beating the S&P 500 by 4 points over 15
+years takes (rarity, Bessembinder's skew; traits: durable high returns, a moat, several growth engines, a sane price,
+steady fundamentals). Mostly in line. Added: base-rates.md "Beating the S&P 500 by 4 points" (the small prior; why
+the bar is forward-looking, about 11%, and not 14–16% from the index's past; past winners are not a reference class);
+a "growth engines" line in the business gate; the screen's known blind spot (full-multiple compounders). Kept, on
+purpose: the forward bar, the screen's cheapness gate, and no use of price volatility. The engine and the bar are
+unchanged; the method version moves because SKILL.md (the growth-engines line) is part of its hash.
+
 ## Dec 12, 2026: the skill may ask the pipeline for missing research (budget EUR 3)
 The user allowed it: when a new WATCH or OUTPERFORM CANDIDATE lacks the pipeline's grade, checks or AI value passes,
 `research.py` runs `fq research` (new: grade, earnings check, book check where the NAV lens is asked for, values;

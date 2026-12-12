@@ -12,6 +12,22 @@ from it. Figures marked "about" are rounded from the sources; check the latest e
 - So a P(beat by 4 points a year) above about 50% is a strong claim. It needs a cheap price *and* durable economics,
   and the memo should say which of the two carries it (the reveal's implied growth line shows it).
 
+## Beating the S&P 500 by 4 points a year
+- **The unconditional prior is small.** Bessembinder's global study (64,000-odd stocks, 1990–2020) finds about 2.4%
+  of firms account for all net wealth creation and only about a third beat the global market over 10 years. Taken
+  together with the S&P 500 sitting above the world average, an estimate (not a published figure) is that about
+  5–10% of listed stocks beat the S&P 500 by 4 points a year over 15 years. A screened, high-quality, cheap set should
+  do better than that, but not by an order of magnitude.
+- **The bar is forward-looking, not historical.** The S&P 500's past 20 years (about 11–12% a year) include a
+  re-rating that today's valuation leaves no room for (`sp500.json`: trailing P/E and CAPE). The reveal compares the
+  stock with the index's expected return from today's price (its bear, base and bull scenarios), so "S&P + 4" here
+  is about 11%, not the 14–16% a backward-looking reading gives. If the index repeats its history, a name that just
+  clears the bar will not have beaten it by 4 points; the memo should not claim more than the bar measures.
+- **Lists of past winners are not a reference class.** Nvidia, Netflix or Monster were picked after the fact; many
+  more companies in the same sectors with the same story failed (Bessembinder). Their traits (durable high returns,
+  reinvestment runway, a moat, a sane starting price, steady fundamentals) are what the gates test; the names are
+  not evidence.
+
 ## Growth does not persist
 - **Growth persistence is close to chance.** Chan, Karceski & Lakonishok (2003, *Journal of Finance*, "The Level and
   Persistence of Growth Rates"): beyond what chance predicts, few firms sustain above-median growth of operating
