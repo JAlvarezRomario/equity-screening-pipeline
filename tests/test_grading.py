@@ -227,17 +227,18 @@ def test_ungraded_companies_keep_their_place_with_a_pill(cfg):
     assert "not graded" in html and 'class="grade-fail"' not in html
 
 
-def test_the_grade_card_is_on_listed_companies_pages_only(cfg):
-    from fq.report.screens import industry_best
-
+def test_the_grade_card_is_on_every_graded_companys_page(cfg):
+    """Listed or not (user's choice, Dec 11, 2026): a grade already made is shown; an ungraded company has no card."""
     df = _ranked(cfg)
     _graded(cfg, df, {}, {})
-    listed = set(published_lists(df, cfg)["Ticker"]) | set(industry_best(df))  # after the grades: walks + industry best
+    ungraded = df["Ticker"].iloc[-1]
+    grades = grading.load(cfg.data_dir / "grades.parquet")
+    grading.save(grades[grades["Ticker"] != ungraded], cfg.data_dir / "grades.parquet")
     index = build_site(df, cfg)
     for ticker in df["Ticker"]:
         page = (index.parent / "companies" / f"{slug(ticker)}.html").read_text(encoding="utf-8")
-        assert ("grade-card" in page) == (ticker in listed)
-        if ticker in listed:
+        assert ("grade-card" in page) == (ticker != ungraded)
+        if ticker != ungraded:
             assert "Moat Justification" in page and "A fine business." in page and "**" not in page
     assert "written by an AI model (Gemini)" in index.read_text(encoding="utf-8")
 

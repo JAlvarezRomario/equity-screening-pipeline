@@ -63,9 +63,10 @@ def svg(price, one, two, width: int = 220, height: int = 30, labels: bool = Fals
 
 
 def card(row: pd.Series) -> dict | None:
-    """The company page's value card, for a company a list shows or that is held; None without two values."""
+    """The company page's value card, for every company with two stored values, on a list or not (Dec 11, 2026);
+    None without them."""
     one, two, low = _n(row.get("IV_1")), _n(row.get("IV_2")), _n(row.get("IV"))
-    if row.get("Grade_Listed") != True or not low or low <= 0 or one is None or two is None:  # noqa: E712
+    if not low or low <= 0 or one is None or two is None:
         return None
     first = one <= two
     try:

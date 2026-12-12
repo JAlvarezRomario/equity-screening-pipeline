@@ -115,18 +115,10 @@ def check_pill(row: pd.Series) -> dict | None:
 def check_cards(row: pd.Series) -> list[dict]:
     """The company page's check cards, earnings first then book, for each check made: title, verdict, headline, the
     topic rows (mark, its spoken name, topic, line) and the reasoning bullets (markdown marks stripped; autoescaped
-    by the template). Only while the company is listed or held (`Grade_Listed`), like the grade card: a check kept
-    from an earlier listing stays stored, not shown. A company whose net assets are always estimated
-    (`screens.nav_candidates`, every deep discount among them) shows its book card whether listed or not."""
-    listed = row.get("Grade_Listed") == True  # noqa: E712
-    # Its book is always checked (Nov 11, 2026; the wider pool since Nov 14, 2026).
-    deep = row.get("Deep_Discount") == True or row.get("NAV_Candidate") == True  # noqa: E712
-    if not (listed or deep):
-        return []
+    by the template). Every stored check is shown, on a list or not (user's choice, Dec 11, 2026: work already paid
+    for is shown; before, only listed or held companies and the NAV candidates' book card)."""
     cards = []
     for kind in CHECK_KINDS:
-        if not listed and kind != BOOK:
-            continue
         prefix = f"Check_{kind.capitalize()}_"
         verdict = _flag(row.get(f"{prefix}Pass"))
         if verdict is None:
@@ -178,10 +170,10 @@ def _plain(text: str) -> str:
 
 
 def grade_card(row: pd.Series) -> dict | None:
-    """The company page's moat and management card, for a company a highlight list shows and that is graded: both
+    """The company page's moat and management card, for every graded company, on a list or not (Dec 11, 2026): both
     grades, each pass, whether it clears the lists' bar, and the synthesis as (heading, paragraphs) sections."""
     moat, mgmt = row.get("Grade_Moat"), row.get("Grade_Mgmt")
-    if row.get("Grade_Listed") != True or pd.isna(moat) or pd.isna(mgmt):  # noqa: E712
+    if pd.isna(moat) or pd.isna(mgmt):
         return None
     sections: list[tuple[str, list[str]]] = []
     for line in str(row.get("Grade_Synthesis") or "").splitlines():

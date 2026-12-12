@@ -405,10 +405,8 @@ def build_site(
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     df = h.frame
     periods = report_periods(df, cfg)
-    # Companies a list shows (extras left out), holdings, watchlist, and each industry's best ranked carry their cards on their page.
     places_map = h.places_structured()
     df = df.assign(
-        Grade_Listed=df["Ticker"].isin(h.listed() | set(held or ()) | set(watched or ()) | set(sc.industry_best(df))),
         Grade_Shortlisted=df["Ticker"].isin(h.shown(SHORTLIST)["Ticker"]),
         On_Lists=df["Ticker"].map(h.places()),  # in the row, so a page follows its lists (fingerprint)
         On_Lists_Links=df["Ticker"].map(lambda t: json.dumps(places_map[t]) if t in places_map else None),

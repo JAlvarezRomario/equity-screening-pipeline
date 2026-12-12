@@ -382,7 +382,7 @@ def test_the_check_card_sits_with_the_ai_cards_below_the_charts(cfg):
     assert "✗ Peak earnings" in mine and "Peak margins carry the record." in mine and "A reason." in mine
     assert "check-low" in mine and 'aria-label="fails"' in mine and "without the price" in mine
     assert "check-card" not in page(other)  # no check made, no card
-    assert "check-card" not in page(unlisted)  # checked once, off the lists now: kept, not shown (as the grade card)
+    assert "check-card" in page(unlisted)  # checked once, off the lists now: still shown (Dec 11, 2026)
 
 
 def test_the_forward_test_freezes_the_checks_with_the_grades_and_gates_failed_members():

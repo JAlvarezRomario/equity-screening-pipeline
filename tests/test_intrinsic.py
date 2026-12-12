@@ -536,7 +536,8 @@ def test_the_page_card_shows_both_estimates_and_the_spread():
         False,
     )
     assert card["breaks"] == ["One", "Two"] and card["marks"][0]["word"] == "some risk"
-    assert value_line.card(row.drop("Grade_Listed")) is None
+    assert value_line.card(row.drop("Grade_Listed")) is not None  # shown on a list or not (Dec 11, 2026)
+    assert value_line.card(row.drop("IV_2")) is None
 
 
 def test_a_waiting_budget_lets_a_call_start_once_the_calls_in_flight_settle():
