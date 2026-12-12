@@ -82,7 +82,7 @@ def test_refresh_regate_reveals_only_old_year10_rejects(tmp_history, monkeypatch
     assert calls == [("OLD", True)]
 
 
-def test_outperform_md_includes_high_prob_watch_grades_model_and_risks(tmp_history):
+def test_outperform_md_fills_ten_with_nearest_watch_and_links_each_thesis(tmp_history):
     import pandas as pd
 
     data_dir = history.ROOT / "data"
@@ -91,43 +91,53 @@ def test_outperform_md_includes_high_prob_watch_grades_model_and_risks(tmp_histo
         data_dir / "grades.parquet", index=False
     )
 
-    def _write_case(t: str, verdict: str, p_edge: float) -> None:
+    def _write_case(t: str, verdict: str, p_edge: float, price: float = 10.0) -> None:
         (tmp_history / f"{t}_appraisal.json").write_text(
-            json.dumps({
-                "ticker": t,
-                "set": "benchmark",
-                "written_at": "2026-12-11",
-                "thesis": f"{t} business model summary.",
-                "risks": [f"{t} main risk one", f"{t} main risk two"],
-            }),
+            json.dumps(
+                {
+                    "ticker": t,
+                    "set": "benchmark",
+                    "written_at": "2026-12-11",
+                    "thesis": f"{t} business model summary.",
+                    "risks": [f"{t} main risk one", f"{t} main risk two"],
+                }
+            ),
             encoding="utf-8",
         )
         (tmp_history / f"{t}_reveal.json").write_text(
-            json.dumps({
-                "ticker": t,
-                "set": "benchmark",
-                "verdict": verdict,
-                "company_irr": {"base": 12.5, "bear": 5.5},
-                "sp500_irr": {"base": 6.96},
-                "p_edge": p_edge,
-                "price_usd": 10.0,
-                "max_buy_price_usd": 9.5,
-                "price_to_max": 1.05,
-                "target_irr": 10.96,
-                "bear_floor_irr": 6.0,
-            }),
+            json.dumps(
+                {
+                    "ticker": t,
+                    "set": "benchmark",
+                    "verdict": verdict,
+                    "company_irr": {"base": 12.5, "bear": 5.5},
+                    "sp500_irr": {"base": 6.96},
+                    "p_edge": p_edge,
+                    "price_usd": price,
+                    "max_buy_price_usd": 9.5,
+                    "price_to_max": 1.05,
+                    "target_irr": 10.96,
+                    "bear_floor_irr": 6.0,
+                }
+            ),
             encoding="utf-8",
         )
 
-    _write_case("W_HI", "WATCH", 0.62)
-    _write_case("W_LO", "WATCH", 0.50)
+    _write_case("OC", "OUTPERFORM CANDIDATE", 0.55, price=9.0)
+    _write_case("W_HI", "WATCH", 0.62, price=11.0)
+    _write_case("W_LO", "WATCH", 0.50, price=10.0)  # lower P, but nearer its maximum buy price
     _write_case("REJ", "REJECT", 0.70)
+    for i in range(10):
+        _write_case(f"W_FAR{i}", "WATCH", 0.40, price=20.0 + i)
 
     history.sync()
     md = history.OUTPERFORM_MD.read_text(encoding="utf-8")
-    assert "W_HI" in md
-    assert "W_LO" not in md
+    table = md.split("## Theses")[0]
+    assert table.index("[OC](#t-oc)") < table.index("[W_LO](#t-w-lo)") < table.index("[W_HI](#t-w-hi)")
     assert "REJ" not in md
+    assert "W_FAR6" in md and "W_FAR7" not in md  # ten in all: 1 candidate + 9 WATCH
+    assert '<a id="t-w-hi"></a>' in md
+    assert "OC business model summary." in table  # the one-sentence summary
     assert "3.50/5" in md and "4/5" in md
     assert "W_HI business model summary." in md
     assert "W_HI main risk one" in md

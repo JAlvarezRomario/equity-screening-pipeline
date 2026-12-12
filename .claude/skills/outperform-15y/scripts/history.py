@@ -2,7 +2,8 @@
 
 Commands (run from project root):
     uv run python .claude/skills/outperform-15y/scripts/history.py sync
-        Rebuild output/analyses/history.json, history.csv and summary.md from all *_reveal.json files.
+        Rebuild output/analyses/history.json, history.csv, summary.md and outperform_candidates.md (the ten:
+        every OUTPERFORM CANDIDATE, then the WATCH names nearest their maximum buy price) from all *_reveal.json.
 
     uv run python .claude/skills/outperform-15y/scripts/history.py refresh [--exclude T1 T2 ...]
         Re-run reveal.py (live price refresh ONLY — never edits locked appraisals) for all prior
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,10 +56,7 @@ def _load_grades() -> dict[str, tuple[float | None, float | None]]:
     if not path.exists():
         return {}
     df = pd.read_parquet(path, columns=["Ticker", "Moat", "Management"]).drop_duplicates("Ticker", keep="last")
-    return {
-        str(t): (_fin(m), _fin(g))
-        for t, m, g in zip(df["Ticker"], df["Moat"], df["Management"], strict=True)
-    }
+    return {str(t): (_fin(m), _fin(g)) for t, m, g in zip(df["Ticker"], df["Moat"], df["Management"], strict=True)}
 
 
 def _load_summaries() -> dict[str, str]:
@@ -69,7 +68,11 @@ def _load_summaries() -> dict[str, str]:
         df = pd.read_parquet(path, columns=["Ticker", "longBusinessSummary"]).drop_duplicates("Ticker", keep="last")
     except (OSError, ValueError, KeyError):
         return {}
-    return {str(t): str(s).strip() for t, s in zip(df["Ticker"], df["longBusinessSummary"].fillna(""), strict=True) if str(s).strip()}
+    return {
+        str(t): str(s).strip()
+        for t, s in zip(df["Ticker"], df["longBusinessSummary"].fillna(""), strict=True)
+        if str(s).strip()
+    }
 
 
 def _fmt_grade(v: float | None) -> str:
@@ -140,33 +143,35 @@ def sync() -> list[dict]:
         pending_list = rev.get("pending") or []
         pending_str = "; ".join(pending_list) if isinstance(pending_list, list) and pending_list else "none"
 
-        rows.append({
-            "ticker": t,
-            "name": names.get(t, prev.get("name", t)),
-            "analysed_at": analysed_at,
-            "price_updated_at": str(rev.get("price_at") or "")[:10],
-            "revealed_at": str(rev.get("revealed_at") or ""),
-            "verdict": rev.get("verdict"),
-            "original_verdict": orig_verdict,
-            "primary_lens": rev.get("primary_lens"),
-            "set": rev.get("set") or app.get("set") or "benchmark",
-            "base_irr": base_irr,
-            "sp500_base_irr": sp_base,
-            "diff_vs_sp": diff,
-            "bear_irr": bear_irr,
-            "target_irr": _r2(rev.get("target_irr")),
-            "bear_floor_irr": _r2(rev.get("bear_floor_irr")),
-            "p_edge_pct": round(p_edge * 100.0, 1) if p_edge is not None else None,
-            "price_usd": _fin(rev.get("price_usd")),
-            "max_buy_price_usd": _fin(rev.get("max_buy_price_usd")),
-            "price_to_max": _r2(rev.get("price_to_max")),
-            "split_suspected": bool(rev.get("split_suspected")),
-            "edited_after_reveal": bool(rev.get("edited_after_reveal")),
-            "regated": bool(rev.get("regated")),
-            "pending": pending_str,
-            "memo_file": _latest_memo(t),
-            "appraisal_sha256": rev.get("appraisal_sha256"),
-        })
+        rows.append(
+            {
+                "ticker": t,
+                "name": names.get(t, prev.get("name", t)),
+                "analysed_at": analysed_at,
+                "price_updated_at": str(rev.get("price_at") or "")[:10],
+                "revealed_at": str(rev.get("revealed_at") or ""),
+                "verdict": rev.get("verdict"),
+                "original_verdict": orig_verdict,
+                "primary_lens": rev.get("primary_lens"),
+                "set": rev.get("set") or app.get("set") or "benchmark",
+                "base_irr": base_irr,
+                "sp500_base_irr": sp_base,
+                "diff_vs_sp": diff,
+                "bear_irr": bear_irr,
+                "target_irr": _r2(rev.get("target_irr")),
+                "bear_floor_irr": _r2(rev.get("bear_floor_irr")),
+                "p_edge_pct": round(p_edge * 100.0, 1) if p_edge is not None else None,
+                "price_usd": _fin(rev.get("price_usd")),
+                "max_buy_price_usd": _fin(rev.get("max_buy_price_usd")),
+                "price_to_max": _r2(rev.get("price_to_max")),
+                "split_suspected": bool(rev.get("split_suspected")),
+                "edited_after_reveal": bool(rev.get("edited_after_reveal")),
+                "regated": bool(rev.get("regated")),
+                "pending": pending_str,
+                "memo_file": _latest_memo(t),
+                "appraisal_sha256": rev.get("appraisal_sha256"),
+            }
+        )
 
     # Sort by p_edge_pct desc, then base_irr desc
     rows.sort(
@@ -315,39 +320,142 @@ def _format_candidate_card(
     return out
 
 
+CANDIDATE_SLOTS = 10  # every OUTPERFORM CANDIDATE, then the WATCH names nearest the bar until there are ten
+INCORPORATION = Path(__file__).resolve().parents[1] / "incorporation.txt"
+
+
+def _load_incorporation() -> dict[str, str]:
+    """Ticker -> country of incorporation from the skill's `incorporation.txt` (Yahoo keeps only the headquarters)."""
+    if not INCORPORATION.exists():
+        return {}
+    out = {}
+    for line in INCORPORATION.read_text(encoding="utf-8").splitlines():
+        entry = line.split("#")[0].strip()
+        if entry:
+            ticker, _, country = entry.partition(" ")
+            out[ticker.upper()] = country.strip()
+    return out
+
+
+def _load_facts(rows: list[dict]) -> dict[str, dict]:
+    """Ticker -> HQ country, market cap ($bn), net cash as % of the cap (net debt negative), dividend yield (%) and
+    statutory withholding (%, `fq.universe.dividend_wht` on the HQ country, as the site shows it), from each
+    ticker's own ranked set."""
+    facts: dict[str, dict] = {}
+    wanted = ["Ticker", "country", "Market Cap", "Net_Cash_to_Cap", "Net_Debt", "Dividend_Yield"]
+    for set_name in sorted({r.get("set") or "benchmark" for r in rows}):
+        path = ROOT / "data" / f"ranked_{set_name}.parquet"
+        if not path.exists():
+            continue
+        try:
+            import pyarrow.parquet as pq
+
+            cols = [c for c in wanted if c in pq.read_schema(path).names]
+            df = pd.read_parquet(path, columns=cols).drop_duplicates("Ticker", keep="last")
+        except (OSError, ValueError):
+            continue
+        tickers = {r["ticker"] for r in rows if (r.get("set") or "benchmark") == set_name}
+        for rec in df[df["Ticker"].isin(tickers)].to_dict("records"):
+            cap = _fin(rec.get("Market Cap"))
+            net_cash = _fin(rec.get("Net_Cash_to_Cap"))
+            net_debt = _fin(rec.get("Net_Debt"))
+            if net_cash is None and net_debt is not None and cap:
+                net_cash = -net_debt / (cap * 1e9) * 100.0  # banks and holdings carry no Net_Cash_to_Cap
+            country = rec.get("country") if isinstance(rec.get("country"), str) else None
+            try:
+                from fq.universe import dividend_wht
+
+                wht = _fin(dividend_wht(rec["Ticker"], country))
+            except ImportError:
+                wht = None
+            facts[rec["Ticker"]] = {"country": country, "cap_bn": cap, "net_cash_pct": net_cash,
+                                    "div_yield": _fin(rec.get("Dividend_Yield")), "wht": wht}  # fmt: skip
+    return facts
+
+
+def _candidate_slots(rows: list[dict]) -> list[dict]:
+    """Every OUTPERFORM CANDIDATE (by P(beat the bar)), then the WATCH names whose price stands nearest their maximum
+    buy price (price / max buy, lowest first; ties by P) until there are `CANDIDATE_SLOTS`."""
+
+    def ratio(r: dict) -> float:
+        p, m = _fin(r.get("price_usd")), _fin(r.get("max_buy_price_usd"))
+        return p / m if p is not None and m else math.inf
+
+    oc = [r for r in rows if r["verdict"] == "OUTPERFORM CANDIDATE"]
+    watch = sorted(
+        (r for r in rows if r["verdict"] == "WATCH"), key=lambda r: (ratio(r), -(r.get("p_edge_pct") or 0.0))
+    )
+    return oc + watch[: max(0, CANDIDATE_SLOTS - len(oc))]
+
+
+def _anchor(t: str) -> str:
+    return "t-" + "".join(ch if ch.isalnum() else "-" for ch in t.lower())
+
+
+def _first_sentence(text: str) -> str:
+    text = " ".join(text.split())
+    m = re.search(r"(?<=[.!?])\s+(?=[A-Z])", text)
+    return text[: m.start()] if m else text
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "/")
+
+
+def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation: dict[str, str]) -> str:
+    hdr = ("| Ticker | Company | Verdict | Incorporated | Market cap | Net cash (+) / debt (−), % of cap | Div. yield "
+           "| WHT (HQ) | Price / Max buy | P(≥bar) | In one sentence |")  # fmt: skip
+    lines = [hdr, "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        t = r["ticker"]
+        f = facts.get(t, {})
+        cap = f.get("cap_bn")
+        cap_s = "n/a" if cap is None else (f"${cap:,.1f}bn" if cap >= 1 else f"${cap * 1000:,.0f}m")
+        nc = f.get("net_cash_pct")
+        wht = f.get("wht")
+        wht_s = "n/a" if wht is None else f"{wht:.3g}%"
+        if f.get("country"):
+            wht_s += f" ({f['country']})"
+        pm = f"{_fmt_price(r['price_usd'])} / {_fmt_price(r['max_buy_price_usd'])}"
+        if r["price_usd"] and r["max_buy_price_usd"]:
+            pm += f" ({r['price_usd'] / r['max_buy_price_usd']:.2f}x)"
+        verdict = "OUTPERFORM" if r["verdict"] == "OUTPERFORM CANDIDATE" else r["verdict"]
+        thesis = str(_appraisal(t).get("thesis") or "").strip()
+        lines.append(
+            f"| [{t}](#{_anchor(t)}) | {_cell(r['name'])} | {verdict} | {incorporation.get(t.upper(), '?')} | {cap_s} "
+            f"| {'n/a' if nc is None else f'{nc:+.0f}%'} | {_pct(f.get('div_yield'), '.1f')} | {wht_s} | {pm} "
+            f"| {_pct(r['p_edge_pct'], '.0f')} | {_cell(_first_sentence(thesis)) or '—'} |"
+        )
+    return "\n".join(lines)
+
+
 def _write_outperform_md(rows: list[dict]) -> None:
-    """Write output/analyses/outperform_candidates.md with every OUTPERFORM CANDIDATE and high-probability WATCH (>50%)."""
+    """Write output/analyses/outperform_candidates.md: a summary table of the ten (`_candidate_slots`), each ticker
+    linking to its thesis below."""
     grades = _load_grades()
     summaries = _load_summaries()
-    oc = [r for r in rows if r["verdict"] == "OUTPERFORM CANDIDATE"]
-    watch_hi = [
-        r for r in rows
-        if r["verdict"] == "WATCH" and (r.get("p_edge_pct") is not None and r["p_edge_pct"] > 50.0)
-    ]
+    chosen = _candidate_slots(rows)
+    n_oc = sum(1 for r in chosen if r["verdict"] == "OUTPERFORM CANDIDATE")
+    facts = _load_facts(chosen)
+    incorporation = _load_incorporation()
 
     parts = [
-        "# outperform-15y: Outperform Candidates & High-Probability WATCH (>50%)",
-        "\nActive **`OUTPERFORM CANDIDATE`s** (all gates pass, Base IRR ≥ bar `max(S&P base + 4, 10%) + country spread`, "
-        f"Bear IRR ≥ floor `max(S&P bear, 4%) + spread`): **{len(oc)}**. "
-        f"High-probability **`WATCH`** (`P(≥bar) > 50%`): **{len(watch_hi)}** (out of {len(rows)} analysed).\n",
-        "## 1. `OUTPERFORM CANDIDATE`",
+        "# outperform-15y: the ten nearest to beating the S&P 500",
+        f"\nEvery **`OUTPERFORM CANDIDATE`** ({n_oc}: the gates pass, base IRR ≥ the bar "
+        "`max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`), then the **`WATCH`** "
+        f"names whose price stands nearest their maximum buy price, to {CANDIDATE_SLOTS} "
+        f"(out of {len(rows)} analysed). Market data from the pipeline's ranked set; withholding is the statutory "
+        "rate on a non-resident individual before treaties, keyed on the headquarters country in brackets.\n",
+        "## Summary",
     ]
-    if oc:
-        parts.append(_fmt_candidate_table(oc, grades))
-        parts.append("")
-        for r in oc:
+    if chosen:
+        parts.append(_fmt_overview_table(chosen, facts, incorporation))
+        parts.append("\n## Theses\n")
+        for r in chosen:
+            parts.append(f'<a id="{_anchor(r["ticker"])}"></a>\n')
             parts.extend(_format_candidate_card(r, grades, summaries))
     else:
-        parts.append("_No companies currently pass the bar._\n")
-
-    parts.append("## 2. High-Probability `WATCH` (`P(≥bar) > 50%`)")
-    if watch_hi:
-        parts.append(_fmt_candidate_table(watch_hi, grades))
-        parts.append("")
-        for r in watch_hi:
-            parts.extend(_format_candidate_card(r, grades, summaries))
-    else:
-        parts.append("_No WATCH companies currently exceed 50% probability._\n")
+        parts.append("_No company passes or stands on WATCH yet._\n")
 
     OUTPERFORM_MD.write_text("\n".join(parts), encoding="utf-8")
 

@@ -1,0 +1,16 @@
+# Country of incorporation of each company in output/analyses/outperform_candidates.md (`history.py`).
+# Yahoo's `country` is the headquarters, which the withholding rate keys on (`fq.universe.dividend_wht`); a Hong Kong
+# listing is often a Cayman or Bermuda holding company. Add a line when a company first enters the ten, from its
+# annual report or an HKEXnews filing ("incorporated in ... with limited liability").
+# TICKER  Country  # source
+3306.HK   Cayman Islands  # JNBY Design Ltd, annual report
+1882.HK   Cayman Islands  # Haitian International Holdings Ltd, annual report
+1585.HK   Cayman Islands  # Yadea Group Holdings Ltd, annual report
+0837.HK   Cayman Islands  # Carpenter Tan Holdings Ltd, registered office Grand Cayman (HKEXnews, 2023 annual report)
+ANP.L     United Kingdom  # Anpario plc, England and Wales
+3983.T    Japan  # ORO Co., Ltd.
+2869.HK   Cayman Islands  # Greentown Service Group Co. Ltd, annual report
+9985.HK   Cayman Islands  # WEILONG Delicious Global Holdings Ltd, incorporated Jul 6, 2018 (HKEXnews)
+2161.HK   Cayman Islands  # JBM (Healthcare) Ltd, registered office Grand Cayman (HKEXnews)
+HUMAN.BK  Thailand  # Humanica PCL
+600036.SS China  # China Merchants Bank Co., Ltd., PRC joint-stock company (A and H shares)

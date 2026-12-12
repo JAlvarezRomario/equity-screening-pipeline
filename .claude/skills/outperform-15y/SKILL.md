@@ -208,7 +208,11 @@ from the S&P 500, P(beat the bar), price / maximum buy price, pending.
 
 **History** (after every run, one ticker or many):
 - `uv run python .claude/skills/outperform-15y/scripts/history.py sync` rebuilds `output/analyses/history.json`,
-  `summary.md` and `outperform_candidates.md` (every company passing the bar, and why) from the reveals.
+  `summary.md` and `outperform_candidates.md` from the reveals. That file holds ten: every OUTPERFORM CANDIDATE,
+  then the WATCH names nearest their maximum buy price (price / max buy, lowest first). It opens with a summary table
+  (ticker linked to its thesis below, company, country of incorporation, market cap, net cash or debt as % of the
+  cap, dividend yield, statutory withholding, price / max buy, P(beat the bar), the thesis in one sentence). When a
+  company enters the ten, add its country of incorporation to `incorporation.txt` (Yahoo keeps only the HQ).
 - `history.py refresh [--exclude T ...]` re-reveals prior OUTPERFORM CANDIDATE and WATCH tickers at today's price,
   each on its own set; never re-appraises, never touches REJECTs. A flip marked "split suspected" is not a promotion
   until the per-share figures are checked. `--regate` also re-reveals each REJECT held back only by a Year-10 fail
