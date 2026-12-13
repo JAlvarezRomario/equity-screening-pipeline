@@ -29,7 +29,7 @@ import dossier  # noqa: E402
 ROOT = Path(__file__).resolve().parents[4]
 WORK = ROOT / "output" / "analyses" / ".work"
 BUDGET_FILE = WORK / "llm_budget.json"
-BUDGET_EUR = 3.0  # the user's budget for this (Dec 12, 2026); raise it here, the spent record stays
+BUDGET_EUR = 12.0  # the user's budget: EUR 3 (Dec 12, 2026) + EUR 5 + EUR 4 (Dec 13, 2026); raise it here, the spent record stays
 PER_COMPANY_USD = 1.25  # a grade, two checks and two value passes cost about $0.85-1.05 at Neon's rates
 ELIGIBLE = ("WATCH", "OUTPERFORM CANDIDATE")
 NEW_DAYS = 7  # "new": first revealed (exactly, under the ledger) within this many days
@@ -136,6 +136,7 @@ def run(ticker: str, set_name: str, dry_run: bool = False) -> dict:
     if proc.returncode != 0:
         out["error"] = proc.stderr.strip()[-600:]
     if not dry_run:
+        b = load_budget()  # re-read: other sessions may have saved runs while this one was researching
         b["runs"] = [*b.get("runs", []), out]
         save_budget(b)
     return out
