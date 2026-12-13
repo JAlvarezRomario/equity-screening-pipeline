@@ -143,7 +143,19 @@ def _reveals() -> list[dict]:
     return out
 
 
-def noise(reveals: list[dict] | None = None) -> dict:
+# The noise frozen on Dec 13, 2026 (user's choice), when the pipeline's AI value passes it was measured against were
+# removed: `measured_noise` over the 43 reveals with both passes (86 skill-against-pass pairs) stored then. New reveals
+# carry no AI pass, so the measure could only go stale; the shrinkage reads this constant.
+NOISE = {"sd_log_value_skill": 0.1556, "sd_log_value_ai_pair": 0.0816, "n_pairs": 43, "n_skill": 86,
+         "frozen_on": "2026-12-13"}  # fmt: skip
+
+
+def noise() -> dict:
+    """The winner's-curse noise the shrinkage uses (`NOISE`, frozen Dec 13, 2026)."""
+    return dict(NOISE)
+
+
+def measured_noise(reveals: list[dict] | None = None) -> dict:
     """How far one blind appraisal's value per share lands from another's, in log points, from the stored reveals.
 
     The skill's value is its base case's price at the bar (`max_price_base_usd`, earnings lens); the pipeline's two AI

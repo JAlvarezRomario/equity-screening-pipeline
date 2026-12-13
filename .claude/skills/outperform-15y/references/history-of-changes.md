@@ -3,6 +3,19 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 13, 2026: the pipeline's AI value passes removed; the noise frozen
+The user removed `fq value` from the pipeline: it serves facts, grades and checks, and estimating a fair price is this
+skill's work. Here that meant:
+- the dossier no longer shows the passes' words (case, breaks, risk and trap marks), nor lists them as pending; its
+  statements section moved from `grading.value_input` to `dossier.statements_block`, unchanged and still tested
+  price-free;
+- the reveal no longer prints the passes' values beside the appraisal (reveals before today keep them);
+- `research.py` asks for the grade and checks only;
+- the winner's-curse noise (`ledger.noise`), measured as the skill's value against the passes', can no longer grow,
+  so it is frozen at its value on the day: 0.156 in log value over 86 pairs from 43 reveals (`ledger.NOISE`;
+  `ledger.measured_noise` keeps the measure). The shrinkage, the engine, the bar and the gates are unchanged.
+The method version moves because SKILL.md and method.md changed, not because a number did.
+
 ## Dec 13, 2026: checked against the IRR framework and the risk synthesis
 The user asked whether the skill follows `REFERENCES/THE 15-YEAR INTERNAL RATE OF RETURN (IRR) OUTPERFORMANCE
 FRAMEWORK...pdf` and `REFERENCES/Defining and Pricing Risk in Value Investing...pdf`. Mostly it does. Risk is

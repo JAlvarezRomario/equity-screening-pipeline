@@ -12,9 +12,9 @@ from pathlib import Path
 import pandas as pd
 
 from fq import forward as fw
-from fq import grading, intrinsic
+from fq import grading
 from fq.report import agent_picks as ap
-from fq.report import dividend_record, index_charts, value_line
+from fq.report import dividend_record, index_charts
 from fq.report import screens as sc
 from fq.report.cards import check_pill, grade_pill
 from fq.report.company_page import STATIC_FILES, TEMPLATE_DIR, _env, write_company_pages
@@ -162,8 +162,6 @@ def _rule_values(
         "the_list_score": g(THE_LIST_MIN_SCORE),
         "the_list_sources": ", ".join(list_label(n) for n in THE_LIST_SOURCES[:-1])
         + " or " + list_label(THE_LIST_SOURCES[-1]),
-        "rate_span": g(intrinsic.RATE_MAX - intrinsic.RATE_MIN),
-        "wide_spread": g(intrinsic.WIDE_SPREAD),
         "reit_cover": g(sc.REIT_MIN_INTEREST_COVER), "reit_net_debt": g(sc.REIT_MAX_NET_DEBT_EBIT),
         "utility_cover": g(sc.UTILITY_MIN_INTEREST_COVER), "utility_net_debt": g(sc.UTILITY_MAX_NET_DEBT_EBIT),
     }  # fmt: skip
@@ -221,23 +219,6 @@ def _list_rows(h: Highlights, tab: Tab) -> list[dict]:
                 {"label": "watch", "cls": "pill-grade-low",
                  "why": "The price has come within the maximum since the appraisal; the verdict has not been redone."}
             )  # fmt: skip
-        if tab.key == "margin_of_safety":
-            r["line"] = value_line.svg(
-                row.get("currentPrice"),
-                row.get("IV_1"),
-                row.get("IV_2"),
-                spread=row.get("IV_Spread"),
-                growth=row.get("IV_Growth"),
-            )
-            r["why"] = [{"label": x, "cls": "pill-src", "why": f"Passes the grade and the check on {x}."}
-                        for x in str(row.get("MoS_From") or "").split(" · ") if x]  # fmt: skip
-            if row.get("IV_Trap") == "possible":
-                r["pills"].append({"label": "trap: possible", "cls": "pill-grade-low",
-                                   "why": str(row.get("IV_Trap_Reason") or "")})  # fmt: skip
-            spread = pd.to_numeric(row.get("IV_Spread"), errors="coerce")
-            if spread > intrinsic.WIDE_SPREAD:
-                r["pills"].append({"label": "wide range", "cls": "pill-grade-low",
-                                   "why": f"The two estimates are {spread:.0f}% apart; the lower one counts."})  # fmt: skip
         missing = sc.untested(row) if tab.key in sc.UNTESTED_TABS else []
         if missing:
             r["pills"].append({"label": f"untested: {len(missing)}", "cls": "",
@@ -353,9 +334,8 @@ def _saved_asof(path: Path) -> str | None:
 def data_freshness(df: pd.DataFrame, data_dir: Path, price_days: int = 7) -> dict[str, object]:
     """When each block of the page's data was last updated, so the front page does not pass one date for all:
     company figures (`Fetched_At`), prices (the newer of `Price_At` and `Fetched_At`, by company: the span of those
-    within `price_days` of the newest, and `prices_stale` the count of older ones), the AI
-    grades, checks and value estimates (their dates on the companies that have one), and the saved rates the lists
-    read."""
+    within `price_days` of the newest, and `prices_stale` the count of older ones), the AI grades and checks (their
+    dates on the companies that have one), and the saved rates the lists read."""
 
     def col(name: str) -> pd.Series:
         return df[name] if name in df.columns else pd.Series(dtype=object)
@@ -371,7 +351,6 @@ def data_freshness(df: pd.DataFrame, data_dir: Path, price_days: int = 7) -> dic
         "prices_stale": int((~recent).sum()),
         "grades": _span(col("Grade_Date")),
         "checks": _span(checks),
-        "estimates": _span(col("IV_Date")),  # not "values": Jinja would read dict.values
         "treasury": _saved_asof(data_dir / "treasury_yield.json"),
         "borrow": _saved_asof(data_dir / "borrow_rate.json"),
     }

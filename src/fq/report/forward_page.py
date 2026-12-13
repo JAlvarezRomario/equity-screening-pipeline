@@ -11,7 +11,7 @@ from fq import forward
 from fq.report import index_charts
 from fq.report.company_page import STATIC_FILES, TEMPLATE_DIR, _env
 from fq.report.format import fmt
-from fq.report.highlights import MARGIN_LIST, THE_LIST, label
+from fq.report.highlights import THE_LIST, label
 from fq.report.links import slug
 
 # (label, column, format, suffix, help, better when up)
@@ -31,7 +31,7 @@ RESULT_COLUMNS = (
 # The lists the chart shows when it opens (user's choice, Dec 13, 2026), as the front page names them; the others are a
 # click on the legend away, and the tables show every list. The portfolio and the ETFs are always shown.
 # Agent's 15-year picks by its name (`agent_picks.AGENT_LIST`), so this page does not depend on that module.
-CHART_SHOWN = frozenset({THE_LIST, MARGIN_LIST, "Agent's 15-year picks"})
+CHART_SHOWN = frozenset({THE_LIST, "Agent's 15-year picks"})
 REFERENCE = forward.BENCHMARKS[forward.WORLD]  # the ETF the history table measures each list against
 
 

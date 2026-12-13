@@ -2,13 +2,12 @@
 
     uv run python .claude/skills/outperform-15y/scripts/dossier.py TICKER [TICKER ...] [--set benchmark]
 
-Prints each dossier and saves it to output/analyses/.work/<TICKER>_dossier.md. Built from `grading.value_input` (the
-statements, payout, price-free facts, flags and holders the valuation passes see; tested to carry no price) and
-`grading._research` (the moat and management reports and the earnings and book checks, price talk stripped), plus
-the forensic gates, the per-share owner-earnings record and the cross-border frictions, the outside view (peer
-percentiles and base rates from the benchmark's price-free columns) and the words of the pipeline's two AI value
-passes (Dec 10, 2026). Never the price, market cap, a yield, Value, Rank, the margin of safety, beta, momentum or
-the AI passes' figures.
+Prints each dossier and saves it to output/analyses/.work/<TICKER>_dossier.md. Built from `statements_block` (the
+statements, payout, price-free facts, flags and holders; tested to carry no price) and `grading._research` (the moat
+and management reports and the earnings and book checks, price talk stripped), plus the forensic gates, the
+per-share owner-earnings record and the cross-border frictions, and the outside view (peer percentiles and base rates
+from the benchmark's price-free columns). Never the price, market cap, a yield, Value, Rank, beta or momentum. (The
+pipeline's two AI value passes, whose words it showed from Dec 10, 2026, were removed on Dec 13, 2026.)
 """
 
 from __future__ import annotations
@@ -518,51 +517,80 @@ def nav_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str],
     return lines, suggested
 
 
-def load_passes() -> pd.DataFrame:
-    """The pipeline's two AI value passes (`data/intrinsic.parquet`), the latest row per ticker; empty when absent."""
-    path = ROOT / "data" / "intrinsic.parquet"
-    if not path.exists():
-        return pd.DataFrame(columns=["Ticker"])
-    return pd.read_parquet(path, columns=["Ticker", "Data_1", "Data_2", "Valued_At", "Shares_M"]).drop_duplicates(
-        "Ticker", keep="last"
-    )
+# The statements as the pipeline's AI value passes saw them (`grading.value_input` until Dec 13, 2026, when the passes
+# were removed and the dossier became its only reader). An allowlist of price-free columns: a new priced column cannot
+# slip in (tested).
+STATEMENT_FACTS = (
+    ("Return on capital: trend, points", "ROIC_Trend", "+.1f"),
+    ("Return on capital: variability", "ROIC_Variability", ".2f"),
+    ("Owner earnings per share: yearly real growth", "Owner_Earnings_Compounding", "+.1f"),
+    ("Owner earnings per share: smoothness (R², 1 = smooth)", "Owner_Smoothness", ".2f"),
+    ("Share of earnings kept in the business", "Retention_Rate", ".2f"),
+    ("Revenue growth a year, US dollars, %", "Revenue_Growth_USD", "+.1f"),
+    ("Worst yearly change in revenue, %", "Revenue_Worst_Change", "+.1f"),
+    ("Real revenue trend a year, %", "Revenue_Trend_Real", "+.1f"),
+    ("Book value per share plus dividends, yearly growth, %", "NAV_Compounding", "+.1f"),
+    ("Growth of total assets, %", "Asset_Growth", "+.1f"),
+    ("Cost of debt, %", "Debt_Rate", ".1f"),
+    ("Net debt, millions of US dollars (below zero = net cash)", "Net_Debt", "m"),
+    ("Cash beyond what the business needs, millions of US dollars", "Excess_Cash", "m"),
+    ("Debt, millions of US dollars", "Value_Debt", "m"),
+    ("Preferred stock, millions of US dollars", "Value_Preferred", "m"),
+    ("Share of the business that belongs to this company's holders", "Parent_Share", ".2f"),
+    ("Operating margin now over its normal level", "Peak_Margin_Ratio", ".2f"),
+    ("Dividend per share, yearly growth over 10 years, %", "DPS_Growth_10Y", "+.1f"),
+    ("Dividend per share, yearly growth over 20 years, %", "DPS_Growth_20Y", "+.1f"),
+    ("Home inflation, %", "Inflation_Local", ".1f"),
+    ("US inflation, %", "Inflation_US", ".1f"),
+)
+STATEMENT_FLAGS = (
+    ("Cyclical", "a cyclical business"),
+    ("Peak_Margin", "margins near a peak"),
+    ("Distress", "signs of financial distress"),
+    ("Revenue_Decline", "revenue in decline"),
+    ("Earnings_Collapse", "earnings have collapsed"),
+    ("Spare_Cash_Doubtful", "part of the cash may not be spare"),
+    ("ROIC_Norm_Declining", "return on capital falling"),
+)
 
 
-PASS_NAMES = {1: "Appraiser", 2: "Sceptic"}
+def _holders(row: pd.Series) -> list[str]:
+    """The largest holders' names and stakes (never the value of a holding, which carries the price)."""
+    try:
+        rows = json.loads(row.get("Holders")) if isinstance(row.get("Holders"), str) else []
+    except json.JSONDecodeError:
+        return []
+    out = []
+    for h in rows[:8]:
+        name = h.get("name") or h.get("holder") or h.get("Holder") if isinstance(h, dict) else None
+        stake = next((_num(h[k]) for k in ("pct", "pctHeld", "stake") if k in h), math.nan) if name else math.nan
+        if name:
+            out.append(f"- {grading._clean_text(name)}" + (f": {stake:.2f}%" if not math.isnan(stake) else ""))
+    return out
 
 
-def ai_passes_block(ticker: str, passes: pd.DataFrame) -> list[str]:
-    """The words of the pipeline's two value passes, blind (user's choice, Dec 10, 2026): the case, what breaks it,
-    the five risk marks with reasons and the trap marks. Never their cases, values or rates: those wait for the
-    reveal, so they cannot anchor the appraisal's numbers."""
-    lines = ["", "## The pipeline's AI value passes: their words only (numbers at the reveal)"]
-    hit = passes[passes["Ticker"] == ticker] if not passes.empty else passes
-    if hit.empty:
-        return [*lines, "- No AI value passes stored for this ticker."]
-    s = hit.iloc[-1]
-    for n, title in PASS_NAMES.items():
-        try:
-            d = json.loads(s.get(f"Data_{n}") or "{}")
-        except (TypeError, ValueError):
-            d = {}
-        if not isinstance(d, dict) or not d:
-            lines.append(f"### {title}: unreadable")
-            continue
-        clean = grading.strip_prices
-        lines += [f"### {title} (confidence {clean(d.get('confidence')) or 'n/a'}; "
-                  f"known through {clean(d.get('known_through')) or 'n/a'})",
-                  f"- Case: {clean(d.get('case_for'))}"]  # fmt: skip
-        lines += [f"- Breaks it: {clean(b)}" for b in d.get("breaks") or [] if clean(b)]
-        marks, reasons = d.get("marks") or {}, d.get("reasons") or {}
-        for k in intrinsic.MARKS:
-            m = _num(marks.get(k))
-            label = {0: "low", 1: "some", 2: "high"}.get(int(m), "n/a") if not math.isnan(m) else "n/a"
-            lines.append(f"- Risk, {k.replace('_', ' ')}: {label}. {clean(reasons.get(k))}")
-        traps = intrinsic.trap_marks(d)
-        if traps:
-            lines.append(f"- Value-trap verdict: {d.get('trap')}. {clean(d.get('trap_reason'))}")
-            lines.append("- Trap topics: " + "; ".join(f"{t.replace('_', ' ')} {v}" for t, v in traps.items()))
-    return lines
+def statements_block(row: pd.Series) -> str:
+    """The grade's input, the tables behind the earnings and the book, the payout, price-free facts and flags
+    (`STATEMENT_FACTS`, `STATEMENT_FLAGS`) and the holders. Never a price (tested)."""
+    cfg = Settings()
+    out = [grading.grade_input(row, cfg)]
+    for spec, title in ((grading.EARNINGS_LINES, "Behind the earnings, millions of US dollars"),
+                        (grading.BOOK_LINES, "The balance sheet, millions of US dollars")):  # fmt: skip
+        table = grading._period_table(row, cfg, spec, title)
+        out += ["", table] if table else []
+    paid = grading.payout_line(row, cfg)
+    out += ["", "### What the owners were paid", f"- {paid}"] if paid else []
+    facts = []
+    for label, col, spec in STATEMENT_FACTS:
+        v = _num(row.get(col))
+        if not math.isnan(v):
+            facts.append(f"- {label}: {v / 1e6:,.0f}" if spec == "m" else f"- {label}: {v:{spec}}")
+    flags = [text for col, text in STATEMENT_FLAGS if row.get(col) == True]  # noqa: E712 - numpy bool
+    out += ["", "### More figures computed from the statements", *facts] if facts else []
+    out += ["", "### Warning flags", *[f"- {f}" for f in flags]] if flags else []
+    held = _holders(row)
+    out += ["", "### Largest holders", *held] if held else []
+    return "\n".join(out).strip()
 
 
 # Price-free columns of the universe; the yield percentiles (Owner, EPV, after-tax) carry the price and stay out.
@@ -702,7 +730,7 @@ def _date(v) -> pd.Timestamp:
     return d.tz_localize(None) if pd.notna(d) and d.tzinfo else d
 
 
-def freshness_block(row: pd.Series, live: dict | None, grade, passes: pd.DataFrame) -> tuple[list[str], list[str]]:
+def freshness_block(row: pd.Series, live: dict | None, grade) -> tuple[list[str], list[str]]:
     """What may have changed since the pipeline's fetch: the live facts against the stored ones. Returns the lines
     and the flags (each a thing to settle with Yahoo's figures or one of the allowed searches before appraising)."""
     lines = ["", "## Data freshness (Yahoo now against the pipeline's stored data; price-free)"]
@@ -744,12 +772,6 @@ def freshness_block(row: pd.Series, live: dict | None, grade, passes: pd.DataFra
     g_end = _date(grade.get("Y0_End")) if grade is not None else pd.NaT
     if pd.notna(g_end) and pd.notna(y0_end) and g_end < y0_end - pd.Timedelta(days=20):
         flags.append(f"the moat and management grade read the annual report to {g_end:%Y-%m-%d}, not the latest")
-    hit = passes[passes["Ticker"] == row.get("Ticker")] if not passes.empty else passes
-    if not hit.empty and stored > 0:
-        then = _num(hit.iloc[-1].get("Shares_M"))
-        if then > 0 and abs(stored / then - 1) > intrinsic.SPLIT_JUMP:
-            flags.append(f"the AI value passes were written on {then:,.1f} m shares: an old basis, so the pipeline "
-                         "shows no AI value for them")  # fmt: skip
     lines += [f"- **Flag:** {f}" for f in flags] or ["- Consistent: nothing found that changed since the fetch."]
     if flags:
         lines.append("- Settle the flags first (Yahoo's figures above, then the allowed searches); state in "
@@ -757,7 +779,7 @@ def freshness_block(row: pd.Series, live: dict | None, grade, passes: pd.DataFra
     return lines, flags
 
 
-def pending(ticker: str, grade, checks: dict, passes: pd.DataFrame, nav_needed: bool) -> list[str]:
+def pending(ticker: str, grade, checks: dict, nav_needed: bool) -> list[str]:
     """What the pipeline has not yet produced for `ticker`. Never a reason to stop (user, Dec 10, 2026): the verdict
     stands on what is there, and the memo names each missing piece and what it would settle."""
     out = []
@@ -769,8 +791,6 @@ def pending(ticker: str, grade, checks: dict, passes: pd.DataFrame, nav_needed: 
         out.append("earnings check: no AI normal year; the start is the record's normal level only")
     if grading.BOOK not in checks and nav_needed:
         out.append("book check: the NAV lens starts at reported book, with no named bridge items")
-    if passes.empty or not (passes["Ticker"] == ticker).any():
-        out.append("AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal")
     return out
 
 
@@ -833,7 +853,6 @@ def dossier(
     row: pd.Series,
     set_name: str,
     universe: pd.DataFrame | None = None,
-    passes: pd.DataFrame | None = None,
     live: dict | None = None,
     compact: bool = False,
 ) -> str:
@@ -850,10 +869,9 @@ def dossier(
     cycle_lines, cycle_m = cycle_block(row, checks, shares_m)
     div_lines = dividend_record_block(row)
     universe = load_universe() if universe is None else universe
-    passes = load_passes() if passes is None else passes
     outside_lines, peer_p90 = outside_view_block(row, universe)
-    todo = pending(ticker, grade, checks, passes, bool(nav_reasons))
-    fresh_lines, fresh_flags = freshness_block(row, live, grade, passes)
+    todo = pending(ticker, grade, checks, bool(nav_reasons))
+    fresh_lines, fresh_flags = freshness_block(row, live, grade)
     country = row.get("country")
     wht = dividend_wht(ticker, country)
     spread = sovereign_spread(country)
@@ -918,8 +936,7 @@ def dossier(
     lines += [f"- Leverage haircuts in Quality: moderate above {Settings.leverage_haircut_operating_moderate:g}x, "
               f"severe above {Settings.leverage_haircut_operating_severe:g}x net debt / EBIT"]  # fmt: skip
     lines += ["", "## Economics (additional to statements below)", *[f"- {lab}: {_fmt(_num(row.get(c)), s, suf)}" for lab, c, s, suf in ECONOMICS]]
-    lines += ["", "## Statements and facts (as the valuation passes see them)", "", grading.value_input(row)]
-    lines += ai_passes_block(ticker, passes)
+    lines += ["", "## Statements and facts", "", statements_block(row)]
     research = _research_block(grade, checks, ticker, compact=compact)
     lines += ["", "## Research already paid for (price talk removed)", "", research or "(none stored)"]
     lines += [
@@ -984,7 +1001,7 @@ def _idx(v: float, base: float) -> str:
     return _fmt(v / base * 100 if base and base > 0 and not math.isnan(v) else math.nan, ".0f")
 
 
-def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame, passes: pd.DataFrame) -> str:
+def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame) -> str:
     """The numbers step's input (Dec 12, 2026): ratios and indices only. No name, ticker, brand, report text, absolute
     size or date; per-share figures as indices (the record's normal owner earnings per share = 100). The appraiser who
     writes the cases from it cannot recall the company's price, because it does not know the company. Country,
@@ -1038,17 +1055,6 @@ def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame, passes: p
         lines.append(f"- Book check (reported book = 100): if closed {_idx(_num(b.get('NAV_Low')), book)}, going "
                      f"concern {_idx(_num(b.get('NAV_Base')), book)}, to a buyer {_idx(_num(b.get('NAV_High')), book)}; "
                      f"pass {b.get('Pass')}")  # fmt: skip
-    hit = passes[passes["Ticker"] == ticker] if not passes.empty else passes
-    if not hit.empty:
-        for n, title in PASS_NAMES.items():
-            try:
-                d = json.loads(hit.iloc[-1].get(f"Data_{n}") or "{}")
-            except (TypeError, ValueError):
-                d = {}
-            marks = (d.get("marks") or {}) if isinstance(d, dict) else {}
-            if marks:
-                lines.append(f"- {title}'s risk marks (0 low, 2 high): "
-                             + "; ".join(f"{k.replace('_', ' ')} {marks.get(k)}" for k in intrinsic.MARKS))  # fmt: skip
     rec_lines = dividend_record_block(row)
     lines += [x for x in rec_lines if not x.startswith("- Through recessions")]
     outside, peer_p90 = outside_view_block(row, universe)
@@ -1095,7 +1101,7 @@ def main() -> None:
     tickers = [t.strip().upper() for t in a.tickers]
     rows = load_rows(tickers, a.set)
     WORK.mkdir(parents=True, exist_ok=True)
-    universe, passes = load_universe(), load_passes()  # once for all tickers; the outside view is the benchmark's
+    universe = load_universe()  # once for all tickers; the outside view is the benchmark's
     for t in tickers:
         hit = rows[rows["Ticker"] == t]
         if hit.empty:
@@ -1104,13 +1110,13 @@ def main() -> None:
         if a.anonymous:
             code = anon_code(t)
             path = ANON / f"{code}.md"
-            path.write_text(anonymous_sheet(hit.iloc[0], code, universe, passes), encoding="utf-8")
+            path.write_text(anonymous_sheet(hit.iloc[0], code, universe), encoding="utf-8")
             print(f"{t} -> {code}: {path}")
             continue
         live = None if a.offline else live_facts(t)
-        full_text = dossier(hit.iloc[0], a.set, universe, passes, live, compact=False)
+        full_text = dossier(hit.iloc[0], a.set, universe, live, compact=False)
         (WORK / f"{t}_dossier.md").write_text(full_text, encoding="utf-8")
-        out_text = full_text if a.full else dossier(hit.iloc[0], a.set, universe, passes, live, compact=True)
+        out_text = full_text if a.full else dossier(hit.iloc[0], a.set, universe, live, compact=True)
         print(out_text, "\n\n" + "=" * 80 + "\n")
 
 

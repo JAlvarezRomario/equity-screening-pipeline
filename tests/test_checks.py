@@ -661,8 +661,10 @@ def test_walks_count_their_eligible_and_the_retired_lists_are_gone():
 
     assert all(t.eligible is not None for t in hl.TABS if t.ranked)
     assert not {"Temporary trouble", "Low beta"} & set(hl.TAB_ORDER)
-    assert not {"Deep discount", "Utilities"} & set(hl.TAB_ORDER)  # Dec 6, 2026: one retired, one merged
-    assert len(hl.TABS) == 14
+    assert not {"Deep discount", "Utilities", "Margin of safety"} & set(
+        hl.TAB_ORDER
+    )  # Dec 6, 2026: one retired, one merged
+    assert len(hl.TABS) == 13  # Dec 13, 2026: Margin of safety retired with the AI value passes
 
 
 def _deep(ticker, bv=250.0, nav=225.0, model="operating", mgmt=3.5, base=100.0, low=50.0, topics="[]", **more):

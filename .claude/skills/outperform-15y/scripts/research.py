@@ -4,8 +4,8 @@
     uv run python .claude/skills/outperform-15y/scripts/research.py T1 T2 ... [--dry-run]
 
 A ticker qualifies when its reveal's verdict is WATCH or OUTPERFORM CANDIDATE and the pipeline's research is
-pending: the moat and management grade, the earnings check (and the book check where the dossier asks for the NAV
-lens), or the two AI value passes. For each, `fq research` makes what is missing or due, under a hard cap: what is
+pending: the moat and management grade, or the earnings check (and the book check where the dossier asks for the NAV
+lens). (The two AI value passes were removed from the pipeline on Dec 13, 2026.) For each, `fq research` makes what is missing or due, under a hard cap: what is
 left of the budget, at most `PER_COMPANY_USD`. The budget is the user's (`BUDGET_EUR`, converted at the saved
 exchange rate) and is kept across runs in `output/analyses/.work/llm_budget.json`; nothing runs once it is spent.
 What each run cost is read back from the pipeline's own files (`Cost_USD` of the rows written since it began).
@@ -29,11 +29,11 @@ import dossier  # noqa: E402
 ROOT = Path(__file__).resolve().parents[4]
 WORK = ROOT / "output" / "analyses" / ".work"
 BUDGET_FILE = WORK / "llm_budget.json"
-BUDGET_EUR = 12.0  # the user's budget: EUR 3 (Dec 12, 2026) + EUR 5 + EUR 4 (Dec 13, 2026); raise it here, the spent record stays
-PER_COMPANY_USD = 1.25  # a grade, two checks and two value passes cost about $0.85-1.05 at Neon's rates
+BUDGET_EUR = 22.0  # the user's budget: EUR 3 (Dec 12, 2026) + EUR 5 + EUR 4 + EUR 10 (Dec 13, 2026); raise it here, the spent record stays
+PER_COMPANY_USD = 1.25  # a grade and two checks cost about $0.40-0.75 (Dec 13, 2026: C07.SI $0.34, TBCG.L $0.72)
 ELIGIBLE = ("WATCH", "OUTPERFORM CANDIDATE")
 NEW_DAYS = 7  # "new": first revealed (exactly, under the ledger) within this many days
-COST_FILES = (("grades.parquet", "Graded_At"), ("checks.parquet", "Checked_At"), ("intrinsic.parquet", "Valued_At"))
+COST_FILES = (("grades.parquet", "Graded_At"), ("checks.parquet", "Checked_At"))
 
 
 def eur_usd() -> float:
@@ -64,7 +64,7 @@ def save_budget(b: dict, path: Path = BUDGET_FILE) -> None:
 
 
 def cost_since(ticker: str, since: pd.Timestamp, data: Path = ROOT / "data") -> float:
-    """What the pipeline's files record as spent on `ticker` since `since` (grades, checks, values)."""
+    """What the pipeline's files record as spent on `ticker` since `since` (grades and checks)."""
     total = 0.0
     for name, at in COST_FILES:
         path = data / name
@@ -102,7 +102,7 @@ def plan(ticker: str, set_name: str) -> dict:
     row = rows.iloc[0]
     app = json.loads((WORK / f"{ticker}_appraisal.json").read_text(encoding="utf-8"))
     book = bool(dossier.nav_lens_reasons(row, checks)) or app.get("primary_lens") in ("nav", "both")
-    todo = dossier.pending(ticker, grade, checks, dossier.load_passes(), book)
+    todo = dossier.pending(ticker, grade, checks, book)
     if not todo:
         return {"ok": False, "why": "nothing pending"}
     return {"ok": True, "book": book, "pending": todo, "verdict": rev.get("verdict")}
@@ -131,7 +131,7 @@ def run(ticker: str, set_name: str, dry_run: bool = False) -> dict:
     cost = 0.0 if dry_run else max(cost_since(ticker, start), float(said.get("spent_usd") or 0.0))
     out = {"ticker": ticker, "ran": not dry_run, "at": datetime.now().isoformat(timespec="seconds"),
            "verdict": p["verdict"], "pending_before": p["pending"], "cap_usd": cap, "spent_usd": round(cost, 4),
-           "made": {k: said.get(k) for k in ("grades", "checks", "values")}, "estimate_usd": said.get("estimate_usd"),
+           "made": {k: said.get(k) for k in ("grades", "checks")}, "estimate_usd": said.get("estimate_usd"),
            "returncode": proc.returncode}  # fmt: skip
     if proc.returncode != 0:
         out["error"] = proc.stderr.strip()[-600:]

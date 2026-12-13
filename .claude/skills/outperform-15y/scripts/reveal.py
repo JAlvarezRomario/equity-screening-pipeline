@@ -7,7 +7,7 @@ in US dollars from Yahoo Finance (falling back to the pipeline's stored price if
 and works out the 15-year IRR of each case against the S&P 500's (`returns.py`, one engine), the
 chance of beating the index by the bar (`bar()`: MARGIN points plus the country spread; the bear case against the
 index's bear case), the highest price that still does, and a verdict. The pipeline's
-own AI values and margin of safety are shown last, as a cross-check only. Saves <TICKER>_reveal.json beside it.
+ranks, lists and the peers' multiples are shown last, as a cross-check only. Saves <TICKER>_reveal.json beside it.
 The appraisal is never to be edited after this has run (the reveal records its hash).
 """
 
@@ -38,9 +38,9 @@ MIN_FLOOR = 4.0  # the bear case is held to the S&P 500's bear case, P10 against
 DURABILITY_GATE_AT = pd.Timestamp("2026-12-11T07:44:25Z")
 STALE_DAYS = 7
 SP_STALE_DAYS = 92
-CROSS = ["Ticker", "IV", "IV_Low", "IV_High", "IV_Rate", "MoS", "MoS_Low", "IV_Trap", "IV_Trap_Reason", "On_Lists",
-         "IV_1", "IV_2", "IV_Data_1", "IV_Data_2"]  # fmt: skip
-PASS_NAMES = {1: "Appraiser", 2: "Sceptic"}
+# The pipeline's AI value passes and margin of safety were removed on Dec 13, 2026 (valuing is this skill's work);
+# reveals before then keep them under `pipeline_cross_check`.
+CROSS = ["Ticker", "On_Lists"]
 MIN_PEERS = 15
 PRICE_JUMP = 0.25  # live against stored price: beyond this, suspect a split or a change of basis
 
@@ -87,93 +87,8 @@ def _saved_treasury_yield() -> float:
         return math.nan
 
 
-def _pass_base_inputs(data: dict, then: float, rate_then: float, rate_now: float, intrinsic) -> dict:
-    """Base-case OE/sh, ROIC 1-5 / 6-10, surplus/sh and growth rates from one pass's JSON assumptions."""
-    base = ((data.get("cases") or {}).get("base") or {}) if isinstance(data, dict) else {}
-    scale_ps = (lambda v: intrinsic.today(v / then, rate_then, rate_now)) if then > 0 else (lambda _: math.nan)
-    oe, surplus = _num(base.get("owner_earnings")), _num(base.get("surplus_net"))
-    return {
-        "oe_ps": scale_ps(oe) if not math.isnan(oe) else math.nan,
-        "surplus_ps": scale_ps(surplus) if not math.isnan(surplus) else math.nan,
-        "roic_1_5": _num(base.get("roic_1_5")),
-        "roic_6_10": _num(base.get("roic_6_10")),
-        "growth": {k: _num(base.get(k)) for k in ("growth_1_5", "growth_6_10", "growth_terminal")},
-    }
-
-
-def ai_passes(
-    ticker: str,
-    cross: dict,
-    rate_now: float,
-    price: float,
-    row: pd.Series | None = None,
-    grade=None,
-    checks: dict | None = None,
-    spread: float = 0.0,
-) -> list[dict]:
-    """Each AI value pass at today's exchange rate: its own low / base / high per share (`data/intrinsic.parquet`,
-    before the pipeline's guards), the base after the guards (`IV_1`, `IV_2` from `full_analysis.csv`, or computed via
-    `intrinsic.guarded_pass` as a fallback when `full_analysis.csv` is stale), its rate, price over each, and its
-    base-case assumptions (OE/sh, ROIC, surplus/sh, growth)."""
-    path = ROOT / "data" / "intrinsic.parquet"
-    if not path.exists():
-        return []
-    from fq import intrinsic
-
-    hit = pd.read_parquet(path, filters=[("Ticker", "==", ticker)])
-    if hit.empty:
-        return []
-    s = hit.iloc[-1]
-    rate_then = _num(s.get("Fin_Rate"))
-    then = _num(s.get("Shares_M"))
-    shares_now = intrinsic.newest_shares(row) if row is not None else math.nan
-    can_guard = (
-        row is not None
-        and shares_now > 0
-        and then > 0
-        and abs(shares_now / then - 1) <= intrinsic.SPLIT_JUMP
-    )
-    facts_then = None
-    if can_guard:
-        import dossier
-
-        full = dossier.with_findings(row, grade, checks or {})
-        full = pd.concat([full, pd.Series({"Treasury_Yield": _saved_treasury_yield(), "Sovereign_Spread": spread})])
-        facts_then = intrinsic.facts(full, intrinsic.today(1.0, rate_now, rate_then))
-
-    out = []
-    for n, name in PASS_NAMES.items():
-        own = {k: intrinsic.today(_num(s.get(f"{k}_{n}")), rate_then, rate_now) for k in ("Low", "Base", "High")}
-        guarded = _num(cross.get(f"IV_{n}"))
-        rate_used = _num(s.get(f"Rate_{n}"))
-        try:
-            raw_data = json.loads(s.get(f"Data_{n}") or "{}")
-        except (TypeError, ValueError):
-            raw_data = {}
-        try:
-            data = json.loads(cross.get(f"IV_Data_{n}") or "") if cross.get(f"IV_Data_{n}") else raw_data
-        except (TypeError, ValueError):
-            data = raw_data
-        guarded_source = "csv" if not math.isnan(guarded) else "none"
-        if math.isnan(guarded) and facts_then is not None and isinstance(raw_data, dict) and raw_data:
-            try:
-                done = intrinsic.guarded_pass(raw_data, then, facts_then)
-                guarded = intrinsic.today(done["Base"], rate_then, rate_now)
-                rate_used = done["Rate"]
-                data = done["Data"]
-                guarded_source = "computed"
-            except (TypeError, ValueError, AttributeError):
-                pass
-        inputs = _pass_base_inputs(data, then, rate_then, rate_now, intrinsic)
-        out.append({"pass": name, **{k.lower(): v for k, v in own.items()}, "base_guarded": guarded,
-                    "guarded_source": guarded_source, "rate": rate_used,
-                    "price_to": {k: price / v if v > 0 else math.nan for k, v in {**own, "Guarded": guarded}.items()},
-                    **inputs})  # fmt: skip
-    return out
-
-
 def cross_check(ticker: str, set_name: str) -> dict:
-    """The pipeline's own AI values, margin of safety and lists for `ticker` (blank when not there)."""
+    """The pipeline's lists for `ticker` (blank when not there)."""
     path = ROOT / "output" / set_name / "full_analysis.csv"
     if not path.exists():
         return {}
@@ -390,7 +305,7 @@ def main() -> None:
     # The winner's curse (Dec 12, 2026): the top of many noisy appraisals is where the noise is most favourable. The
     # base IRR's excess over the bar is pulled toward the cohort's by the share of the cohort's spread that is noise.
     others = [r for r in ledger._reveals() if r.get("ticker") != t]
-    nz = ledger.noise(others)
+    nz = ledger.noise()  # frozen Dec 13, 2026, with the AI value passes gone
     med_x, sd_x, _ = ledger.cohort_excess(others)
     for name in gov:
         view = returns.lens(app, name)
@@ -436,15 +351,14 @@ def main() -> None:
     multiples = peer_multiples(row, universe) if universe is not None else {"peers": "none", "p_oe": empty, "p_nav": empty}
     jump = price / stored_price - 1 if price_source == "live" and stored_price > 0 else math.nan
     split_suspected = bool(not math.isnan(jump) and abs(jump) > PRICE_JUMP)
-    import dossier  # same folder; the pipeline's findings, to list what is still pending and compute guarded fallback
+    import dossier  # same folder; the pipeline's findings, to list what is still pending
 
     grade, checks = dossier.findings(t)
-    passes = ai_passes(t, cross, _num(row.get("Fin_Rate")), price, row=row, grade=grade, checks=checks, spread=spread)
     ranks = {k: _num(row.get(k)) for k in ("Value_Score", "Value_Rank", "Quality_Rank", "Rank")}
     thematic = [f for f in ("Compounder", "Asset_Play", "Cannibal", "Dislocation") if row.get(f) == True]  # noqa: E712
     book_ratios = {k: _num(row.get(k)) for k in ("BV_to_Price", "NAV_to_Price", "Dividend_Yield")}
-    todo = dossier.pending(t, grade, checks, dossier.load_passes(), "nav" in app)
-    after = {"ai_passes": passes, "peer_multiples": multiples, "ranks": ranks, "rank_group": row.get("Rank_Group"),
+    todo = dossier.pending(t, grade, checks, "nav" in app)
+    after = {"peer_multiples": multiples, "ranks": ranks, "rank_group": row.get("Rank_Group"),
              "on_lists": cross.get("On_Lists"), "thematic_flags": thematic, "book_ratios": book_ratios}  # fmt: skip
     from fq import intrinsic
 
@@ -547,33 +461,6 @@ def main() -> None:
         print("Pending (the verdict stands; name these in the memo and re-check when they arrive):")
         print("\n".join(f"- {p}" for p in todo))
     print("\n## Cross-check (after the reveal; never changes the verdict or the appraisal)")
-    shown = {k: v for k, v in cross.items() if k not in ("Ticker", "IV_Data_1", "IV_Data_2", "IV_1", "IV_2")
-             and v not in (None, "")}  # fmt: skip
-    if shown:
-        print("Pipeline's values (lower of its two AI passes, after its guards): "
-              + "; ".join(f"{k} {v}" for k, v in shown.items()))  # fmt: skip
-    if passes:
-        print(
-            "\n| AI pass | Low | Base | High | Base after guards | Rate | Price / base after guards | OE/sh | ROIC 1-5 / 6-10 | Surplus/sh | Base growth 1-5 / 6-10 / term |"
-        )
-        print("|---|---|---|---|---|---|---|---|---|---|---|")
-        computed_any = False
-        for p in passes:
-            g = p["growth"]
-            src_mark = "*" if p.get("guarded_source") == "computed" else ""
-            computed_any = computed_any or bool(src_mark)
-            print(f"| {p['pass']} | ${p['low']:,.4g} | ${p['base']:,.4g} | ${p['high']:,.4g} | ${p['base_guarded']:,.4g}{src_mark} "
-                  f"| {p['rate']:.1f}% | {p['price_to']['Guarded']:.2f}x "
-                  f"| ${p['oe_ps']:,.4g} | {p['roic_1_5']:.1f} / {p['roic_6_10']:.1f}% | ${p['surplus_ps']:,.4g} "
-                  f"| {g['growth_1_5']:.1f} / {g['growth_6_10']:.1f} / {g['growth_terminal']:.1f} |")  # fmt: skip
-        if computed_any:
-            print("*(Base after guards* computed live via `intrinsic.guarded_pass` because `full_analysis.csv` lacked `IV_1`/`IV_2`.)*")
-        if "earnings" in res:
-            b = app["cases"]["base"]
-            print(f"This appraisal's base (earnings lens): OE/sh ${app['oe_ps0_usd']:,.4g}, "
-                  f"surplus/sh ${returns._surplus(app):,.4g}, growth {b['g1_5']:g} / {b['g6_10']:g} / {b['g11_15']:g}")  # fmt: skip
-    else:
-        print("No AI value passes stored for this ticker.")
     m = multiples
     fq_ = lambda d: f"{d['p10']:.1f} / {d['p50']:.1f} / {d['p90']:.1f} (n {d['n']})"  # noqa: E731
     exits = []

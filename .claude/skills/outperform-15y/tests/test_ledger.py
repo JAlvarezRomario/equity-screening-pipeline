@@ -63,9 +63,13 @@ def test_noise_splits_the_disagreement():
     revs = [{"lenses": {"earnings": {"max_price_base_usd": 10.0 * math.exp(x)}},
              "pipeline_cross_check": {"ai_passes": [{"base_guarded": 10.0}, {"base_guarded": 10.0}]}}
             for x in logs]  # fmt: skip
-    nz = ledger.noise(revs)
+    nz = ledger.measured_noise(revs)
     assert nz["sd_log_value_skill"] == pytest.approx(ledger._mad_sd(logs * 2) / math.sqrt(2))
     assert nz["n_pairs"] == 21 and nz["n_skill"] == 42
+
+
+def test_the_shrinkage_reads_the_noise_frozen_with_the_ai_passes():
+    assert ledger.noise()["sd_log_value_skill"] == pytest.approx(0.1556) and ledger.noise()["frozen_on"] == "2026-12-13"
 
 
 def test_predicted_path_matches_growth():

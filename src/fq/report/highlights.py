@@ -16,14 +16,14 @@ from functools import partial
 import numpy as np
 import pandas as pd
 
-from fq import grading, intrinsic
+from fq import grading
 from fq.fx import FALLBACK_BORROW_RATE, get_borrow_rate, get_treasury_yield
 from fq.metrics.capital import NCAV_EXCLUDED_INDUSTRIES
 from fq.ranking import top_n
 from fq.report import agent_picks as ap
 from fq.report import screens as sc
 from fq.settings import Settings
-from fq.universe import _read_lines, dividend_wht, industry_key, sovereign_spread
+from fq.universe import dividend_wht, industry_key, sovereign_spread
 
 TOP_N = 20  # rows of each list on the index page (about 10 in view, the rest scroll in the card)
 SHORTLIST = "Shortlist"
@@ -319,49 +319,8 @@ def the_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
     return out.assign(The_List_Order=np.arange(1, len(out) + 1)).head(n)
 
 
-# Margin of safety (user's design, Nov 29, 2026): the companies that pass grade and check on at least one other list,
-# by the price against the lower of two AI estimates of value per share. Not a source of The List; tracked in the
-# forward test from the Dec 30, 2026 freeze.
-MARGIN_LIST = "Margin of safety"
-MARGIN_N = 20
-
-
-def passing(df: pd.DataFrame, hurdle: float = 0.0) -> dict[str, list[str]]:
-    """Ticker -> the lists (as readers see them) where it passes both the grade bar and the check: who is valued."""
-    out: dict[str, list[str]] = {}
-    for tab in TABS:
-        if not tab.checked:  # The List and this list are drawn from the others
-            continue
-        shown = _screened(tab)(df, tab.n, hurdle)
-        if shown.empty or "Grade_Pass" not in shown.columns:
-            continue
-        for t in shown.loc[_is_true(shown["Grade_Pass"]) & _is_true(shown["Check_Pass"]), "Ticker"]:
-            out.setdefault(t, []).append(tab.label or tab.name)
-    return out
-
-
-def margin_list(df: pd.DataFrame, n: int, hurdle: float = 0.0) -> pd.DataFrame:
-    """Margin of safety: the companies of `passing` with a margin above zero (`MoS`, `intrinsic.add_margin`), the
-    largest first (`MoS_Order`). Against value traps (user's choices, Nov 29, 2026): the earnings check must not have
-    failed on any list, neither pass may call it a likely trap (`IV_Trap`; a company no pass was asked about is left
-    out), and nothing may be breaking now. The low case (`MoS_Low`) is tested for banks and insurers only
-    (`intrinsic.LENDERS`), shown for the rest (user's choices, Dec 5, 2026: the rate tops out near 8-10% while the
-    market asks 12% or more of a lender's levered equity, so any lender below about 12x earnings showed a margin and
-    lenders took 14 of 20 places; the credit cycle their low case prices is their real risk). A "possible" trap stays
-    (Dec 5, 2026: leaving it out emptied the list, as every pass marks some point possible)."""
-    if "MoS" not in df.columns or not df["MoS"].notna().any():
-        return df.iloc[0:0].assign(MoS_Order=None, MoS_From=None, Grade_Pass=None, Check_Pass=None)
-    lists = passing(df, hurdle)
-    held_back = set(_read_lines("value_hold.txt"))  # statements that no longer fit the company (a spin-off)
-    out = df[df["Ticker"].isin(lists) & ~df["Ticker"].isin(held_back) & (sc._num(df, "MoS") > 0)]
-    failed = _is_false(out.get("Check_Earnings_Pass", pd.Series(None, index=out.index, dtype=object)))
-    trap = out.get("IV_Trap", pd.Series(None, index=out.index, dtype=object))
-    lender = out.get("Business_Model", pd.Series(None, index=out.index, dtype=object)).isin(intrinsic.LENDERS)
-    survives = (sc._num(out, "MoS_Low") > 0) | ~lender
-    out = out[~failed & trap.isin(("none", "possible")) & survives & sc.nothing_breaking(out)]
-    out = out.sort_values("MoS", ascending=False, kind="stable")
-    return out.assign(MoS_Order=np.arange(1, len(out) + 1), MoS_From=[" · ".join(lists[t]) for t in out["Ticker"]],
-                      Grade_Pass=True, Check_Pass=True).head(n)  # fmt: skip
+# Margin of safety (Nov 29, 2026) was retired on Dec 13, 2026 with the AI value passes it was built from (user's
+# choice: valuing is the outperform-15y agent's work; Agent's 15-year picks shows its prices). It never froze.
 
 
 # The front page's rows of tabs (user's choice, Nov 3, 2026: 14 tabs side by side did not say where to start): key ->
@@ -395,8 +354,6 @@ GROUPS = {
 TABS: tuple[Tab, ...] = (
     Tab(THE_LIST, "the_list", "hl-the-list", sc.THE_LIST_COLUMNS, the_list, group="list", n=THE_LIST_N,
         sort="The_List_Order", checked=False, zero_rerun=False),
-    Tab(MARGIN_LIST, "margin_of_safety", "hl-margin", sc.MARGIN_COLUMNS, margin_list, group="list", n=MARGIN_N,
-        sort="MoS_Order", checked=False, zero_rerun=False),
     Tab(ap.AGENT_LIST, "agent_picks", "hl-agent", sc.AGENT_COLUMNS, _plain(ap.picks), group="list", n=ap.AGENT_N,
         sort="Agent_Order", checked=False, zero_rerun=False),
     Tab("Cheap and good", "cheap_and_good", "hl-top-1", sc.CHEAP_AND_GOOD_COLUMNS, cheap_and_good_list,
@@ -532,7 +489,6 @@ def prepare(df: pd.DataFrame, bench: pd.DataFrame | None, cfg: Settings | None =
     df = df.assign(Dividend_WHT=[dividend_wht(t, c) for t, c in zip(df["Ticker"], countries, strict=True)])
     df = df.assign(Sovereign_Spread=[sovereign_spread(c) for c in countries])  # the Boring businesses bond hurdle
     if cfg is not None:
-        df = intrinsic.add_margin(df, grading.load_values(cfg.data_dir / "intrinsic.parquet"))
         appraisals = ap.load(ap.history_path(cfg.output_dir))
         df = ap.attach(df, appraisals)
         df = df.assign(Agent_Appraised=len(appraisals))  # the list's rule says how many were looked at
@@ -665,12 +621,6 @@ class Highlights:
         """The companies the grading must grade: every one a tab shows, plus each industry's best ranked
         (`screens.industry_best`)."""
         return list(dict.fromkeys([*self.published()["Ticker"], *sc.industry_best(self.frame)]))
-
-    def value_pool(self) -> list[str]:
-        """The companies to value (`passing`), in combined rank order."""
-        names = set(passing(self.lists, self.hurdle))
-        rows = self.lists[self.lists["Ticker"].isin(names)]
-        return (rows.sort_values("Rank", na_position="last") if "Rank" in rows.columns else rows)["Ticker"].tolist()
 
     def check_pool(self) -> list[tuple[str, str]]:
         """The (ticker, kind) checks the lists need: every company a tab shows that clears that tab's moat and

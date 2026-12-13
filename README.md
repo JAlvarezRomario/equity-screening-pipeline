@@ -121,10 +121,10 @@ The full design is in [ARCHITECTURE.md](ARCHITECTURE.md): the [data flow](ARCHIT
 - **Companion 15-year price-blind appraisal skill (`outperform-15y`).** Located in
   [`.claude/skills/outperform-15y/`](.claude/skills/outperform-15y/SKILL.md), this agent skill consumes the
   pipeline's stored outputs (statements, peer base rates, payment-level dividend recession history, and paid AI
-  grades/checks/value notes) completely blind to the share price, appraises 15-year total return per share through
+  grades and checks) completely blind to the share price, appraises 15-year total return per share through
   owner-earnings and/or NAV lenses with optional excess-cash cushion, then reveals the live USD price to compute
   IRRs, Monte Carlo probabilities of beating the S&P 500 by ≥ 4 points/year, a maximum buy price, and a post-reveal
-  cross-check against the pipeline's AI values and peer multiples.
+  cross-check against the pipeline's ranks, lists and peer multiples.
 - **Built by one person with an AI coding agent,** under written rules, the key ones enforced by tests.
   [How it is developed →](ARCHITECTURE.md#how-the-project-is-developed)
 

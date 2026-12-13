@@ -15,7 +15,7 @@ columns. Read it before the first ticker of a session.
 ## Rules
 - **Pipeline baseline first, then challenge & extend.** Treat the pipeline's stored output in `dossier.py` (statements,
   recent quarterly trajectory `Q4`–`Q0`, accounting/anomaly diagnostics, moat and management grades, structured earnings
-  and book checks, outside-view base rates, and the AI value passes' words) as your working baseline — do not re-derive
+  and book checks, outside-view base rates) as your working baseline — do not re-derive
   what the pipeline already computed cleanly. Then perform complementary analysis targeted specifically at what the
   pipeline structurally *cannot* see (it has no web search, ~5 years of consolidated Yahoo statements, hard 8%/4%/2%
   growth caps, and a 10-year DCF). When you override a pipeline conclusion (grade, normal earnings, book bridge, or
@@ -38,8 +38,7 @@ columns. Read it before the first ticker of a session.
   S&P 500's trailing P/E and dividend yield and update the file (see its `refresh` field).
 - **Price-blind until the appraisal is written.** Before the reveal step, do not read `currentPrice`, `marketCap`,
   yields, `Value_*`, `Rank`, `MoS`, `IV*`, `beta`, `Momentum_6M`, the company pages or `full_analysis.csv`, nor the
-  numbers in `data/intrinsic.parquet` (`Low/Base/High_*`, `Rate_*`, `Report_*`, the `cases` inside `Data_*`: the
-  dossier gives those passes' words only). Do not
+  numbers in `data/intrinsic.parquet` (the retired AI value passes, kept on disk). Do not
   recall the stock's price from memory either; if you know it anyway, say so in the memo. After the reveal, **never
   edit the appraisal**. The reveal stores the appraisal's hash and refuses a changed appraisal; `--reappraise` is
   only for a deliberate new appraisal (new annual report, user's request), is recorded as `edited_after_reveal`,
@@ -84,9 +83,6 @@ All commands run from the project root.
    - **Outside view**: the Quality score and rank, the percentile on each Quality criterion within the scoring group,
      and base rates (P10 / P50 / P90) of per-share growth, ROIC and margins for the industry peers and for companies
      with a similar ROIC. The records span about 5 years, so they bound years 1–5, not 15.
-   - **The pipeline's AI value passes** (appraiser and sceptic), where stored: their case, what breaks it, the five
-     risk marks with reasons and the trap marks. Their own figures arrive only at the reveal. Weigh their words as
-     another analyst's; form your own numbers.
 1b. **Anonymous numbers** (Dec 12, 2026: the blind exits and growth tracked the hidden price, partial correlation
    about 0.5 over 176 appraisals, `history.py leak`; the model remembers famous names and their valuations). Before
    reading the named dossier's numbers in depth, run
@@ -276,13 +272,11 @@ All commands run from the project root.
      kept) just clears the bar, and just matches the S&P 500. Set beside the appraisal's own growth, it says where
      the edge comes from: a business growing faster than the price assumes, or an exit above today's multiple.
    - **The shrunk P(beat)** (the winner's curse): picked from many noisy appraisals, the ones that look best are the
-     ones whose noise ran most in their favour. The noise is measured from the stored reveals (the skill's value
-     against the pipeline's AI passes, `ledger.noise`). The base IRR's excess over the bar is pulled toward the
+     ones whose noise ran most in their favour. The noise was measured from the stored reveals (the skill's value
+     against the pipeline's AI passes) and frozen on Dec 13, 2026, when those passes were removed (`ledger.NOISE`). The base IRR's excess over the bar is pulled toward the
      cohort's by the share of the cohort's spread that is noise. The verdict stands on the unshrunk figures; the memo
-     gives both, and the candidates file shows both. The cross-check section (after the reveal, price known) shows: each AI pass's low / base / high per
-   share (before the pipeline's guards), its base after the guards (computed live via `intrinsic.guarded_pass` if
-   `full_analysis.csv` lacks it), its rate, and its base-case `OE/sh`, `ROIC 1-5 / 6-10`, `Surplus/sh`, and growth next
-   to yours; the peers' price / owner earnings and price / NAV today (P10 / P50 / P90) next to the exit multiples you
+     gives both, and the candidates file shows both. The cross-check section (after the reveal, price known) shows:
+   the peers' price / owner earnings and price / NAV today (P10 / P50 / P90) next to the exit multiples you
    chose blind; the Value score, ranks, site lists, and pipeline thematic flags (`Compounder`, `Asset_Play`, `Cannibal`,
    `Dislocation`) plus `BV/Price` and `NAV/Price`. If the cross-check is far from your base case, say so in the memo
    and why (starting OE, growth caps, horizon, lens, or newer facts); do not change the appraisal.
@@ -300,9 +294,9 @@ With several tickers, end with a table sorted by the shrunk P(beat the bar): tic
 difference from the S&P 500, P(beat the bar), shrunk, price / maximum buy price, blind record (first appraisal,
 edited or re-gated), pending.
 
-**Pending research** (user, Dec 12, 2026; budget EUR 3 in all, kept across runs). After step 7, for each ticker
+**Pending research** (user, Dec 12, 2026; budget EUR 22 in all since Dec 13, 2026 (EUR 3 + EUR 5 + EUR 4 + EUR 10), kept across runs). After step 7, for each ticker
 of this batch whose verdict is WATCH or OUTPERFORM CANDIDATE and whose dossier listed pending pipeline research
-(the grade, the earnings check, the book check where the NAV lens is asked for, or the AI value passes):
+(the grade, the earnings check, or the book check where the NAV lens is asked for):
 1. `uv run python .claude/skills/outperform-15y/scripts/research.py T1 T2 ...` (`--dry-run` first to see the
    estimate; `research.py status` shows the budget). For each ticker it runs `fq research`, which makes what is
    missing or due under a hard cap: what is left of the budget, at most $1.25 a company. It also records the cost
@@ -311,13 +305,13 @@ of this batch whose verdict is WATCH or OUTPERFORM CANDIDATE and whose dossier l
    leave the pending pieces named in the memo.
 2. When it has finished, appraise the company again on the new research, as a deliberate new appraisal:
    - the dossier;
-   - fresh anonymous numbers (step 1b; the new grades, checks and risk marks are on the sheet, and the agent has
+   - fresh anonymous numbers (step 1b; the new grades and checks are on the sheet, and the agent has
      never seen the price);
    - the named appraisal, steps 2–5. Move from the anonymous numbers only for named evidence, as always.
    - `reveal.py T --reappraise --reason research`.
 3. The first verdict stays on record (`first_reveal`, the ledger); the new one is marked "re-appraised on the
    pipeline's new research", never a blind first appraisal. Write a new memo (`<date>r_<T>.md`). Open it with both
-   verdicts on one line (in place of the template's **Verdict** line), what the research said (grade, checks, the AI passes' values at the reveal) and what moved because of
+   verdicts on one line (in place of the template's **Verdict** line), what the research said (grade, checks) and what moved because of
    it.
 4. Run the research only after the batch's memos are written, never before an appraisal. Spending is the price of a
    second look at names that cleared the gates, not a way to rescue a REJECT.
@@ -363,7 +357,7 @@ Owner alignment: <who controls, the stake, aligned or a wedge, related parties; 
 ## Year-10 bridge: owner earnings per share (volume × price × margin × shares, ROIIC check) and/or NAV per share (ROE × retention, buybacks, named bridge items)
 ## Assumptions (the appraisal's tables) and why
 ## Returns (per lens: table, probabilities and the shrunk one, max buy price, exit sensitivity, the growth the price asks for; ruin and its reason)
-## Cross-check with the pipeline (where this analysis relies on it, and where it extends or differs: AI passes by OE/sh, ROIC, surplus/sh and growth; peers' multiples today against the exit chosen; Value rank, lists and thematic flags; what complementary evidence filled pipeline gaps)
+## Cross-check with the pipeline (where this analysis relies on it, and where it extends or differs: peers' multiples today against the exit chosen; Value rank, lists and thematic flags; what complementary evidence filled pipeline gaps)
 ## What would break the thesis (the 2–4 signals to re-check each annual report: figure, threshold, error or deterioration)
 ## After the reveal (not blind), only if anything was worked out after the price was seen
 ```

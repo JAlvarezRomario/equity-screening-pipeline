@@ -50,20 +50,6 @@ GRADE_COLUMNS = [("Moat", "Grade_Moat", ".2f", 1, ""), ("Management", "Grade_Mgm
 # the pills that say something new), then the usual columns.
 THE_LIST_COLUMNS = [SHARE_YIELD_COLUMN, *GRADE_COLUMNS, *TOP_LIST_COLUMNS]
 
-# Margin of safety (Nov 29, 2026): the price against the lower of two AI estimates of value per share (`fq.intrinsic`).
-# Dec 5, 2026 (user's choice): the two margins first, then forward P/E, the owner yield on price, the dividend yield
-# and the statutory withholding a foreign investor bears, then the estimates.
-MARGIN_COLUMNS = [
-    ("Margin of Safety", "MoS", ".0f", 1, "%"),
-    ("Low-Case Margin", "MoS_Low", ".0f", 1, "%"),
-    ("Fwd P/E", "forwardPE", ".1f", 1, ""),
-    SHARE_YIELD_COLUMN,
-    ("Dividend Yield", "Dividend_Yield", ".1f", 1, "%"),
-    ("Dividend WHT", "Dividend_WHT", ".3g", 1, "%"),
-    ("Discount Rate", "IV_Rate", ".1f", 1, "%"),
-    *GRADE_COLUMNS,
-]
-
 # Agent's 15-year picks (Dec 13, 2026, `report/agent_picks.py`): the appraisal's own three figures, then the usual ones.
 AGENT_COLUMNS = [
     ("Price / Max Buy", "Agent_Price_to_Max", ".2f", 1, "x"),

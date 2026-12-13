@@ -1,4 +1,4 @@
-"""The dossier's new blocks stay blind to the price and to the AI passes' numbers; the reveal's peer multiples."""
+"""The dossier's blocks stay blind to the price; the reveal's peer multiples."""
 
 import json
 import sys
@@ -15,41 +15,12 @@ import reveal  # noqa: E402
 SENTINELS = ("987654", "123456", "77.77", "55.55", "4321")
 
 
-def _pass(case_for: str) -> str:
-    case = {"owner_earnings": 123456.789, "growth_1_5": 77.77, "growth_6_10": 77.77, "growth_terminal": 77.77,
-            "roic_1_5": 55.55, "roic_6_10": 55.55, "surplus_net": 4321.0}  # fmt: skip
-    return json.dumps({
-        "case_for": case_for, "breaks": ["A rival wins the key customer."], "confidence": "medium",
-        "known_through": "TTM", "marks": dict.fromkeys(dossier.intrinsic.MARKS, 1),
-        "reasons": dict.fromkeys(dossier.intrinsic.MARKS, "Some risk here."),
-        "cases": {"low": case, "base": case, "high": case},
-    })  # fmt: skip
-
-
-def _passes() -> pd.DataFrame:
-    return pd.DataFrame([{"Ticker": "AAA", "Data_1": _pass("A toll road for widgets."),
-                          "Data_2": _pass("The sceptic doubts the toll."), "Valued_At": "2026-12-01",
-                          "Base_1": 987654.0, "Rate_1": 77.77}])  # fmt: skip
-
-
 def _universe(n: int = 30) -> pd.DataFrame:
     rows = [{"Ticker": f"T{i}", "industry": "Widgets", "sector": "Industrials", "Rank_Group": "ranked",
              "Quality_Score": 50.0, "Quality_Rank": i + 1, "Pct_ROIC_Norm": 50.0, "Per_Share_Compounding": float(i),
              "ROIC_Norm": 10.0 + i % 5, "Owner_Earnings_Compounding": 3.0, "Revenue_Per_Share_CAGR": 4.0,
              "operatingMargins_Avg": 12.0} for i in range(n)]  # fmt: skip
     return pd.DataFrame(rows)
-
-
-def test_ai_passes_block_words_only():
-    text = "\n".join(dossier.ai_passes_block("AAA", _passes()))
-    assert "A toll road for widgets." in text and "The sceptic doubts the toll." in text
-    assert "A rival wins the key customer." in text and "Some risk here." in text
-    for s in SENTINELS:
-        assert s not in text
-
-
-def test_ai_passes_block_absent():
-    assert "No AI value passes" in "\n".join(dossier.ai_passes_block("ZZZ", _passes()))
 
 
 def test_outside_view_price_free_and_p90():
@@ -71,11 +42,11 @@ def test_universe_allowlist_has_no_price_columns():
 
 
 def test_pending_lists_missing_pieces_only():
-    full = dossier.pending("AAA", {"Moat": 4}, {dossier.grading.EARNINGS: 1, dossier.grading.BOOK: 1}, _passes(), True)
+    full = dossier.pending("AAA", {"Moat": 4}, {dossier.grading.EARNINGS: 1, dossier.grading.BOOK: 1}, True)
     assert full == []
-    bare = dossier.pending("ZZZ", None, {}, _passes(), True)
-    assert len(bare) == 4 and any("AI value passes" in p for p in bare)
-    assert not any("book check" in p for p in dossier.pending("ZZZ", None, {}, _passes(), False))
+    bare = dossier.pending("ZZZ", None, {}, True)
+    assert len(bare) == 3 and not any("AI value passes" in p for p in bare)  # removed Dec 13, 2026
+    assert not any("book check" in p for p in dossier.pending("ZZZ", None, {}, False))
 
 
 def _fresh_row(**over) -> pd.Series:
@@ -91,29 +62,27 @@ def _live(**over) -> dict:
 
 
 def test_freshness_consistent():
-    lines, flags = dossier.freshness_block(_fresh_row(), _live(), None, _passes())
+    lines, flags = dossier.freshness_block(_fresh_row(), _live(), None)
     assert flags == [] and any("Consistent" in x for x in lines)
 
 
 def test_freshness_split_after_fetch_and_share_jump():
     live = _live(splits=[(pd.Timestamp("2026-12-01"), 10.0)], shares=10_000e6)
-    _, flags = dossier.freshness_block(_fresh_row(), live, None, _passes())
+    _, flags = dossier.freshness_block(_fresh_row(), live, None)
     assert any("after the pipeline's fetch" in f for f in flags)
     assert any("change of basis" in f for f in flags)
 
 
-def test_freshness_newer_report_old_grade_and_old_pass_basis():
-    passes = _passes().assign(Shares_M=100.0)
+def test_freshness_newer_report_and_old_grade():
     grade = {"Y0_End": "2025-06-30"}
-    _, flags = dossier.freshness_block(_fresh_row(), _live(latest_quarter=pd.Timestamp("2026-12-31")), grade, passes)
+    _, flags = dossier.freshness_block(_fresh_row(), _live(latest_quarter=pd.Timestamp("2026-12-31")), grade)
     assert any("newer quarter" in f for f in flags)
     assert any("grade read" in f for f in flags)
-    assert any("old basis" in f for f in flags)
 
 
 def test_freshness_offline_and_error_never_flag():
-    assert dossier.freshness_block(_fresh_row(), None, None, _passes())[1] == []
-    lines, flags = dossier.freshness_block(_fresh_row(), _live(error="no network"), None, _passes())
+    assert dossier.freshness_block(_fresh_row(), None, None)[1] == []
+    lines, flags = dossier.freshness_block(_fresh_row(), _live(error="no network"), None)
     assert flags == [] and any("unavailable" in x for x in lines)
 
 
@@ -306,12 +275,11 @@ def test_anonymous_sheet_hides_name_ticker_size_and_price(monkeypatch, tmp_path)
     monkeypatch.setattr(dossier, "findings", lambda t: (None, {}))
     code = dossier.anon_code("ACME")
     assert code == dossier.anon_code("acme") and code != dossier.anon_code("OTHER")
-    text = dossier.anonymous_sheet(_anon_row(), code, _universe(), _passes())
+    text = dossier.anonymous_sheet(_anon_row(), code, _universe())
     assert code in text and "Record's normal level: 100" in text
     assert "Held by insiders: 23%" in text  # owner alignment, a ratio (Dec 12, 2026)
     for banned in ("ACME", "Acme", "Widgets Corp", "1,111,111", "777,777", "2024-06-30", "toll road", *SENTINELS):
         assert banned not in text, banned
-    assert "A rival wins" not in text  # no report text, only the risk marks
 
 
 def _balance_row() -> pd.Series:
@@ -340,3 +308,28 @@ def test_earnings_quality_block_price_free():
     assert "Buybacks without a falling count" in text and "Pension" in text
     for s in ("987654", "123456"):
         assert s not in text
+
+
+def test_the_statements_are_the_same_whatever_the_price(tmp_path):
+    # Moved from the pipeline's value prompt (Dec 13, 2026): the dossier is now the only reader of these statements.
+    sys.path.insert(0, str(SKILL.parents[2] / "tests"))
+    from conftest import make_raw
+
+    from fq.metrics import calculate_metrics
+    from fq.settings import Settings
+
+    cfg = Settings(data_dir=tmp_path / "data", output_dir=tmp_path / "output")
+    raw = make_raw(cfg)
+    other = raw.copy()
+    for col in ("currentPrice", "marketCap"):
+        other[col] = other[col] * 3
+    other["dividendYield"] = 9.0
+    texts = []
+    for frame in (raw, other):
+        row = calculate_metrics(frame, cfg).iloc[0].copy()
+        for col, v in (("Value_Score", 91.0), ("Rank", 3.0), ("trailingPE", 13.3)):
+            row[col] = v if frame is raw else v * 2
+        texts.append(dossier.statements_block(row))
+    assert texts[0] == texts[1] and "Behind the earnings" in texts[0]
+    for word in ("Value_Score", "Cheapest", "Rank"):
+        assert word not in texts[0]

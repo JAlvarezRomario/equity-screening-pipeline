@@ -91,7 +91,7 @@ flowchart TB
     RK --> HL["<code>highlights</code><br/>the 15 lists"]
     HL --> GR["<code>grading</code>"]
     GR <-->|"only when due"| GM(["Gemini"])
-    GR -->|"upsert"| GD[("<code>grades</code> · <code>checks</code> · <code>intrinsic</code><br/>parquet, 1 row / ticker (and kind)")]
+    GR -->|"upsert"| GD[("<code>grades</code> · <code>checks</code><br/>parquet, 1 row / ticker (and kind)")]
     GD -->|"orders the lists,<br/>never the scores"| HL
     HL -->|"frozen once"| FW["<code>forward</code>"]
     Y -->|"month-end prices"| FW
@@ -284,7 +284,7 @@ erDiagram
 | SNAPSHOT | `data/snapshots/<label>_<date>.parquet` | one file per date | one per day; a same-day run replaces it | kept |
 | GRADE | `data/grades.parquet` | about 1,100 rows | upsert when due, saved per company | kept: costly to rebuild |
 | CHECK | `data/checks.parquet` | about 2,300 rows (ticker, kind) | upsert when due | kept: costly to rebuild |
-| VALUE | `data/intrinsic.parquet` | about 120 rows | by hand (`fq value`), capped in dollars | kept: costly to rebuild |
+| VALUE | `data/intrinsic.parquet` | about 120 rows | none since Dec 13, 2026 (the value passes were removed; nothing reads it) | kept: paid for |
 | GRADE_GATE, CHECK_GATE, COHORT | `data/forward/` | one row per member | frozen once, Dec 30, 2026 | **never deleted** |
 | LEDGER | `data/forward/ledger.parquet` | one row per holding and month | appended each month-end | **never deleted** |
 
@@ -346,7 +346,7 @@ Gemini SDK is imported only inside the one function that calls it.
 | Process | Two independent grading passes (`gemini-4-argon`) averaged, then a synthesis by a cheaper model (`gemini-4-hydrogen`) |
 | Output | Moat and Management, 1 to 5. A company below the bar stays on its list, shaded in a fold under it. Scores and ranks are untouched |
 | Checks of the numbers | One pass per listed company that clears the grade: are the earnings a normal year (cycle, one-offs, AI risk, idle cash), or does the book hold (with a fire-sale, going-concern and buyer's estimate of the net assets)? A fail shades the row like a grade fail; the net-asset estimate gates and orders the two discount-to-NAV lists |
-| Value per share | Two passes (appraiser, sceptic) give assumptions and risk marks, shown no price and given no search; `intrinsic.py` does the arithmetic; the lower value sets the margin of safety, which follows the price with no model call. The discount rate starts from the site's one yield hurdle. It orders one list and enters no score |
+| Value per share | None since Dec 13, 2026: the pipeline serves facts, grades and checks, and the `outperform-15y` skill does the valuing. The two AI value passes and the Margin of safety list they ordered (Nov 29 to Dec 13, 2026) were removed |
 | Caching | One row per company (and check kind), keyed on a hash of prompt, models, passes and input format. Redone only when that hash, the latest annual report or the one-year age limit says so |
 | Cost control | At most 60 grades per run, a `--dry-run` estimate before spending, tokens and `Cost_USD` stored per company; rewording the synthesis never re-runs the costly passes |
 

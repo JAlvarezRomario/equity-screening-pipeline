@@ -79,7 +79,8 @@ ADDED_GLOB = "cohort_added_*.parquet"  # later additions, one file per publicati
 # None since the restart.
 LATE_PIVOTS: dict[str, pd.Timestamp] = {}
 LATE_LISTS: dict[str, pd.Timestamp] = {}
-# Lists the cohort never freezes (Dec 7, 2026: Margin of safety now joins the Dec 30 freeze alongside all other tabs).
+# Lists the cohort never freezes (none: every tab joins the Dec 30 freeze; Margin of safety was retired Dec 13, 2026,
+# before it, with the AI value passes).
 EXCLUDED_LISTS: frozenset[str] = frozenset()
 # The cohort is frozen only from the tabs saved on this day (`pipeline.forward_step`; a day keeps its last report's
 # tabs, so the last benchmark report of Dec 30 is the one frozen), at the first online run after it. Until those tabs

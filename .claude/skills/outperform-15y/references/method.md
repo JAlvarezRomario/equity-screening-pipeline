@@ -26,8 +26,8 @@ withholding, and about 4.1%, 7.0% and 8.9% after the 15% a foreign holder bears 
   stock's bad decade to match the index's ordinary one. The edge is still demanded where it belongs, in the base
   case, and P(beat) shows how much of the spread clears it. Under the old floor it fixed the maximum buy price in
   110 of 113 reveals, and 13 businesses that cleared the base bar failed only there.
-- The country spread is the sovereign's default spread over the US (`fq.universe.sovereign_spread`, the same hurdle
-  the site's Margin of safety list adds). Withholding and FX drift are already in the cash flows; the spread prices
+- The country spread is the sovereign's default spread over the US (`fq.universe.sovereign_spread`, the same spread
+  the site's one yield hurdle adds). Withholding and FX drift are already in the cash flows; the spread prices
   the remaining risk of owning a company under a weaker state (expropriation, capital controls, a lost decade).
 - P(beat) is the chance of clearing that bar, not a fixed 4 points.
 
@@ -115,10 +115,11 @@ it turns their spread into a single number. It is not a frequency measured from 
 - FX drift is fixed unless the appraisal gives `fx_drift_sd_pct`, the uncertainty of the 15-year average drift; it is
   then drawn with its own independent draw (the cases and the maximum buy price keep the central drift).
 - **The winner's curse.** A P(beat) is the analyst's own number. Ranked across many appraisals, the top ones are
-  those whose errors ran most in their favour. `ledger.noise` measures the error from the reveals already stored: the
+  those whose errors ran most in their favour. `ledger.measured_noise` measured the error from the reveals stored: the
   skill's value at the bar against the pipeline's two AI passes, its spread about the median (the rates differ),
-  split equally between the two methods. On Dec 12, 2026 that was about 0.15 in log value (15%), about 1–2 points of
-  IRR. `ledger.shrink` pulls the base IRR's excess over the bar toward the cohort's median by noise² / the cohort's
+  split equally between the two methods. It was frozen on Dec 13, 2026, when the pipeline's passes were removed:
+  0.156 in log value (16%), about 1–2 points of IRR, over 86 skill-against-pass pairs from 43 reveals
+  (`ledger.NOISE`). `ledger.shrink` pulls the base IRR's excess over the bar toward the cohort's median by noise² / the cohort's
   spread², and the shrunk P(beat) is simulated at the price that gives that base. The verdict stands on the unshrunk
   figures; the ranking and the candidates file show both.
 
@@ -159,9 +160,9 @@ range, it rests on the exit assumption, and the memo must say so.
 ## The benchmark's other sources
 The skill stays in two phases, blind until the appraisal is written: seeing the price earlier is how growth and exit
 assumptions drift toward justifying it.
-- **The pipeline's AI value passes** (`data/intrinsic.parquet`, appraiser and sceptic; written blind, already paid
-  for): their words go in the dossier (case, what breaks it, risk marks with reasons, trap marks); their figures
-  (cases, values, rates) only at the reveal, beside this appraisal's, so they inform without anchoring the numbers.
+- **The pipeline's AI value passes** (appraiser and sceptic, Nov 29 to Dec 13, 2026) were removed from the pipeline
+  on Dec 13, 2026: valuing is this skill's work. Reveals before then keep their figures under
+  `pipeline_cross_check.ai_passes`.
 - **The outside view** (price-free columns of `ranked_benchmark.parquet`, an allowlist; the yield percentiles stay
   out): Quality score, rank and percentiles within the scoring group, and P10 / P50 / P90 of per-share growth, ROIC
   and margins for the industry peers (sector below 15) and for companies within ±5 points of ROIC. A base growth
@@ -177,14 +178,9 @@ assumptions drift toward justifying it.
   `Headline` and `Why` of both `earnings` and `book` checks. Use these as the baseline and spend the 2–3 allowed web
   searches on what the pipeline structurally cannot see (newer filings, segment/customer disaggregation, governance and
   15-year structural runways).
-- **After the reveal:** each AI pass by case against the price (with `Base after guards` computed live via
-  `intrinsic.guarded_pass` whenever `full_analysis.csv` lacks `IV_1`/`IV_2`), decomposed into `OE/sh`, `ROIC 1-5 / 6-10`,
-  `Surplus/sh` and growth next to this appraisal's inputs; peers' price / owner earnings and price / NAV today (a check
+- **After the reveal:** peers' price / owner earnings and price / NAV today (a check
   on the exit chosen blind, never a reason to change it); Value score, ranks, site lists, and thematic flags
-  (`Compounder`, `Asset_Play`, `Cannibal`, `Dislocation`) plus `BV/Price` and `NAV/Price`. Note why the two methods
-  intentionally differ: `intrinsic.py` is a conservative 10-year DCF designed to avoid false bargains (hard 8%/4%/2%
-  growth caps, 0% terminal growth below Moat 4.0, lower of two passes), whereas `outperform-15y` measures 15-year
-  total return against the S&P 500 + 4% with uncapped reinvestment-funded growth, through-cycle starts, and a NAV lens.
+  (`Compounder`, `Asset_Play`, `Cannibal`, `Dislocation`) plus `BV/Price` and `NAV/Price`.
 
 ## Buybacks (Dec 12, 2026)
 A buyback is a dividend reinvested in the stock at the market's price. Without taxes the two give nearly the same
