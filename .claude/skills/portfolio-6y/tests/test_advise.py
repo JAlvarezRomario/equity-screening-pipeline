@@ -229,3 +229,30 @@ def test_option_b_only_adds_to_holdings():
     hs = [_h("A", 10, 9)] + [_h(f"H{i}", 10, 6) for i in range(8)]
     res = advise.decide(hs, 10.0, [])
     assert set(res["net"]) <= {h["ticker"] for h in hs}
+
+
+def _drawn(t, weight, draws, new=None):
+    """A name with simulation draws: its figures are read from them."""
+    new = draws if new is None else new
+    q, qn = advise.horizon.quantiles(draws), advise.horizon.quantiles(new)
+    return {"ticker": t, "symbol": t, "name": t, "weight": weight, "gain": 0.0, "hold": q, "new": qn,
+            "rerating": {"drift": q["p50"], "entry": q["p50"], "exit": q["p50"]},
+            "new_rerating": {"drift": qn["p50"], "entry": qn["p50"], "exit": qn["p50"]},
+            "impaired": [], "stale": False, "draws_hold": draws, "draws_new": new}  # fmt: skip
+
+
+def test_switch_must_not_lower_the_portfolio_p10():
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    f = rng.standard_normal(3000)  # what the rest of the portfolio rides on
+    base = [_drawn(f"H{i}", 10, 30 + 8 * f, new=0 * f) for i in range(9)]  # never sold, never bought
+    a = _drawn("A", 10, 6 + 8 * rng.standard_normal(3000))  # falls on its own
+    same = advise.decide([a] + base, 0.0, [_drawn("N", 0, 12 + 8 * f)])
+    other = advise.decide([a] + base, 0.0, [_drawn("N", 0, 12 + 8 * rng.standard_normal(3000))])
+    # both clear the bar, the name's P10 and the no-rerating test; only the one into the rest's risk is refused
+    assert same["actions"]["A"][0] == "HOLD"
+    assert other["actions"]["A"][0] == "SELL (switch)"
+    assert other["after"]["method"] == "portfolio"
+    assert other["after"]["p10"] >= other["before"]["p10"]
+    assert other["after"]["p10"] > other["after"]["weighted_p10"]  # the credit for spreading the money

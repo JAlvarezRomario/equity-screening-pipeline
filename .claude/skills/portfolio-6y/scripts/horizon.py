@@ -14,6 +14,10 @@ locked reveals must stay reproducible); this module only cuts its stream at year
   at the same rate: realised stock losses offset the portfolio's stock gains. Any yearly allowance is ignored.
 - Returns are in USD, as in the 15-year engine. The investor's currency path moves every name alike and does not
   reorder them.
+- The portfolio is simulated as a whole (Dec 13, 2026): every name is drawn on shared factors (`Shocks`), so the
+  portfolio's own P10 gives credit for spreading the money, and only as much as the names are not alike. Each name's
+  own distribution is the same as in the 15-year engine; only how names move together is added (`ECON_RHO`,
+  `SECTOR_RHO`; the exit multiples share the engine's market factor `EXIT_RHO`; one FX draw per country).
 
 The two rates are the investor's own and private: they are read from `settings.local.json` in the skill's folder
 (gitignored; `{"tax_pct": ..., "wht_credit_max": ...}`). Without it the placeholders below apply, and `advise.py`
@@ -22,11 +26,14 @@ refuses to run.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import random
 import sys
 from pathlib import Path
+
+import numpy as np
 
 ENGINE = Path(__file__).resolve().parents[2] / "outperform-15y" / "scripts"
 sys.path.insert(0, str(ENGINE))
@@ -47,6 +54,44 @@ WHT_CREDIT_MAX = float(_local().get("wht_credit_max", 15.0))  # % of foreign wit
 YEARS = 6
 MODES = ("drift", "entry", "exit")
 SIM_N = 3000
+# How the businesses move together (user, Dec 13, 2026; a judgement, one yardstick for every name, never fitted to
+# returns): each name's business draw is ECON_RHO x the economy + SECTOR_RHO x its sector + the rest its own. Any two
+# names then correlate 0.25, two of one sector 0.5: a recession reaches every business, a sector's cycle its own
+# names harder. Ruin stays each name's own.
+ECON_RHO = 0.5
+SECTOR_RHO = 0.5
+CASH_RATE_PCT = 2.0  # what idle cash earns before tax
+
+
+class Shocks:
+    """`n` draws of the factors names share, made once per run: the market factor of the exit multiples, the economy,
+    and (made when first asked for) one per sector and one FX draw per country. A name's own draws come from a
+    generator seeded by its key, so they do not depend on which other names are in the run, and a name's hold and
+    new-money figures rest on the same draws."""
+
+    def __init__(self, n: int = SIM_N, seed: int = 0) -> None:
+        self.n, self.seed = n, seed
+        self.mkt = self._normals("market")
+        self.econ = self._normals("economy")
+        self._sector: dict[str, list[float]] = {}
+        self._fx: dict[str, list[float]] = {}
+
+    def _normals(self, tag: str) -> list[float]:
+        rng = random.Random(f"{self.seed}|{tag}")
+        return [rng.gauss(0, 1) for _ in range(self.n)]
+
+    def sector(self, s: str) -> list[float]:
+        if s not in self._sector:
+            self._sector[s] = self._normals(f"sector|{s}")
+        return self._sector[s]
+
+    def fx(self, country: str) -> list[float]:
+        if country not in self._fx:
+            self._fx[country] = self._normals(f"fx|{country}")
+        return self._fx[country]
+
+    def own(self, key: str) -> random.Random:
+        return random.Random(f"{self.seed}|name|{key}")
 
 
 def dividend_kept(wht_pct: float, tax_pct: float = TAX_PCT, credit_max: float = WHT_CREDIT_MAX) -> float:
@@ -120,11 +165,15 @@ def case_irr_h(view: dict, name: str, price: float, gain_pct: float = 0.0, years
     return after_tax_irr(paid, divs, sale, dividend_kept(view.get("wht_pct", 0.0)), basis, surplus)
 
 
-def simulate_h(view: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, n: int = SIM_N, seed: int = 0,
-               min_exit: float = 1.0) -> dict:  # fmt: skip
-    """P10 / P50 / P90 of the after-tax IRR over `years`, drawn as `returns.simulate` draws the stock (one z for all
-    of a case's assumptions, the exit on a market factor too, the FX drift on its own z, ruin at a uniform year)."""
-    rng = random.Random(seed)
+def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | None = None, key: str = "",
+              sector: str | None = None, country: str | None = None, years: int = YEARS,
+              min_exit: float = 1.0) -> np.ndarray:  # fmt: skip
+    """The after-tax IRRs, %, over `years`, one per draw of `shocks`, drawn as `returns.simulate` draws the stock: one
+    z for all of a case's assumptions, the exit on the market factor too, the FX drift on its own z, ruin at a uniform
+    year. Here the business z is built on the shared factors (`ECON_RHO`, `SECTOR_RHO` when `sector` is known) and
+    the FX z is the country's: still a standard normal, so the name's own distribution is unchanged. `key` names the
+    name's own draws (its ticker)."""
+    shocks = shocks or Shocks()
     c = view["cases"]
     cases = returns.CASES
     oe0s = [c[k].get("oe_ps0_usd", view["oe_ps0_usd"]) for k in cases]
@@ -136,28 +185,65 @@ def simulate_h(view: dict, price: float, gain_pct: float = 0.0, years: int = YEA
     p_ruin = ruin_h(p15, years)
     keys = returns.CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in cases) else ())
     w = math.sqrt(1 - returns.EXIT_RHO**2)
-    out = []
-    for _ in range(n):
-        z1, z2 = rng.gauss(0, 1), rng.gauss(0, 1)
+    b = SECTOR_RHO if sector else 0.0
+    e_w = math.sqrt(max(1 - ECON_RHO**2 - b**2, 0.0))
+    zs = shocks.sector(sector) if sector else None
+    zf = shocks.fx(country) if country else None
+    rng = shocks.own(key)
+    out = np.empty(shocks.n)
+    for i in range(shocks.n):
+        # the name's own draws, all taken every time so the stream never depends on a branch
+        e, f, u, uy = rng.gauss(0, 1), rng.gauss(0, 1), rng.random(), rng.random()
+        z1 = ECON_RHO * shocks.econ[i] + (b * zs[i] if zs else 0.0) + e_w * e
         s = {k: returns._draw(*(c[x].get(k, 0.0) for x in cases), z1) for k in keys}
-        s["exit_multiple"] = max(returns._draw(*(c[x]["exit_multiple"] for x in cases), returns.EXIT_RHO * z2 + w * z1),
-                                 min_exit)  # fmt: skip
+        s["exit_multiple"] = max(returns._draw(*(c[x]["exit_multiple"] for x in cases),
+                                               returns.EXIT_RHO * shocks.mkt[i] + w * z1), min_exit)  # fmt: skip
         s["payout"] = min(max(s["payout"], 0.0), 1.0)
         if "buyback" in s:
             s["buyback"] = min(max(s["buyback"], 0.0), 1.0 - s["payout"])
         oe0 = max(returns._draw(*oe0s, z1), 1e-9)
-        fx = drift + drift_sd * rng.gauss(0, 1) if drift_sd > 0 else drift
+        fx = drift + drift_sd * (zf[i] if zf else f) if drift_sd > 0 else drift
         divs, sale = flows_h(s, oe0, fx, paid, years)
-        if p_ruin > 0 and rng.random() < p_ruin:
+        if p_ruin > 0 and u < p_ruin:
             # ruin in a uniform year: dividends until then, the recovery (a taxed loss) that year, nothing after
-            year = rng.randrange(years)
+            year = min(int(uy * years), years - 1)
             left = recovery * paid
             cash = [d * kept for d in divs[:year]] + [left - TAX_PCT / 100 * (left + surplus - basis)]
-            out.append(returns.irr(paid, cash + [0.0] * (years - len(cash))))
+            out[i] = returns.irr(paid, cash + [0.0] * (years - len(cash)))
             continue
-        out.append(after_tax_irr(paid, divs, sale, kept, basis, surplus))
-    out.sort()
-    return {"p10": out[n // 10], "p50": out[n // 2], "p90": out[9 * n // 10]}
+        out[i] = after_tax_irr(paid, divs, sale, kept, basis, surplus)
+    return out
+
+
+def quantiles(draws) -> dict:
+    """P10 / P50 / P90 of a set of draws (the order statistics the 15-year skill reads)."""
+    s = sorted(draws)
+    n = len(s)
+    return {"p10": float(s[n // 10]), "p50": float(s[n // 2]), "p90": float(s[9 * n // 10])}
+
+
+def simulate_h(view: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, n: int = SIM_N, seed: int = 0,
+               min_exit: float = 1.0) -> dict:  # fmt: skip
+    """P10 / P50 / P90 of the after-tax IRR over `years` for one name on its own (`irr_draws`)."""
+    return quantiles(irr_draws(view, price, gain_pct, Shocks(n, seed), years=years, min_exit=min_exit))
+
+
+def portfolio_q(parts: list[tuple[float, np.ndarray]], cash: float = 0.0, base: float = 100.0, years: int = YEARS,
+                cash_rate_pct: float = CASH_RATE_PCT) -> dict | None:  # fmt: skip
+    """The portfolio's own P10 / P50 / P90 after-tax IRR over `years`, %: in each draw the wealth of every part
+    (weight, its IRR draws) is summed, as `_wealth_rate` sums the medians, plus cash at its after-tax rate, on today's
+    value `base`. None when a part has no finite draws to sum (the caller falls back to the weighted figures)."""
+    parts = [(wt, d) for wt, d in parts if wt > 0]
+    if not parts:
+        return None
+    n = len(parts[0][1])
+    m = np.full(n, cash * (1 + cash_rate_pct * (1 - TAX_PCT / 100) / 100) ** years)
+    for wt, d in parts:
+        if len(d) != n or np.isnan(d).any():
+            return None
+        m += wt * (1 + np.minimum(d, 1e6) / 100) ** years
+    r = (np.maximum(m / base, 0.0) ** (1 / years) - 1) * 100
+    return quantiles(r)
 
 
 def switch_irr(
@@ -180,21 +266,29 @@ def tax_on_sale(weight_pct: float, gain_pct: float, tax_pct: float = TAX_PCT) ->
     return weight_pct * tax_pct / 100 * g / (1 + g)
 
 
-def assess(app: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, seed: int = 0) -> dict:
+def assess(app: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, seed: int = 0,
+           shocks: Shocks | None = None, key: str = "", sector: str | None = None,
+           country: str | None = None) -> dict:  # fmt: skip
     """The holding's 6-year after-tax figures on each governing lens, and which lens governs (the lower P50, as the
     15-year skill takes the lower result). Each lens: case IRRs for the holder (`hold`, at `gain_pct`) and for new
-    money (`new`), the simulated P10/P50/P90 of both, and the base case's rerating bounds."""
-    lenses = {}
+    money (`new`), the simulated P10/P50/P90 of both, and the base case's rerating bounds. The governing lens's IRR
+    draws come back as `draws_hold` and `draws_new`, on `shocks` (the run's shared factors; independent ones from
+    `seed` when not given) so that `portfolio_q` can sum them with the other names'."""
+    shocks = shocks or Shocks(SIM_N, seed)
+    lenses, draws = {}, {}
     for name in returns.governing(app):
         view = returns.lens(app, name)
         if view is None or not view.get("oe_ps0_usd"):
             continue
         min_exit = 0.2 if name == "nav" else 1.0
+        sim = functools.partial(irr_draws, view, price, shocks=shocks, key=key, sector=sector, country=country,
+                                years=years, min_exit=min_exit)  # fmt: skip
+        draws[name] = {"hold": sim(gain_pct), "new": sim(0.0)}
         lenses[name] = {
             "hold_cases": {k: case_irr_h(view, k, price, gain_pct, years) for k in returns.CASES},
             "new_cases": {k: case_irr_h(view, k, price, 0.0, years) for k in returns.CASES},
-            "hold": simulate_h(view, price, gain_pct, years, seed=seed, min_exit=min_exit),
-            "new": simulate_h(view, price, 0.0, years, seed=seed, min_exit=min_exit),
+            "hold": quantiles(draws[name]["hold"]),
+            "new": quantiles(draws[name]["new"]),
             "base_rerating": {m: case_irr_h(view, "base", price, gain_pct, years, m) for m in MODES},
             "new_rerating": {m: case_irr_h(view, "base", price, 0.0, years, m) for m in MODES},
             "entry_multiple": round(returns.effective_price(view, price) / view["cases"]["base"].get(
@@ -203,4 +297,5 @@ def assess(app: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, s
     if not lenses:
         return {"governing": None, "lenses": {}}
     gov = min(lenses, key=lambda k: lenses[k]["hold"]["p50"])
-    return {"governing": gov, "lenses": lenses, **{k: lenses[gov][k] for k in ("hold", "new")}}
+    return {"governing": gov, "lenses": lenses, **{k: lenses[gov][k] for k in ("hold", "new")},
+            "draws_hold": draws[gov]["hold"], "draws_new": draws[gov]["new"]}  # fmt: skip

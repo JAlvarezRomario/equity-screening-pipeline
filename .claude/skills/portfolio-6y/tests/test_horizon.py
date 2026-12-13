@@ -100,3 +100,48 @@ def test_assess_takes_the_lower_lens():
 def test_trading_cost_lowers_the_switch():
     assert horizon.switch_irr(8.0, 0.0, cost_pct=0.0) == pytest.approx(8.0)
     assert horizon.switch_irr(8.0, 0.0, cost_pct=0.3) < 8.0
+
+
+def _spread_app():
+    app = _app()
+    app["cases"]["bear"].update(g1_5=-2.0, g6_10=0.0, exit_multiple=9.0)
+    app["cases"]["bull"].update(g1_5=10.0, g6_10=8.0, exit_multiple=18.0)
+    return app
+
+
+def test_shared_factors_leave_each_name_unchanged():
+    # the business z is still a standard normal: a name's own percentiles move only by simulation noise
+    app = _spread_app()
+    alone = horizon.simulate_h(app, 15.0, n=2000)
+    shared = horizon.quantiles(horizon.irr_draws(app, 15.0, shocks=horizon.Shocks(2000, seed=7), key="X",
+                                                 sector="Industrials", country="Japan"))  # fmt: skip
+    for k in ("p10", "p50", "p90"):
+        assert shared[k] == pytest.approx(alone[k], abs=0.6)
+
+
+def test_a_names_draws_do_not_depend_on_the_others():
+    app = _spread_app()
+    s1 = horizon.Shocks(300)
+    d1 = horizon.irr_draws(app, 15.0, shocks=s1, key="X", sector="A")
+    s2 = horizon.Shocks(300)
+    horizon.irr_draws(app, 15.0, shocks=s2, key="Y", sector="B", country="Spain")
+    assert (horizon.irr_draws(app, 15.0, shocks=s2, key="X", sector="A") == d1).all()
+
+
+def test_spreading_the_money_lifts_the_portfolio_p10():
+    app, sh = _spread_app(), horizon.Shocks(2000)
+    one = horizon.irr_draws(app, 15.0, shocks=sh, key="X", sector="A")
+    apart = horizon.irr_draws(app, 15.0, shocks=sh, key="Y", sector="B")
+    together = horizon.irr_draws(app, 15.0, shocks=sh, key="Z", sector="A")
+    weighted = horizon.portfolio_q([(100.0, one)])["p10"]  # two identical names: the weighted P10 is one name's
+    p_apart = horizon.portfolio_q([(50.0, one), (50.0, apart)])["p10"]
+    p_together = horizon.portfolio_q([(50.0, one), (50.0, together)])["p10"]
+    assert weighted < p_together < p_apart  # some credit within a sector, more across sectors
+
+
+def test_portfolio_of_one_name_is_that_name():
+    app, sh = _spread_app(), horizon.Shocks(1000)
+    d = horizon.irr_draws(app, 15.0, shocks=sh, key="X")
+    q = horizon.portfolio_q([(100.0, d)])
+    assert q == pytest.approx(horizon.quantiles(d), abs=1e-6)
+    assert horizon.portfolio_q([(50.0, d), (50.0, d * float("nan"))]) is None  # no figures: the caller falls back

@@ -19,8 +19,9 @@ Rules, in order (`references/playbook.md` gives their sources):
    At most `MAX_BUYS` names; among those within `TIE_BAND_PTS` of the best (closer than the appraisals can tell
    apart) the better P10 goes first.
 6. Switch: a holding is sold when the place its money would go returns at least `SWITCH_BAR_PTS` a year more after
-   the tax and trading cost paid today (P50), its bear (P10) is no worse, and with no multiple moving it still gains
-   `FLAT_BAR_PTS`.
+   the tax and trading cost paid today (P50), its bear (P10) is no worse, with no multiple moving it still gains
+   `FLAT_BAR_PTS`, and the portfolio's own simulated P10 is no worse after it (names drawn together on shared
+   factors, `horizon.Shocks`: a switch that concentrates the risk is refused).
 At most `MAX_SELLS` sales and `MAX_BUYS` buys per review. A buy never takes a sector or country above its cap;
 holdings already above are reported, not sold. Two options are run: A on the full universe, B adding only to
 existing positions. Net buys below
@@ -68,7 +69,6 @@ MIN_TRADE_PCT = 0.5  # %: no net buy below this
 NOISE_PTS = 1.5  # appraisal noise, sd of a shift to each name's figures, for the robustness check
 NOISE_DRAWS = 200
 FRAGILE = 0.7  # a sale that fires in fewer draws than this is fragile
-CASH_RATE_PCT = 2.0  # what idle cash earns before tax, only for the "before" figure
 BUYABLE = ("OUTPERFORM CANDIDATE", "WATCH")
 LIVE_TOP = 25  # buy-universe names priced live, chosen on the stored price first
 EPS = 1e-9
@@ -418,10 +418,16 @@ def decide(
     if pool > EPS:
         place(pool, "5 fully invested", "cash and proceeds to the best 6-year after-tax P50", sold)
 
+    def port_p10(kept: dict[str, float], bought: dict[str, float]) -> float | None:
+        q = _portfolio_q(kept, bought, by, pool)
+        return q["p10"] if q else None
+
     def switches(chosen: set[str], fresh: bool = False) -> list[tuple]:
-        """The switches that clear the bar, worth most first: (worth, adv, holding, plan, p50, p10, flat). `fresh`:
-        as at the next review: new buy slots, into names not already bought in this review."""
+        """The switches that clear the bar, worth most first: (worth, adv, holding, plan, p50, p10, flat, port).
+        `port`: the portfolio's simulated P10 (before, after), or None without draws. `fresh`: as at the next review:
+        new buy slots, into names not already bought in this review."""
         out = []
+        before = port_p10(w, buys)
         for h in live:
             t = h["ticker"]
             if t in sold or t in buys or w[t] <= EPS:
@@ -441,14 +447,28 @@ def decide(
             adv = p50 - h["hold"]["p50"]
             # robust to timing: with no multiple moving at all in 6 years, the switch must still gain FLAT_BAR_PTS
             flat = sw(_blend(plan, by, "entry", "new_rerating")) - h["rerating"]["entry"]
-            if adv >= bar and p10 >= h["hold"]["p10"] and flat >= FLAT_BAR_PTS:
-                out.append((adv * w[t], adv, h, plan, p50, p10, flat))  # worth: the edge times the money moved
+            if not (adv >= bar and p10 >= h["hold"]["p10"] and flat >= FLAT_BAR_PTS):
+                continue
+            # the portfolio's own bad case must be no worse: the name's P10 alone gives no credit for spreading the
+            # money, and no debit for piling it into names that fall together
+            port = None
+            if before is not None:
+                bought = dict(buys)
+                for x, a in plan:
+                    bought[x] = bought.get(x, 0.0) + a
+                after = port_p10({**w, t: 0.0}, bought)
+                if after is not None:
+                    if after < before - EPS:
+                        continue
+                    port = (before, after)
+            out.append((adv * w[t], adv, h, plan, p50, p10, flat, port))  # worth: the edge times the money moved
         return sorted(out, key=lambda x: -x[0])
 
-    def why_of(adv, h, plan, p50, p10, flat) -> str:
+    def why_of(adv, h, plan, p50, p10, flat, port) -> str:
         names = [x for x, _ in sorted(plan, key=lambda p: -p[1])]
+        pp = f"; portfolio P10 {port[0]:.1f}% -> {port[1]:.1f}%" if port else ""
         return (f"after-tax 6y P50 {h['hold']['p50']:.1f}% -> {p50:.1f}% (+{adv:.1f} pts), "
-                f"P10 {h['hold']['p10']:.1f}% -> {p10:.1f}%; with no rerating {flat:+.1f} pts; into "
+                f"P10 {h['hold']['p10']:.1f}% -> {p10:.1f}%; with no rerating {flat:+.1f} pts{pp}; into "
                 f"{', '.join(names)}")  # fmt: skip
 
     # 6. switches: the one worth most, one at a time, while one clears the bar and the sale limit allows
@@ -456,9 +476,9 @@ def decide(
         cands = switches(set(buys))
         if not cands:
             break
-        _, adv, h, plan, p50, p10, flat = cands[0]
+        _, adv, h, plan, p50, p10, flat, port = cands[0]
         t = h["ticker"]
-        sell(t, w[t], "6 superior opportunity", why_of(adv, h, plan, p50, p10, flat))
+        sell(t, w[t], "6 superior opportunity", why_of(adv, h, plan, p50, p10, flat, port))
         actions[t] = ("SELL (switch)", "6 superior opportunity")
         n_sells += 1
         sold.add(t)
@@ -466,10 +486,10 @@ def decide(
         place(pool, "6 superior opportunity", f"proceeds of {t}", sold)
     # what the sale limit holds back: switches that clear the bar on their own (fresh buys), for the next review
     waiting = []
-    for _, adv, h, plan, p50, p10, flat in switches(set(), fresh=True):
+    for _, adv, h, plan, p50, p10, flat, port in switches(set(), fresh=True):
         actions[h["ticker"]] = ("SWITCH next review", "6; order limit")
         waiting.append({"ticker": h["ticker"], "weight": w[h["ticker"]], "adv": adv,
-                        "why": why_of(adv, h, plan, p50, p10, flat)})  # fmt: skip
+                        "why": why_of(adv, h, plan, p50, p10, flat, port)})  # fmt: skip
 
     # minimum order: a net buy below MIN_TRADE_PCT goes to the largest buy instead
     small = [t for t, v in buys.items() if EPS < v < MIN_TRADE_PCT - EPS]
@@ -504,18 +524,38 @@ def decide(
             "after": _wealth_rate(w, buys, by, 0.0, pool)}  # fmt: skip
 
 
+def _portfolio_q(kept: dict, buys: dict, by: dict, cash: float = 0.0) -> dict | None:
+    """The portfolio's own simulated P10 / P50 / P90 (`horizon.portfolio_q`) on today's value of 100: kept shares on
+    their hold draws, buys on their new-money draws, all drawn on the run's shared factors. None when a name has no
+    draws (synthetic figures)."""
+    parts = []
+    for src, field in ((kept, "draws_hold"), (buys, "draws_new")):
+        for t, v in src.items():
+            if v > EPS:
+                d = by[t].get(field)
+                if d is None:
+                    return None
+                parts.append((v, d))
+    return horizon.portfolio_q(parts, cash)
+
+
 def _wealth_rate(kept: dict, buys: dict, by: dict, cash: float, cash_left: float = 0.0) -> dict:
-    """The portfolio's 6-year after-tax IRR at P50 and P10 per name (a weighted figure, not the portfolio's own
-    percentile), on today's value of 100: kept shares at their hold figures, buys at new-money figures."""
+    """The portfolio's 6-year after-tax IRR on today's value of 100: kept shares at their hold figures, buys at
+    new-money figures. `p10`/`p50`/`p90` are the portfolio's own simulated percentiles (`method` "portfolio"), or,
+    without draws, the names' percentiles weighted (`method` "weighted"). `weighted_p10`/`weighted_p50` are always
+    the weighted figures, which give no credit for spreading the money: the gap to `p10` is that credit."""
     n = horizon.YEARS
-    c = (1 + CASH_RATE_PCT * (1 - horizon.TAX_PCT / 100) / 100) ** n
+    c = (1 + horizon.CASH_RATE_PCT * (1 - horizon.TAX_PCT / 100) / 100) ** n
     out = {}
     for k in ("p50", "p10"):
         m = sum(v * (1 + by[t]["hold"][k] / 100) ** n for t, v in kept.items() if v > EPS)
         m += sum(v * (1 + by[t]["new"][k] / 100) ** n for t, v in buys.items())
         m += (cash + cash_left) * c
-        out[k] = ((m / 100) ** (1 / n) - 1) * 100
-    return out
+        out[f"weighted_{k}"] = ((m / 100) ** (1 / n) - 1) * 100
+    q = _portfolio_q(kept, buys, by, cash + cash_left)
+    if q:
+        return {**q, **out, "method": "portfolio"}
+    return {"p10": out["weighted_p10"], "p50": out["weighted_p50"], **out, "method": "weighted"}
 
 
 def robustness(
@@ -531,19 +571,21 @@ def robustness(
     """Report only, changes no trade. Reruns the rules `draws` times with every name's figures shifted by one normal
     draw (sd `sd` points; the appraisals' noise), and at switch bars one and two points higher. Returns how often each
     proposed sale fires, the fragile ones (below FRAGILE), sales that appear only under noise, and the bar variants."""
-    import copy
     import random
 
     rng = random.Random(seed)
     sells = {t["ticker"] for t in res["trades"] if t["side"] == "sell"}
     count: dict[str, int] = {}
     for _ in range(draws):
-        hs, us = copy.deepcopy(holdings), copy.deepcopy(universe)
+        hs, us = [dict(x) for x in holdings], [dict(x) for x in universe]  # each moved field is replaced, not edited
         for x in hs + us:
             e = rng.gauss(0, sd)
             for f in ("hold", "new", "rerating", "new_rerating"):
                 if x.get(f):
                     x[f] = {k: v + e for k, v in x[f].items()}
+            for f in ("draws_hold", "draws_new"):
+                if x.get(f) is not None:
+                    x[f] = x[f] + e
         r = decide(hs, cash, us, meta)
         for t in {t["ticker"] for t in r["trades"] if t["side"] == "sell"}:
             count[t] = count.get(t, 0) + 1
@@ -653,8 +695,14 @@ def print_option(title: str, res: dict, by: dict) -> None:
     print(f"\nTax triggered: {res['tax']:.2f}% of the portfolio. Fees: {res['costs']:.2f}% "
           f"({TRADE_COST_PCT:g}% a side). Cash left: {res['cash_left']:.2f}%.")  # fmt: skip
     b, a = res["before"], res["after"]
-    print(f"6-year after-tax IRR, weighted P50 / weighted P10 (no diversification credit): before {b['p50']:.1f}% / "
-          f"{b['p10']:.1f}%, after {a['p50']:.1f}% / {a['p10']:.1f}%")  # fmt: skip
+    if a.get("method") == "portfolio":
+        print(f"6-year after-tax IRR of the portfolio, P10 / P50 / P90 (simulated, names correlated): before "
+              f"{b['p10']:.1f}% / {b['p50']:.1f}% / {b['p90']:.1f}%, after {a['p10']:.1f}% / {a['p50']:.1f}% / "
+              f"{a['p90']:.1f}%. Weighted P10 of the names (no credit for spreading): before {b['weighted_p10']:.1f}%, "
+              f"after {a['weighted_p10']:.1f}%")  # fmt: skip
+    else:
+        print(f"6-year after-tax IRR, weighted P50 / weighted P10 (no diversification credit): before {b['p50']:.1f}% "
+              f"/ {b['p10']:.1f}%, after {a['p50']:.1f}% / {a['p10']:.1f}%")  # fmt: skip
     rb = res.get("robustness")
     if rb:
         print(
@@ -666,7 +714,7 @@ def print_option(title: str, res: dict, by: dict) -> None:
             print(f"- (not proposed) {t}: sold in {v:.0%} of draws")
         for b_, x in rb["bars"].items():
             print(f"- at a bar of {b_} pts: {len(x['sells'])} sales ({', '.join(x['sells'])}), tax {x['tax']:.2f}%, "
-                  f"weighted P50 after {x['after']['p50']:.1f}%")  # fmt: skip
+                  f"portfolio P50 / P10 after {x['after']['p50']:.1f}% / {x['after']['p10']:.1f}%")  # fmt: skip
     print("\n## Weights after")
     tot = sum(res["weights_after"].values())
     for t, v in sorted(res["weights_after"].items(), key=lambda x: -x[1]):
@@ -680,17 +728,29 @@ def print_option(title: str, res: dict, by: dict) -> None:
 # ---------------------------------------------------------------- main
 
 
-def build_holding(row: dict, ticker: str, hist: dict, offline: bool, today: datetime, stale: set[str]) -> dict:
+def _factors(ticker: str) -> dict:
+    """The keyword arguments that place a name on the run's shared factors: its sector and its country group."""
+    m = sector_country().get(ticker, {})
+    return {
+        "key": ticker,
+        "sector": m.get("sector"),
+        "country": country_group(m["country"]) if m.get("country") else None,
+    }
+
+
+def build_holding(row: dict, ticker: str, hist: dict, offline: bool, today: datetime, stale: set[str],
+                  shocks: horizon.Shocks | None = None) -> dict:  # fmt: skip
     loaded = load(ticker)
     if loaded is None:
         sys.exit(f"{row['symbol']} -> {ticker}: no outperform-15y appraisal and reveal; appraise it first.")
     app, rev = loaded
     price, src = price_of(ticker, rev, offline)
-    x = horizon.assess(app, price, row["gain"])
+    x = horizon.assess(app, price, row["gain"], shocks=shocks, **_factors(ticker))
     gov = x["lenses"][x["governing"]]
     h = hist.get(ticker, {})
     d = shrink_pts(rev, x["governing"])
     return {**row, "ticker": ticker, "price": price, "price_src": src, "lens": x["governing"], "shrink_pts": d,
+            "draws_hold": x["draws_hold"] + d, "draws_new": x["draws_new"] + d,
             "hold": _shift(x["hold"], d), "new": _shift(x["new"], d), "hold_raw": x["hold"], "hold_cases": gov["hold_cases"],
             "rerating": _shift(gov["base_rerating"], d), "new_rerating": _shift(gov["new_rerating"], d),
             "entry_multiple": gov["entry_multiple"], "verdict": h.get("verdict") or rev.get("verdict"),
@@ -700,7 +760,8 @@ def build_holding(row: dict, ticker: str, hist: dict, offline: bool, today: date
             "stale": ticker in stale or age_days(app, today) > STALE_DAYS}  # fmt: skip
 
 
-def build_universe(held: set[str], hist: dict, offline: bool, today: datetime, live_top: int) -> list[dict]:
+def build_universe(held: set[str], hist: dict, offline: bool, today: datetime, live_top: int,
+                   shocks: horizon.Shocks | None = None) -> list[dict]:  # fmt: skip
     pre = []
     for t, r in hist.items():
         if (t in held or r.get("verdict") not in BUYABLE or str(r.get("split_suspected")) == "True"
@@ -721,9 +782,10 @@ def build_universe(held: set[str], hist: dict, offline: bool, today: datetime, l
     out = []
     for _, t, app, rev, r in pre[:live_top]:
         price, src = price_of(t, rev, offline)
-        x = horizon.assess(app, price, 0.0)
+        x = horizon.assess(app, price, 0.0, shocks=shocks, **_factors(t))
         d = shrink_pts(rev, x["governing"])
         out.append({"ticker": t, "name": r.get("name", ""), "gain": 0.0, "verdict": r.get("verdict"),
+                    "draws_new": x["draws_new"] + d, "draws_hold": x["draws_new"] + d,
                     "price": price, "price_src": src, "price_to_max": r.get("price_to_max"), "lens": x["governing"],
                     "shrink_pts": d, "new": _shift(x["new"], d),
                     "new_rerating": _shift(x["lenses"][x["governing"]]["new_rerating"], d), "hold": _shift(x["new"], d), "new_raw": x["new"],
@@ -764,8 +826,9 @@ def main() -> None:
     print("Tickers: " + ", ".join(f"{r['symbol']}->{cache[r['symbol']]}" for r in rows))
 
     stale = set(a.stale)
-    holdings = [build_holding(r, cache[r["symbol"]], hist, a.offline, today, stale) for r in rows]
-    universe = build_universe({h["ticker"] for h in holdings}, hist, a.offline, today, a.live_top)
+    shocks = horizon.Shocks(horizon.SIM_N, seed=0)  # one set of shared factors for every name in the run
+    holdings = [build_holding(r, cache[r["symbol"]], hist, a.offline, today, stale, shocks) for r in rows]
+    universe = build_universe({h["ticker"] for h in holdings}, hist, a.offline, today, a.live_top, shocks)
     meta = sector_country()
     results = {}
     for key, uni in (("full", universe), ("held", [])):
@@ -784,7 +847,7 @@ def main() -> None:
                            "min_trade": MIN_TRADE_PCT, "sector_cap": SECTOR_CAP, "country_cap": COUNTRY_CAP,
                            "max_sells": MAX_SELLS, "max_buys": MAX_BUYS,
                            "years": horizon.YEARS, "offline": a.offline},
-              "holdings": holdings, "universe": universe,
+              "holdings": [_no_draws(h) for h in holdings], "universe": [_no_draws(u) for u in universe],
               "results": {k: {**r, "actions": {t: list(v) for t, v in r["actions"].items()}}
                           for k, r in results.items()}}  # fmt: skip
     path = OUT / f"{stamp}_advice.json"
@@ -800,6 +863,11 @@ def main() -> None:
                                         "options": options,
                                         "hold_p50": {h["ticker"]: h["hold"]["p50"] for h in holdings}}),
                                default=str) + "\n")  # fmt: skip
+
+
+def _no_draws(x: dict) -> dict:
+    """A name without its simulation draws (thousands of numbers each), for the saved JSON."""
+    return {k: v for k, v in x.items() if not k.startswith("draws_")}
 
 
 def _finite(v):

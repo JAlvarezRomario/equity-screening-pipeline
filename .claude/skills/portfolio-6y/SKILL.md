@@ -19,7 +19,8 @@ Read it before the first run of a session.
 - **Always fully invested**: no cash reserve. This overrides the playbook's cash buffer and Graham's stock/bond bands.
 - A switch must add **at least 3 points a year** of after-tax 6-year P50, after the tax and trading cost paid today,
   and its P10 must be no worse. With no multiple moving in 6 years it must still add **1.5 points** (the timing of a
-  rerating cannot be predicted; Dec 13, 2026, after the first live run).
+  rerating cannot be predicted; Dec 13, 2026, after the first live run). And the **portfolio's own simulated P10**
+  must be no worse after it (Dec 13, 2026): a switch that piles money into names that fall together is refused.
 - **Broker fee 1% to buy and 1% to sell** (Dec 13, 2026): a switch pays both, cash put to work pays one. No net buy
   below 0.5%.
 - **At most 2 sales and 2 buys per review** (Dec 13, 2026). Trims count as sales. Sales go in this order: impaired
@@ -62,8 +63,9 @@ and update this section.
 5. **Fully invested**: cash and proceeds go to the best after-tax 6-year P50 (new money), at most 2 names, each up to
    12%, a new name at least 2%, within the sector and country caps. If the 2 names cannot take it all within the
    limits, the better one takes the rest above them (the memo says so).
-6. **Superior opportunity -> switch** (Fisher's reason 3): sold only when the bar above is cleared on P50, P10 and
-   the no-rerating test, against where its money would actually go (the 2 buys), while the sale limit allows.
+6. **Superior opportunity -> switch** (Fisher's reason 3): sold only when the bar above is cleared on P50, P10, the
+   no-rerating test and the portfolio P10, against where its money would actually go (the 2 buys), while the sale
+   limit allows.
 
 Then a **robustness check** (report only): the rules rerun 200 times with every name's figures moved by noise of sd
 1.5 points, and at bars of 4 and 5 points. A proposed sale that fires in under 70% of draws is **fragile**. Names
@@ -76,6 +78,14 @@ the dividends and the gain taxed as above. P10/P50/P90 come from the same simula
 scaled to 6 years. Every name's figures are moved by the reveal's winner's-curse correction (the shrunk 15-year base
 IRR less the unshrunk), so names picked as the best of many appraisals do not win on their noise. Figures are in USD;
 the path of the investor's own currency moves every name alike.
+
+The portfolio is simulated as a whole (Monte Carlo, Dec 13, 2026): every name is drawn on factors shared within the
+run (`horizon.Shocks`), and in each draw the wealth of every position is summed, so the P10/P50/P90 before and after
+are the portfolio's own and give credit for spreading the money only as far as the names are not alike. Each name's
+business draw is 0.5 x the economy + 0.5 x its sector (when known) + its own rest: any two names correlate 0.25, two
+of one sector 0.5 (`ECON_RHO`, `SECTOR_RHO`: a judgement, one yardstick, never fitted to returns). The exit multiples
+share the 15-year engine's market factor; names of one country share the FX draw; ruin is each name's own. Each
+name's own distribution is unchanged. The weighted P10 (no credit) is printed beside it.
 
 ## Steps
 1. **Input.** Write the pasted table to `output/analyses/portfolio/<YYYY-MM-DD>_input.csv` with the columns
@@ -102,7 +112,7 @@ the path of the investor's own currency moves every name alike.
 ## Memo template
 ```
 # Portfolio review, <date>: 6-year after-tax plan
-**Option A, full universe** (net, portfolio %): SELL ... / BUY ... ; tax <x%>, fees <y%>; after-tax 6y P50 <before> -> <after> (P10 <b> -> <a>).
+**Option A, full universe** (net, portfolio %): SELL ... / BUY ... ; tax <x%>, fees <y%>; portfolio after-tax 6y P50 <before> -> <after> (P10 <b> -> <a>; simulated, names correlated).
 **Option B, add to existing only**: the same line.
 **Which one:** one sentence on what separates them (return, risk, concentration, new names to research).
 **Prices:** <live / stored, dates>. **Tickers:** <symbol -> pipeline ticker, ...>
