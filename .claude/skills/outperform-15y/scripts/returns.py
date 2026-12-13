@@ -23,8 +23,12 @@ therefore depends on the price, which the appraiser never sees: a cannibal bough
 without `buyback` keeps the old meaning (buybacks folded into `g*`), so locked appraisals reveal unchanged.
 
 Ruin (Dec 12, 2026): optional `p_ruin_15y`, the chance over 15 years that the holder loses the business (bankruptcy,
-delisting, expropriation, a VIE or fraud), and `ruin_recovery`, the share of the price then recovered. Only the
-simulation draws it, as a jump at a uniform year; the bear, base and bull cases stay conditional on survival.
+delisting, expropriation, a VIE or fraud), and what is then recovered: `ruin_recovery_ps_usd`, USD per share from the
+assets (Dec 13, 2026; capped at the price), or the older `ruin_recovery`, a share of the price. Only the simulation
+draws it, as a jump at a uniform year; the bear, base and bull cases stay conditional on survival.
+
+Exit (Dec 13, 2026): `check` prints the price / owner earnings that each case's years 11-15 justify (`implied_exit`)
+and warns when the exit chosen is well above it. A warning, like the funding check; the engine is unchanged.
 """
 
 from __future__ import annotations
@@ -55,6 +59,17 @@ EXIT_RHO = 0.5
 MAX_RETIRE = 0.5  # at most half the shares retired in one year, whatever the multiple
 RUIN_MAX = 0.5
 FUNDING_TOL = 1.25  # required return on new capital this far above the record: name the runway
+# The exit multiple tied to the year-15 economics (Dec 13, 2026, after the IRR framework: Williams's present worth,
+# Graham's 8.5 + 2g, Marks on Malone's g >= r). A buyer in year 15 pays for the cash a holder can take out, (1 - g /
+# ROIC) of owner earnings (which are before growth reinvestment), growing at g, at a normal required return: P/OE =
+# (1 - g/ROIC)(1 + g) / (r - g). r is a long-run nominal equity return (about 4.5% risk-free plus 4.5% premium), not
+# today's index multiple, which the blind exit must not lean on. ROIC fades halfway toward the median by year 15
+# (Koller et al., `references/base-rates.md`). At 9%: flat earnings 11x; 2% growth on 10% ROIC 11.7x; 3% on a 20%
+# record 13.7x; 4% on a 30% record 16.6x: the bands SKILL.md gives, now argued from the case.
+EXIT_RATE = 9.0
+ROIC_MEDIAN = 10.0
+ROIC_FADE = 0.5  # share of the spread over the median kept by year 15
+EXIT_TOL = 1.25  # an exit this far above the implied multiple needs a named reason
 
 
 def growth_path(case: dict) -> list[float]:
@@ -164,6 +179,43 @@ def funding_warnings(app: dict, record: dict[str, float]) -> list[str]:
     return out
 
 
+def faded_roic(record: dict[str, float]) -> float:
+    """The return on capital, %, a year-15 buyer can count on: the record's `ROIC_Ex_Goodwill` (the level; the
+    incremental return is too noisy over five years, from -50% to 100% on real names), else `Incremental_ROIC`,
+    keeping `ROIC_FADE` of its spread over `ROIC_MEDIAN`. NaN without a record."""
+    v = record.get("ROIC_Ex_Goodwill", record.get("Incremental_ROIC"))
+    return ROIC_MEDIAN + (v - ROIC_MEDIAN) * ROIC_FADE if _is_num(v) else math.nan
+
+
+def implied_exit(case: dict, roic_pct: float, fx_drift_pct: float = 0.0, r_pct: float = EXIT_RATE) -> float:
+    """The price / owner earnings in year 15 that the case's own years 11-15 justify (see `EXIT_RATE`): growth g =
+    `g11_15` plus the FX drift (dollar terms), P/OE = (1 - g/ROIC)(1 + g) / (r - g). NaN without a ROIC, when g >= r
+    (Malone's infinite value) or when g >= ROIC (no cash left for holders)."""
+    g = (case["g11_15"] + fx_drift_pct) / 100
+    r, roic = r_pct / 100, roic_pct / 100
+    if not (_is_num(roic) and roic > 0) or g >= r or (g > 0 and g >= roic):
+        return math.nan
+    kept = 1 - g / roic if g > 0 else 1.0  # shrinking: nothing needs reinvesting
+    return kept * (1 + g) / (r - g)
+
+
+def exit_warnings(app: dict, record: dict[str, float]) -> list[str]:
+    """Each case whose exit is above `EXIT_TOL` x the multiple its years 11-15 justify, or whose late growth reaches the
+    required return. A warning, not a rule: name the reason (a ROIC that will not fade, a longer runway) or lower it."""
+    roic, drift, out = faded_roic(record), app.get("fx_drift_pct", 0.0), []
+    for name in CASES:
+        c = app["cases"][name]
+        if c["g11_15"] + drift >= EXIT_RATE:
+            out.append(f"{name}: years 11-15 grow {c['g11_15'] + drift:.1f}% a year in USD, at or above the {EXIT_RATE:g}% "
+                       "a buyer requires: no multiple is finite (Malone); lower g11_15")  # fmt: skip
+            continue
+        fair = implied_exit(c, roic, drift)
+        if not math.isnan(fair) and c["exit_multiple"] > fair * EXIT_TOL:
+            out.append(f"{name}: exit {c['exit_multiple']:g}x against {fair:.1f}x that g11_15 {c['g11_15']:g}% on a "
+                       f"faded ROIC of {roic:.0f}% justifies (name the reason or lower it)")  # fmt: skip
+    return out
+
+
 def implied_growth(app: dict, price_usd: float, target_irr: float, case: str = "base") -> float:
     """The constant 15-year growth, %, at which `case` (its payout, buyback and exit kept) returns `target_irr` at
     `price_usd`: what the price already asks of the business. NaN outside -30..60%."""
@@ -249,8 +301,9 @@ def simulate(
     oe0s = [c[k].get("oe_ps0_usd", app["oe_ps0_usd"]) for k in CASES]
     paid = effective_price(app, price_usd)
     drift, drift_sd = app.get("fx_drift_pct", 0.0), _fx_sd(app)
-    p_ruin, recovery = ruin(app)
-    keys = CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in CASES) else ())
+    p_ruin = ruin(app)[0]
+    recovered = ruin_cash(app, paid)
+    keys =CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in CASES) else ())
     w = math.sqrt(1 - EXIT_RHO**2)
     beat = edge = 0
     diffs = []
@@ -268,7 +321,7 @@ def simulate(
         cash = flows(stock, oe0, fx, app.get("wht_pct", 0.0), paid)
         if p_ruin > 0 and rng.random() < p_ruin:
             year = rng.randrange(YEARS)
-            stock_cash = cash[:year] + [recovery * paid]
+            stock_cash = cash[:year] + [recovered]
             cash = stock_cash + [0.0] * (YEARS - len(stock_cash))
         a = irr(paid, cash)
         b = irr(1.0, flows(idx, eps0, 0.0, sp.get("wht_pct", 0.0)))
@@ -286,6 +339,17 @@ def ruin(app: dict) -> tuple[float, float]:
     p, r = app.get("p_ruin_15y"), app.get("ruin_recovery")
     return (min(max(float(p), 0.0), RUIN_MAX) if _is_num(p) else 0.0,
             min(max(float(r), 0.0), 1.0) if _is_num(r) else 0.0)  # fmt: skip
+
+
+def ruin_cash(app: dict, paid: float) -> float:
+    """Cash per share recovered in a ruin (Dec 13, 2026). `ruin_recovery_ps_usd`, a liquidation value per share
+    anchored on the assets (Graham's NCAV, tangible book), is capped at the price paid: what a holder recovers is set
+    by the assets, not by the price, so a blind fraction of the price hid a price assumption. Without it, the older
+    `ruin_recovery` x the price, so locked appraisals reveal unchanged."""
+    v = app.get("ruin_recovery_ps_usd")
+    if _is_num(v):
+        return min(max(float(v), 0.0), paid) if paid > 0 else 0.0
+    return ruin(app)[1] * paid
 
 
 def max_price(app: dict, target_irr: float, case: str = "base") -> float:
@@ -412,6 +476,9 @@ def validate(app: dict) -> list[str]:
         v = app.get(k)
         if v is not None and not (_is_num(v) and 0 <= v <= hi):
             bad.append(f"{k} must be a fraction in 0..{hi:g}")
+    rps = app.get("ruin_recovery_ps_usd")
+    if rps is not None and not (_is_num(rps) and rps >= 0):
+        bad.append("ruin_recovery_ps_usd must be a non-negative number (USD per share)")
     sd = app.get("fx_drift_sd_pct")
     if sd is not None and not (_is_num(sd) and 0 <= sd <= FX_SD_MAX):
         bad.append(f"fx_drift_sd_pct must be a number in 0..{FX_SD_MAX:g} (% a year)")
@@ -456,6 +523,13 @@ def _check(path: str) -> None:
             record = _record(app)
             for w in funding_warnings(view, record):
                 print(f"    Funding: {w}")
+            roic = faded_roic(record)
+            if not math.isnan(roic):
+                fair = {k: implied_exit(view["cases"][k], roic, app["fx_drift_pct"]) for k in CASES}
+                shown = ", ".join(f"{k} {_fmt_x(v)}" for k, v in fair.items())
+                print(f"    Exit: years 11-15 justify {shown} at {EXIT_RATE:g}% on a faded ROIC of {roic:.0f}%")
+            for w in exit_warnings(view, record):
+                print(f"    Exit: {w}")
             if record:
                 need = required_roiic(view["cases"]["base"])
                 shown = ", ".join(f"{k} {v:.0f}%" for k, v in record.items() if _is_num(v))
@@ -463,10 +537,16 @@ def _check(path: str) -> None:
     for line in anonymous_drift(app):
         print(f"  {line}")
     p_ruin, rec = ruin(app)
+    rps = app.get("ruin_recovery_ps_usd")
+    rec_s = f"${rps:.4g}/share (capped at the price)" if _is_num(rps) else f"{rec:.0%} of the price"
     print(
-        f"  Ruin over 15 years: {p_ruin:.0%}, recovery {rec:.0%} of the price"
+        f"  Ruin over 15 years: {p_ruin:.0%}, recovery {rec_s}"
         + ("" if "p_ruin_15y" in app else " (not given: write `p_ruin_15y` with a reason, SKILL.md step 4)")
     )
+
+
+def _fmt_x(v: float) -> str:
+    return "n/a" if math.isnan(v) else f"{v:.1f}x"
 
 
 def anonymous_drift(app: dict) -> list[str]:

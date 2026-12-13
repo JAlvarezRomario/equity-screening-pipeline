@@ -449,6 +449,9 @@ def main() -> None:
     from fq import intrinsic
 
     shares_m = intrinsic.newest_shares(row)
+    backing = dossier.asset_backing(row, shares_m)  # Graham's asset coverage, after the price (Dec 13, 2026)
+    for k, v in (("Price_to_NCAV", backing["ncav_ps"]), ("Price_to_Tangible_Book", backing["tangible_ps"])):
+        book_ratios[k] = price / v if v > 0 and price > 0 else math.nan
     excess_ps = _num(row.get("Excess_Cash")) / 1e6 / shares_m if shares_m > 0 and _num(row.get("Excess_Cash")) > 0 else 0.0
     locked["original_verdict"] = locked["original_verdict"] or verdict
     out = {"ticker": t, "set": a.set, "revealed_at": datetime.now().isoformat(timespec="seconds"),
@@ -598,6 +601,9 @@ def main() -> None:
         sig_parts.append(f"BV/Price {book_ratios['BV_to_Price']:.1f}%")
     if not math.isnan(book_ratios["NAV_to_Price"]):
         sig_parts.append(f"NAV/Price {book_ratios['NAV_to_Price']:.1f}%")
+    for k, label in (("Price_to_NCAV", "price / net current assets"), ("Price_to_Tangible_Book", "price / tangible book")):
+        if not math.isnan(book_ratios.get(k, math.nan)):
+            sig_parts.append(f"{label} {book_ratios[k]:.2f}x")
     if not math.isnan(book_ratios["Dividend_Yield"]):
         sig_parts.append(f"stored dividend yield {book_ratios['Dividend_Yield']:.1f}%")
     if sig_parts:

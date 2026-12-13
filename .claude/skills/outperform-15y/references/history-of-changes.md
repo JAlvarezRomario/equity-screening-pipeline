@@ -3,6 +3,31 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 13, 2026: checked against the IRR framework and the risk synthesis
+The user asked whether the skill follows `REFERENCES/THE 15-YEAR INTERNAL RATE OF RETURN (IRR) OUTPERFORMANCE
+FRAMEWORK...pdf` and `REFERENCES/Defining and Pricing Risk in Value Investing...pdf`. Mostly it does. Risk is
+permanent loss, never beta or volatility (Fama-French found beta explains nothing once size and book-to-market are
+held; Graham, Buffett, Klarman and Marks define risk as loss). The unit is owner earnings, a + b − c, never EBITDA.
+No forward consensus is read. The margin of safety is the bar, the bear floor and the shrunk P. Marks's valuation
+risk and the Nifty Fifty are covered by the exit sensitivity and the growth the price asks for. "Time, not timing"
+is the untouched hold against a bar that moves with the index. Added:
+- the exit multiple argued from the case's years 11–15 (`returns.implied_exit`, a warning in `check`; Williams,
+  Graham's 8.5 + 2g, Malone's g ≥ r);
+- ruin recovery in USD per share from the assets (`ruin_recovery_ps_usd`; Graham's NCAV, tangible book), no longer
+  a blind share of the price; the reveal shows price / NCAV and price / tangible book;
+- the dossier's "Earnings quality" block: recurring material charges (Tyco), buybacks that only offset dilution,
+  pension obligations; the forensic gate's line on them and on depreciation or inventory policy changes (Trane);
+- no searches for consensus forecasts (Dreman: 59% miss by 15% or more);
+- watch signals with a threshold and the Fisher reason to sell they would mean.
+Not adopted: Graham's hard caps (P/E ≤ 15 on three years, P/B ≤ 1.33, P/E × P/B ≤ 22.5), which would shut out the
+compounders the bar already prices; current ratio ≥ 2 and debt < 50% of capital as gates, which misjudge negative
+working capital and financials (Altman, net debt / EBIT and the ruin prior cover solvency); holding cash and reading
+the market's stage (portfolio timing; the hold is untouched); Munger's 10–20 positions and a basket P (still parked);
+Williams's leverage-payout algebra (the IRR engine is already a discounted-cash model); a memo line on why the price
+may be wrong (it would invite rationalising after the reveal). Locked appraisals reveal unchanged: the new key is
+optional and the exit check only prints. The method version moves because SKILL.md, method.md and the engine are
+hashed.
+
 ## Dec 12, 2026: owner alignment, after "Screening Long-Term Market Outperformers"
 The user asked whether both skills follow `REFERENCES/Screening Long-Term Market Outperformers.pdf`. Mostly they do:
 they cut the left tail first, the hold is the paper's untouched "Coffee Can" engine, they pair value with quality, and

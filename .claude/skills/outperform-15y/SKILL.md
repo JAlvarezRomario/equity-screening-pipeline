@@ -32,7 +32,8 @@ columns. Read it before the first ticker of a session.
 - **Strictly price-free until the reveal.** Yahoo is read **only through `dossier.py`** (it prints the live share
   count, splits and report dates and nothing priced). Never call `yfinance` yourself (`.info`, `fast_info`, quote
   pages all carry the price and market cap). Never search for share price, market cap, valuation multiples, P/E,
-  analyst targets or stock performance; phrase searches toward company releases and reports (for example,
+  analyst targets, consensus earnings or revenue forecasts (price-free, but they anchor the cases, and Dreman found
+  59% of them off by 15% or more) or stock performance; phrase searches toward company releases and reports (for example,
   `<company> annual report 2026 results`). If `sp500.json` is more than 3 months old, make **one** search for the
   S&P 500's trailing P/E and dividend yield and update the file (see its `refresh` field).
 - **Price-blind until the appraisal is written.** Before the reveal step, do not read `currentPrice`, `marketCap`,
@@ -131,7 +132,10 @@ All commands run from the project root.
    - `forensic`: fail on any of these: a Data_Suspect that touches owner earnings; Beneish above −1.78 *with* a
      receivables or margin cause visible in the statements; Altman Z in distress together with a debt wall; FCF
      conversion below 0.6 over the record without a growth-inventory reason; net debt / EBIT above 6; a failed
-     earnings check whose topics show that the earnings are *not real*. A check that fails because consolidation
+     earnings check whose topics show that the earnings are *not real*. Read the dossier's "Earnings quality" block
+     first: material charges booked as unusual in most years are operating costs (their average comes off the start;
+     not a fail by itself); a pension deficit counts as debt; name any change in depreciation lives or inventory
+     method that lifted recent earnings. A check that fails because consolidation
      *understates* the parent's earnings is not a forensic fail; it is a reason for the NAV lens. Use judgement where
      the numbers have an innocent cause (for example, accruals in a fast grower).
    - `business`: is the moat durable for 15 years? This covers AI and disruption, regulation, and dependence on one
@@ -144,7 +148,8 @@ All commands run from the project root.
      acquisitions at a proven ROIIC). A single product cycle caps `g6_10` and `g11_15` near the economy's rate.
      Weigh the **Long dividend record** (payment-level unbroken years, recession falls in
      2009/2020/2015, recent cuts) when present as a 15–20 year stress test. Is capital allocated per share? Look at the share count path, buybacks against
-     dilution, and acquisitions measured by ROIC excluding goodwill against ROIC.
+     dilution (buybacks that leave the count flat only offset stock pay; the "Earnings quality" block marks them),
+     and acquisitions measured by ROIC excluding goodwill against ROIC.
      **Owner alignment** (Dec 12, 2026; `references/base-rates.md`): say who controls the company (founder-led, a
      first- or second-generation family, a later generation, a parent or the state, widely held) and their stake
      (the dossier's "Held by insiders", which also counts a parent's block); whether votes and cash flows are aligned
@@ -190,6 +195,9 @@ All commands run from the project root.
        record shows must name its source: pricing power, asset-light growth, negative working capital, or a runway.
      - `exit_multiple`: price / owner earnings in year 15. Use 10–12 for slow growers and at most 14–15 for durable,
        high-ROIC compounders; it is never higher because today's multiple looks high (you do not know it).
+       `returns.py check` prints the multiple each case's years 11–15 justify, (1 − g/ROIC)(1 + g) / (9% − g) on
+       the record's ROIC faded halfway to the median, and warns above 1.25x it or when `g11_15` reaches 9%. Argue the
+       exit against that figure; a warned exit needs a named reason in `lens_notes`, or comes down.
      - A base `g1_5` whose **real** rate (nominal `g1_5` less home inflation) sits above the peers' P90 of per-share
        growth (`peer_growth_p90_pct_real` in the dossier's JSON, which is real, US-terms, R²-shrunk) needs a stated
        runway in `lens_notes`; so does a base that stays above the peers' P50 for all 15 years.
@@ -215,10 +223,13 @@ All commands run from the project root.
      - Start at the book check's going-concern NAV, or at reported book if it does not pass. The bear case starts at
        reported book or lower (`nav_ps0_usd` per case).
    - Optionally `oe_ps0_usd` or `nav_ps0_usd` per case, when the bear case should start lower.
-   - **Ruin** (`p_ruin_15y`, `ruin_recovery`; Dec 12, 2026): the chance over 15 years that the holder loses the
-     business (bankruptcy, expropriation, capital controls, a VIE or fraud, a take-private far below value), and the
-     share of the price then recovered. Start from the dossier's suggestion (`p_ruin_15y_suggested`: the balance
-     sheet's credit grade plus a state risk) and move it for what the reports show. Give the reason in `risks`. The
+   - **Ruin** (`p_ruin_15y`, `ruin_recovery_ps_usd`; Dec 12–13, 2026): the chance over 15 years that the holder
+     loses the business (bankruptcy, expropriation, capital controls, a VIE or fraud, a take-private far below value),
+     and the USD per share then recovered, from the assets, not the price: start from the dossier's
+     `ruin_recovery_ps_usd_suggested` (0.67x net current assets, else 0.33x tangible book) and use 0 for a VIE, fraud
+     or expropriation; the reveal caps it at the price. (`ruin_recovery`, a share of the price, is the older form,
+     kept for locked appraisals.) Start `p_ruin_15y` from the dossier's suggestion (`p_ruin_15y_suggested`: the
+     balance sheet's credit grade plus a state risk) and move it for what the reports show. Give the reason in `risks`. The
      cases stay conditional on survival; only the simulation draws ruin, so P(beat) carries it.
    - Shared fields: `fx_drift_pct` (the dossier's relative-PPP suggestion, which uses recent inflation; for 15 years,
      usually halve it and keep it within ±2 for developed currencies unless there is a reason), `fx_drift_sd_pct`
@@ -230,7 +241,7 @@ All commands run from the project root.
    ```json
    {"ticker": "T", "set": "benchmark", "written_at": "<ISO time>", "primary_lens": "both",
     "fx_drift_pct": 0.0, "fx_drift_sd_pct": 1.0, "wht_pct": 25, "us_inflation_pct": 3.6,
-    "p_ruin_15y": 0.05, "ruin_recovery": 0.2,
+    "p_ruin_15y": 0.05, "ruin_recovery_ps_usd": 2.4,
     "oe_ps0_usd": 1.65,
     "cases": {"bear": {"g1_5": 0, "g6_10": 1, "g11_15": 1, "payout": 0.5, "buyback": 0.2, "exit_multiple": 9},
               "base": {"g1_5": 4, "g6_10": 3, "g11_15": 2.5, "payout": 0.4, "buyback": 0.2, "exit_multiple": 12},
@@ -245,11 +256,13 @@ All commands run from the project root.
     "lens_notes": "why this primary lens; the source of each start figure",
     "cycle_notes": "step 2b: growth capex, where the cycle stands, capacity, the next 15 years, the start chosen",
     "thesis": "two or three sentences", "risks": ["...", "..."],
-    "watch_signals": ["2-4 figures to re-check in each annual report"]}
+    "watch_signals": ["2-4: figure, threshold, and the reason it would mean (analytical error / deterioration)"]}
    ```
    `thesis`: plain words, no superlatives ("premier", "fortress", "category-killer"); its first sentence says what
    earns the return (growth, the payout, or the exit). `watch_signals`: the memo's "What would break the thesis",
-   each a figure to look for in the next reports; the candidates file shows them. Leave out `nav` for an operating
+   each a figure to look for in the next reports, with the threshold that breaks it and which of Fisher's reasons to
+   sell it would be (the appraisal was wrong, or the business deteriorated), for example "gross margin below 38% two
+   years running: deterioration"; the candidates file shows them. Leave out `nav` for an operating
    company. For a pure NAV appraisal, leave out `oe_ps0_usd` and `cases` and set
    `primary_lens` to `nav`. Then run
    `uv run python .claude/skills/outperform-15y/scripts/returns.py check output/analyses/.work/<T>_appraisal.json`
@@ -351,6 +364,6 @@ Owner alignment: <who controls, the stake, aligned or a wedge, related parties; 
 ## Assumptions (the appraisal's tables) and why
 ## Returns (per lens: table, probabilities and the shrunk one, max buy price, exit sensitivity, the growth the price asks for; ruin and its reason)
 ## Cross-check with the pipeline (where this analysis relies on it, and where it extends or differs: AI passes by OE/sh, ROIC, surplus/sh and growth; peers' multiples today against the exit chosen; Value rank, lists and thematic flags; what complementary evidence filled pipeline gaps)
-## What would break the thesis (the 2–4 signals to re-check each annual report)
+## What would break the thesis (the 2–4 signals to re-check each annual report: figure, threshold, error or deterioration)
 ## After the reveal (not blind), only if anything was worked out after the price was seen
 ```

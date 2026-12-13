@@ -1,6 +1,7 @@
 """The skill's arithmetic: `uv run pytest .claude/skills/outperform-15y/tests -q`."""
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -230,6 +231,39 @@ def test_ruin_lowers_p_beat():
     risky = returns.simulate(_app(p_ruin_15y=0.2), sp, 8.0, 4.0, n=3000)
     assert safe["p_edge"] - risky["p_edge"] == pytest.approx(0.2 * safe["p_edge"], abs=0.05)
     assert any("p_ruin_15y" in b for b in returns.validate(_app(p_ruin_15y=0.9)))
+
+
+def test_implied_exit_known_values():
+    case = lambda g: {"g11_15": g}  # noqa: E731
+    assert returns.implied_exit(case(0.0), 15.0) == pytest.approx(1 / 0.09)  # flat: nothing to reinvest
+    assert returns.implied_exit(case(3.0), 15.0) == pytest.approx(0.8 * 1.03 / 0.06)
+    assert returns.implied_exit(case(1.0), 10.0, fx_drift_pct=1.0) == pytest.approx(0.8 * 1.02 / 0.07)  # USD terms
+    assert returns.faded_roic({"Incremental_ROIC": 100.0, "ROIC_Ex_Goodwill": 30.0}) == pytest.approx(20.0)
+    assert math.isnan(returns.implied_exit(case(9.5), 20.0))  # g >= r: no finite multiple
+    assert math.isnan(returns.implied_exit(case(5.0), 4.0))  # growth eats all the cash
+    assert math.isnan(returns.faded_roic({}))
+
+
+def test_exit_warnings():
+    app = _app()  # 5% late growth, exit 15x; a 30% record fades to 20%: (1 - .25) x 1.05 / .04 = 19.7x
+    assert returns.exit_warnings(app, {"ROIC_Ex_Goodwill": 30.0}) == []
+    assert len(returns.exit_warnings(app, {"ROIC_Ex_Goodwill": 7.0})) == 3  # fades to 8.5%: 10.8x, x 1.25 < 15
+    hot = _app()
+    hot["cases"]["bull"]["g11_15"] = 9.0
+    assert any("Malone" in w for w in returns.exit_warnings(hot, {"ROIC_Ex_Goodwill": 30.0}))
+    assert returns.exit_warnings(app, {}) == []
+
+
+def test_ruin_recovery_per_share():
+    assert returns.ruin_cash(_app(ruin_recovery=0.3), 10.0) == pytest.approx(3.0)  # the old fraction, unchanged
+    assert returns.ruin_cash(_app(ruin_recovery_ps_usd=2.0), 10.0) == pytest.approx(2.0)
+    assert returns.ruin_cash(_app(ruin_recovery_ps_usd=25.0), 10.0) == pytest.approx(10.0)  # capped at the price
+    assert returns.ruin_cash(_app(ruin_recovery=0.3, ruin_recovery_ps_usd=1.0), 10.0) == pytest.approx(1.0)
+    assert any("ruin_recovery_ps_usd" in b for b in returns.validate(_app(ruin_recovery_ps_usd=-1.0)))
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    bare = returns.simulate(_app(p_ruin_15y=0.3), sp, 8.0, 4.0, n=2000)
+    backed = returns.simulate(_app(p_ruin_15y=0.3, ruin_recovery_ps_usd=8.0), sp, 8.0, 4.0, n=2000)
+    assert backed["p_beat"] > bare["p_beat"]
 
 
 def test_correlated_exits_narrow_the_difference(monkeypatch):

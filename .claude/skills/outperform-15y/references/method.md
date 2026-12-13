@@ -201,6 +201,32 @@ g / (1 − payout − buyback). `returns.py check` prints it against the record'
 `ROIC_Ex_Goodwill` and warns above 1.25x the better of the two. It is a warning, not a gate: pricing power,
 asset-light growth and negative working capital grow without retained cash, and the memo must say which applies.
 
+## The exit multiple from the year-15 economics (Dec 13, 2026)
+The exit was free judgement inside bands (10–12 for slow growers, 14–15 at most for compounders), and it was the blind
+number that tracked the hidden price most (partial correlation 0.51). A year-15 buyer pays for the cash a holder can
+take out, growing at g, at a normal required return (Williams's present worth; Graham's 8.5 + 2g is the rough form):
+P/OE = (1 − g/ROIC)(1 + g) / (r − g). Owner earnings here are before growth reinvestment, so 1 − g/ROIC is the share
+that can be paid out. `returns.implied_exit` uses r = 9% (a long-run nominal equity return, not today's index
+multiple), g = `g11_15` plus the FX drift, and the record's `ROIC_Ex_Goodwill` keeping half its spread over a 10%
+median (base-rates.md: ROIC fades slowly). At those inputs the bands come back: flat earnings 11x, 2% on 10% ROIC
+11.7x, 3% on a 20% record 13.7x, 4% on a 30% record 16.6x. `check` warns above 1.25x the implied multiple, and when
+`g11_15` reaches r (Malone's infinite value, which Marks ties to the Nifty Fifty). It is a warning, like the funding
+check: a ROIC that will not fade or a runway past year 15 is a named reason. On Dec 13, 2026 it warned on 7 of 295
+stored appraisals, all but one in the bull case (AER's base: 10x against 3.1x on a 7% faded ROIC; AMZN, CSU.TO and
+MEDP bull cases growing 9–10% in years 11–15). The written bands mostly agree with the economics. The NAV lens has no such
+check yet (its exit is P/NAV, justified by ROE − g over r − g; the record holds no ROE series in the check's inputs).
+
+## Asset backing and earnings quality (Dec 13, 2026)
+- **Ruin recovery per share.** `ruin_recovery` was a share of the price, written blind; but what a holder recovers
+  is set by the assets, so that fraction hid a price assumption. `ruin_recovery_ps_usd` is a liquidation value per
+  share; `returns.ruin_cash` caps it at the price paid. The dossier suggests 0.67x net current asset value (Graham's
+  NCAV: current assets less all liabilities and preferred stock, plant at nothing), else 0.33x tangible book (NAV
+  models: tangible book only). The reveal shows price / NCAV and price / tangible book beside the other signals.
+- **Earnings quality.** The dossier's block reads the annual record: charges booked as unusual in at least 3 years,
+  each at least 0.5% of that year's revenue, are operating costs (the Tyco pattern; their average comes off the
+  start); gross buybacks of 15% or more of owner earnings with a share count that did not fall by 1% only offset
+  dilution; balance-sheet pension obligations count as debt.
+
 ## Ruin (Dec 12, 2026)
 The bear case is a P10 of a business that survives. Over 15 years some do not: a default, an expropriation, capital
 controls, a contract structure (VIE) that fails, a fraud, a take-private far below value. `p_ruin_15y` is that

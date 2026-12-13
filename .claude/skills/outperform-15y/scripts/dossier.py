@@ -410,6 +410,81 @@ def book_record(row: pd.Series) -> list[str]:
     return out
 
 
+ANNUAL = ("Y4", "Y3", "Y2", "Y1", "Y0")
+NCAV_RECOVERY = 0.67  # Graham's two-thirds of net current assets: what a liquidation of the current assets yields
+TANGIBLE_RECOVERY = 0.33  # else a third of tangible book: plant sells far below its carrying value
+RECURRING_CHARGES = 3  # years of 5 with charges booked as unusual: they are operating costs (Tyco)
+CHARGE_MATERIAL = 0.005  # a charge counts from 0.5% of that year's revenue
+
+
+def _latest(row: pd.Series, concept: str) -> float:
+    """The newest balance-sheet figure: TTM when stored, else Y0."""
+    for p in ("TTM", "Y0"):
+        v = _num(row.get(f"{concept}_{p}"))
+        if not math.isnan(v):
+            return v
+    return math.nan
+
+
+def asset_backing(row: pd.Series, shares_m: float) -> dict[str, float]:
+    """Price-free asset anchors per share in USD (Dec 13, 2026, after the IRR framework's Graham screens): net current
+    asset value (current assets less all liabilities and preferred stock, plant counted at nothing), tangible book, and
+    the suggested liquidation value for `ruin_recovery_ps_usd`. What a holder recovers in a ruin is set by the assets,
+    not by the price, so the recovery is written per share and the reveal turns it into a share of the price."""
+    if not shares_m > 0:
+        return {"ncav_ps": math.nan, "tangible_ps": math.nan, "recovery_ps": math.nan}
+    ca, tl = _latest(row, "Current Assets"), _latest(row, "Total Liabilities Net Minority Interest")
+    pref = _latest(row, "Preferred Stock")
+    pref = 0.0 if math.isnan(pref) else abs(pref)
+    ncav = (ca - tl - pref) / 1e6 / shares_m if not (math.isnan(ca) or math.isnan(tl)) else math.nan
+    tb = _latest(row, "Tangible Book Value") / 1e6 / shares_m
+    if row.get("Business_Model") in NAV_MODELS:  # no current/non-current split worth the name: tangible book only
+        ncav = math.nan
+    if ncav > 0:
+        rec = NCAV_RECOVERY * ncav
+    elif tb > 0:
+        rec = TANGIBLE_RECOVERY * tb
+    else:
+        rec = 0.0
+    return {"ncav_ps": ncav, "tangible_ps": tb, "recovery_ps": round(rec, 4)}
+
+
+def earnings_quality_block(row: pd.Series, shares_m: float) -> list[str]:
+    """Audits the IRR framework names (Buffett's letters, the Tyco and Trane cases; Dec 13, 2026), price-free: charges
+    booked as unusual year after year, buybacks that only offset dilution, and pension obligations that act as debt."""
+    out = ["", "## Earnings quality (annual record, $m; price-free)"]
+    unusual = {p: _num(row.get(f"Total Unusual Items_{p}")) for p in ANNUAL}
+    shown = {p: v for p, v in unusual.items() if not math.isnan(v)}
+    if shown:
+        rev = {p: _num(row.get(f"Total Revenue_{p}")) for p in shown}
+        charges = [v for p, v in shown.items() if v < 0 and not (rev[p] > 0 and -v < CHARGE_MATERIAL * rev[p])]
+        out.append("- Unusual items by year: " + ", ".join(f"{p} {v / 1e6:,.1f}" for p, v in shown.items()))
+        if len(charges) >= RECURRING_CHARGES:
+            avg = sum(charges) / len(shown) / 1e6
+            ps = f" (${avg / shares_m:.4g}/share)" if shares_m > 0 else ""
+            out.append(f"  - **Material charges in {len(charges)} of {len(shown)} years**: treat them as operating costs; their "
+                       f"average over the record, {avg:,.1f} $m a year{ps}, comes off the start (say so in `lens_notes`)")  # fmt: skip
+    rep = [abs(_num(row.get(f"Repurchase Of Capital Stock_{p}"))) for p in ANNUAL]
+    oe = [_num(row.get(f"Owner_Earnings_{p}")) for p in ANNUAL]
+    pairs = [(r, o) for r, o in zip(rep, oe, strict=True) if not (math.isnan(r) or math.isnan(o))]
+    counts = [c for c in (_num(row.get(f"Ordinary Shares Number_{p}")) for p in ANNUAL) if c > 0]
+    s_old, s_new = (counts[0], counts[-1]) if len(counts) >= 2 else (math.nan, math.nan)
+    if pairs and sum(o for _, o in pairs) > 0:
+        spent = sum(r for r, _ in pairs) / sum(o for _, o in pairs)
+        change = (s_new / s_old - 1) * 100 if s_old > 0 and s_new > 0 else math.nan
+        out.append(f"- Gross buybacks / owner earnings over the record: {spent:.0%}; share count over the record: "
+                   f"{_fmt(change, '+.1f', '%')}")  # fmt: skip
+        if spent >= 0.15 and not math.isnan(change) and change > -1.0:
+            out.append("  - **Buybacks without a falling count**: the spend offsets stock pay or issuance; it is not a "
+                       "return to holders (business gate, capital allocation)")  # fmt: skip
+    pension = _latest(row, "Non Current Pension And Other Postretirement Benefit Plans")
+    if pension > 0:
+        ps = f" (${pension / 1e6 / shares_m:.4g}/share)" if shares_m > 0 else ""
+        out.append(f"- Pension and retiree obligations on the balance sheet: {pension / 1e6:,.0f} $m{ps}: debt-like; "
+                   "check the assumed return on plan assets in the report")  # fmt: skip
+    return out if len(out) > 2 else []
+
+
 def nav_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float]:
     """The net-asset side, every figure with its source; returns the lines and the suggested NAV per share."""
     lines = ["", "## Net asset value (the NAV lens)", *book_record(row),
@@ -786,7 +861,9 @@ def dossier(
     ppp = ((1 + pu / 100) / (1 + pl / 100) - 1) * 100 if not (math.isnan(pl) or math.isnan(pu)) else math.nan
     fx_sd = fx_drift_sd(row.get("financialCurrency"), spread, ppp)
     ruin_p, ruin_why = ruin_prior(row, spread)
-    name = row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
+    backing = asset_backing(row, shares_m)
+    quality_lines = earnings_quality_block(row, shares_m)
+    name =row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
     excess_m = _num(row.get("Excess_Cash")) / 1e6
     excess_ps = excess_m / shares_m if shares_m > 0 and excess_m > 0 else 0.0
     no_surplus_model = row.get("Business_Model") in NAV_MODELS or f["lender"]
@@ -821,9 +898,13 @@ def dossier(
              f"- Sovereign spread over the US: {spread:.2f}% (added to the reveal's bar and bear floor)",
              f"- Suggested FX drift uncertainty (`fx_drift_sd_pct`, sd of the 15-year average drift): {fx_sd:g} points",
              f"- Suggested ruin over 15 years (`p_ruin_15y`, a starting point to judge): {ruin_p:.0%} ({ruin_why})",
+             f"- Asset backing per share: net current assets (Graham's NCAV, plant at nothing) ${_fmt(backing['ncav_ps'], '.4g')}; "
+             f"tangible book ${_fmt(backing['tangible_ps'], '.4g')}; suggested recovery in a ruin "
+             f"(`ruin_recovery_ps_usd`: {NCAV_RECOVERY:g}x NCAV, else {TANGIBLE_RECOVERY:g}x tangible book; 0 for a VIE, "
+             f"fraud or expropriation) ${backing['recovery_ps']:.4g}",
              f"- Inflation: home {_fmt(pl, '.1f')}%, US {_fmt(pu, '.1f')}%; relative-PPP drift of the home currency "
              f"against the dollar: {_fmt(ppp, '+.2f')}% a year (recent inflation; judge the 15-year figure)",
-             "", "## Owner earnings per share, record", *per_share_record(row), *q_lines, *cycle_lines, *nav_lines, *div_lines,
+             "", "## Owner earnings per share, record", *per_share_record(row), *q_lines, *cycle_lines, *nav_lines, *div_lines, *quality_lines,
              "", "## Forensic gates", *[f"- {lab}: {_fmt(_num(row.get(c)), s, suf)}" for lab, c, s, suf in GATES]]  # fmt: skip
     if row.get("Distress") == True:  # noqa: E712
         lines.append("- **Distress flag set**")
@@ -854,6 +935,11 @@ def dossier(
                 "ppp_drift_suggested_pct": round(ppp, 2) if not math.isnan(ppp) else None,
                 "fx_drift_sd_pct_suggested": fx_sd,
                 "p_ruin_15y_suggested": ruin_p,
+                "ruin_recovery_ps_usd_suggested": backing["recovery_ps"],
+                "ncav_ps_usd": round(backing["ncav_ps"], 4) if backing["ncav_ps"] == backing["ncav_ps"] else None,
+                "tangible_book_ps_usd": round(backing["tangible_ps"], 4)
+                if backing["tangible_ps"] == backing["tangible_ps"]
+                else None,
                 "sovereign_spread_pct": spread,
                 "oe_ps0_usd_suggested": round(normal_m / shares_m, 6)
                 if shares_m > 0 and normal_m == normal_m

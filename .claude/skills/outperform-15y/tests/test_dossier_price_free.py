@@ -312,3 +312,31 @@ def test_anonymous_sheet_hides_name_ticker_size_and_price(monkeypatch, tmp_path)
     for banned in ("ACME", "Acme", "Widgets Corp", "1,111,111", "777,777", "2024-06-30", "toll road", *SENTINELS):
         assert banned not in text, banned
     assert "A rival wins" not in text  # no report text, only the risk marks
+
+
+def _balance_row() -> pd.Series:
+    row = {"Ticker": "AAA", "Business_Model": "industrial", "currentPrice": 987654.321, "marketCap": 123456e9,
+           "Current Assets_Y0": 500e6, "Total Liabilities Net Minority Interest_Y0": 300e6, "Preferred Stock_Y0": 20e6,
+           "Tangible Book Value_Y0": 400e6, "Ordinary Shares Number_Y4": 100e6, "Ordinary Shares Number_Y0": 100e6,
+           "Non Current Pension And Other Postretirement Benefit Plans_Y0": 50e6}  # fmt: skip
+    for i, p in enumerate(("Y4", "Y3", "Y2", "Y1", "Y0")):
+        row[f"Total Unusual Items_{p}"] = -10e6 if i != 2 else 5e6
+        row[f"Repurchase Of Capital Stock_{p}"] = -30e6
+        row[f"Owner_Earnings_{p}"] = 100e6
+    return pd.Series(row)
+
+
+def test_asset_backing_and_recovery():
+    b = dossier.asset_backing(_balance_row(), 100.0)
+    assert b["ncav_ps"] == pytest.approx(1.8) and b["tangible_ps"] == pytest.approx(4.0)
+    assert b["recovery_ps"] == pytest.approx(round(dossier.NCAV_RECOVERY * 1.8, 4))
+    bank = dossier.asset_backing(pd.Series({**_balance_row(), "Business_Model": "bank"}), 100.0)
+    assert bank["recovery_ps"] == pytest.approx(dossier.TANGIBLE_RECOVERY * 4.0)
+
+
+def test_earnings_quality_block_price_free():
+    text = "\n".join(dossier.earnings_quality_block(_balance_row(), 100.0))
+    assert "Material charges in 4 of 5 years" in text
+    assert "Buybacks without a falling count" in text and "Pension" in text
+    for s in ("987654", "123456"):
+        assert s not in text
