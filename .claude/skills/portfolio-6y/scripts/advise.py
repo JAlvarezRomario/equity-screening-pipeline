@@ -61,6 +61,9 @@ SECTOR_CAP = 25.0  # % a buy may not take a sector above (Klarman: diversify acr
 COUNTRY_CAP = 35.0  # % a buy may not take a country above (China and Hong Kong count as one)
 TIE_BAND_PTS = 1.0  # new-money P50 points within which buys are treated as equal (then chosen by P10)
 ALLOC_STEP = 0.25  # %: the round size in which tied names are filled
+# A switch may lower the portfolio's simulated P10 by at most this: the P10 of 3000 draws, and the difference of two
+# portfolios' P10 on the same draws, have a standard error of about 0.16 points; "no worse" within it is noise.
+PORT_P10_TOL = 0.25
 FLAT_BAR_PTS = 1.5  # points a switch must still add with no multiple moving (half the switch bar)
 TRADE_COST_PCT = 1.0  # % of each side traded: the broker's fee, 1% to buy and 1% to sell (user, Dec 13, 2026)
 MAX_SELLS = 2  # at most this many sales (and trims) per review (user, Dec 13, 2026)
@@ -458,7 +461,7 @@ def decide(
                     bought[x] = bought.get(x, 0.0) + a
                 after = port_p10({**w, t: 0.0}, bought)
                 if after is not None:
-                    if after < before - EPS:
+                    if after < before - PORT_P10_TOL:
                         continue
                     port = (before, after)
             out.append((adv * w[t], adv, h, plan, p50, p10, flat, port))  # worth: the edge times the money moved
@@ -728,13 +731,15 @@ def print_option(title: str, res: dict, by: dict) -> None:
 # ---------------------------------------------------------------- main
 
 
-def _factors(ticker: str) -> dict:
-    """The keyword arguments that place a name on the run's shared factors: its sector and its country group."""
+def _factors(ticker: str, currency: str | None) -> dict:
+    """The keyword arguments that place a name on the run's shared factors: its sector, its country group and its
+    trading currency (the reveal's)."""
     m = sector_country().get(ticker, {})
     return {
         "key": ticker,
         "sector": m.get("sector"),
         "country": country_group(m["country"]) if m.get("country") else None,
+        "currency": currency,
     }
 
 
@@ -745,7 +750,7 @@ def build_holding(row: dict, ticker: str, hist: dict, offline: bool, today: date
         sys.exit(f"{row['symbol']} -> {ticker}: no outperform-15y appraisal and reveal; appraise it first.")
     app, rev = loaded
     price, src = price_of(ticker, rev, offline)
-    x = horizon.assess(app, price, row["gain"], shocks=shocks, **_factors(ticker))
+    x = horizon.assess(app, price, row["gain"], shocks=shocks, **_factors(ticker, rev.get("currency")))
     gov = x["lenses"][x["governing"]]
     h = hist.get(ticker, {})
     d = shrink_pts(rev, x["governing"])
@@ -782,7 +787,7 @@ def build_universe(held: set[str], hist: dict, offline: bool, today: datetime, l
     out = []
     for _, t, app, rev, r in pre[:live_top]:
         price, src = price_of(t, rev, offline)
-        x = horizon.assess(app, price, 0.0, shocks=shocks, **_factors(t))
+        x = horizon.assess(app, price, 0.0, shocks=shocks, **_factors(t, rev.get("currency")))
         d = shrink_pts(rev, x["governing"])
         out.append({"ticker": t, "name": r.get("name", ""), "gain": 0.0, "verdict": r.get("verdict"),
                     "draws_new": x["draws_new"] + d, "draws_hold": x["draws_new"] + d,
@@ -843,7 +848,7 @@ def main() -> None:
     record = {"run_at": today.isoformat(timespec="seconds"), "input": str(a.input), "cash": cash,
               "settings": {"tax": horizon.TAX_PCT, "wht_credit_max": horizon.WHT_CREDIT_MAX,
                            "switch_bar": SWITCH_BAR_PTS, "max_weight": MAX_WEIGHT, "min_weight": MIN_WEIGHT,
-                           "tie_band": TIE_BAND_PTS, "flat_bar": FLAT_BAR_PTS, "trade_cost": TRADE_COST_PCT,
+                           "tie_band": TIE_BAND_PTS, "flat_bar": FLAT_BAR_PTS, "port_p10_tol": PORT_P10_TOL, "trade_cost": TRADE_COST_PCT,
                            "min_trade": MIN_TRADE_PCT, "sector_cap": SECTOR_CAP, "country_cap": COUNTRY_CAP,
                            "max_sells": MAX_SELLS, "max_buys": MAX_BUYS,
                            "years": horizon.YEARS, "offline": a.offline},

@@ -256,3 +256,16 @@ def test_switch_must_not_lower_the_portfolio_p10():
     assert other["after"]["method"] == "portfolio"
     assert other["after"]["p10"] >= other["before"]["p10"]
     assert other["after"]["p10"] > other["after"]["weighted_p10"]  # the credit for spreading the money
+
+
+def test_portfolio_p10_tolerance(monkeypatch):
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    f = rng.standard_normal(3000)
+    base = [_drawn(f"H{i}", 10, 30 + 8 * f, new=0 * f) for i in range(9)]
+    a = _drawn("A", 10, 6 + 8 * rng.standard_normal(3000))
+    uni = [_drawn("N", 0, 12 + 8 * f)]
+    assert advise.decide([a] + base, 0.0, uni)["actions"]["A"][0] == "HOLD"
+    monkeypatch.setattr(advise, "PORT_P10_TOL", 5.0)  # a drop within the tolerance is noise, not a reason to hold
+    assert advise.decide([a] + base, 0.0, uni)["actions"]["A"][0] == "SELL (switch)"

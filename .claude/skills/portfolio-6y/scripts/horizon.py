@@ -16,8 +16,13 @@ locked reveals must stay reproducible); this module only cuts its stream at year
   reorder them.
 - The portfolio is simulated as a whole (Dec 13, 2026): every name is drawn on shared factors (`Shocks`), so the
   portfolio's own P10 gives credit for spreading the money, and only as much as the names are not alike. Each name's
-  own distribution is the same as in the 15-year engine; only how names move together is added (`ECON_RHO`,
-  `SECTOR_RHO`; the exit multiples share the engine's market factor `EXIT_RHO`; one FX draw per country).
+  own distribution is the same as in the 15-year engine; only how names move together is added: the business on the
+  world, its sector and its country (`WORLD_RHO`, `SECTOR_RHO`, `COUNTRY_RHO`), the exit multiples on the engine's
+  market factor (`EXIT_RHO`), the FX drift on its currency and the dollar (`USD_RHO`), ruin on the world
+  (`RUIN_RHO`, a Gaussian copula: each name's chance of ruin unchanged, ruins bunched in bad draws).
+- Two approximations, both small at P10: a name's IRR becomes wealth as (1 + IRR)^6, as if its dividends were
+  reinvested at its own return; and a loss is credited at the tax rate in every draw, even where the whole portfolio
+  loses (German losses carry forward: the credit comes, but later).
 
 The two rates are the investor's own and private: they are read from `settings.local.json` in the skill's folder
 (gitignored; `{"tax_pct": ..., "wht_credit_max": ...}`). Without it the placeholders below apply, and `advise.py`
@@ -55,40 +60,64 @@ YEARS = 6
 MODES = ("drift", "entry", "exit")
 SIM_N = 3000
 # How the businesses move together (user, Dec 13, 2026; a judgement, one yardstick for every name, never fitted to
-# returns): each name's business draw is ECON_RHO x the economy + SECTOR_RHO x its sector + the rest its own. Any two
-# names then correlate 0.25, two of one sector 0.5: a recession reaches every business, a sector's cycle its own
-# names harder. Ruin stays each name's own.
-ECON_RHO = 0.5
-SECTOR_RHO = 0.5
+# returns): each name's business draw is 0.4 x the world + 0.4 x its sector + 0.4 x its country + the rest its own
+# (a loading not known goes to its own part). Two names then correlate 0.16 sharing nothing, 0.32 sharing a sector or
+# a country, 0.48 sharing both: a recession reaches every business, a sector's cycle and a country's economy, policy
+# and politics their own names harder. The 6-year IRRs come out less correlated than the draws (each name's own
+# spread of outcomes, ruin and FX add to it).
+WORLD_RHO = 0.4
+SECTOR_RHO = 0.4
+COUNTRY_RHO = 0.4
+# A currency's 6-year drift against the dollar: half the dollar's own cycle, which moves every currency, half its own.
+USD_RHO = 0.5
+PEGS = {"DKK": "EUR", "HKD": "USD"}  # pegged currencies draw their anchor's FX
+# Ruin is drawn on a Gaussian copula with the world factor: defaults bunch in bad economies. Each name's chance of
+# ruin stays the appraisal's; only which draws it falls in changes.
+RUIN_RHO = 0.5
 CASH_RATE_PCT = 2.0  # what idle cash earns before tax
 
 
+def _phi(z: float) -> float:
+    """The standard normal distribution function."""
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
 class Shocks:
-    """`n` draws of the factors names share, made once per run: the market factor of the exit multiples, the economy,
-    and (made when first asked for) one per sector and one FX draw per country. A name's own draws come from a
+    """`n` draws of the factors names share, made once per run: the market factor of the exit multiples, the world,
+    the dollar, and (made when first asked for) one per sector, country and currency. A name's own draws come from a
     generator seeded by its key, so they do not depend on which other names are in the run, and a name's hold and
     new-money figures rest on the same draws."""
 
     def __init__(self, n: int = SIM_N, seed: int = 0) -> None:
         self.n, self.seed = n, seed
         self.mkt = self._normals("market")
-        self.econ = self._normals("economy")
-        self._sector: dict[str, list[float]] = {}
-        self._fx: dict[str, list[float]] = {}
+        self.world = self._normals("world")
+        self.usd = self._normals("usd")
+        self._made: dict[str, list[float]] = {}
 
     def _normals(self, tag: str) -> list[float]:
         rng = random.Random(f"{self.seed}|{tag}")
         return [rng.gauss(0, 1) for _ in range(self.n)]
 
-    def sector(self, s: str) -> list[float]:
-        if s not in self._sector:
-            self._sector[s] = self._normals(f"sector|{s}")
-        return self._sector[s]
+    def _get(self, tag: str) -> list[float]:
+        if tag not in self._made:
+            self._made[tag] = self._normals(tag)
+        return self._made[tag]
 
-    def fx(self, country: str) -> list[float]:
-        if country not in self._fx:
-            self._fx[country] = self._normals(f"fx|{country}")
-        return self._fx[country]
+    def sector(self, s: str) -> list[float]:
+        return self._get(f"sector|{s}")
+
+    def country(self, c: str) -> list[float]:
+        return self._get(f"country|{c}")
+
+    def fx(self, currency: str) -> list[float]:
+        """The FX z of `currency` against the dollar: the dollar's cycle and the currency's own, standard normal."""
+        ccy = PEGS.get(currency, currency)
+        tag = f"fx|{ccy}"
+        if tag not in self._made:
+            own, w = self._normals(tag), math.sqrt(1 - USD_RHO**2)
+            self._made[tag] = [USD_RHO * u + w * o for u, o in zip(self.usd, own, strict=True)]
+        return self._made[tag]
 
     def own(self, key: str) -> random.Random:
         return random.Random(f"{self.seed}|name|{key}")
@@ -166,13 +195,14 @@ def case_irr_h(view: dict, name: str, price: float, gain_pct: float = 0.0, years
 
 
 def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | None = None, key: str = "",
-              sector: str | None = None, country: str | None = None, years: int = YEARS,
-              min_exit: float = 1.0) -> np.ndarray:  # fmt: skip
+              sector: str | None = None, country: str | None = None, currency: str | None = None,
+              years: int = YEARS, min_exit: float = 1.0) -> np.ndarray:  # fmt: skip
     """The after-tax IRRs, %, over `years`, one per draw of `shocks`, drawn as `returns.simulate` draws the stock: one
     z for all of a case's assumptions, the exit on the market factor too, the FX drift on its own z, ruin at a uniform
-    year. Here the business z is built on the shared factors (`ECON_RHO`, `SECTOR_RHO` when `sector` is known) and
-    the FX z is the country's: still a standard normal, so the name's own distribution is unchanged. `key` names the
-    name's own draws (its ticker)."""
+    year. Here the business z is built on the shared factors (world; `sector`, `country` when known), the FX z is
+    `currency`'s, and ruin falls where a copula on the world factor puts it: each still standard normal (ruin still at
+    the appraisal's odds), so the name's own figures move only as far as ruin now falls in its worse draws. The
+    recovery in a ruin is the engine's `returns.ruin_cash`. `key` names the name's own draws (its ticker)."""
     shocks = shocks or Shocks()
     c = view["cases"]
     cases = returns.CASES
@@ -181,20 +211,22 @@ def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | 
     basis = price / (1 + gain_pct / 100)
     kept = dividend_kept(view.get("wht_pct", 0.0))
     drift, drift_sd = view.get("fx_drift_pct", 0.0), returns._fx_sd(view)
-    p15, recovery = returns.ruin(view)
-    p_ruin = ruin_h(p15, years)
+    p_ruin = ruin_h(returns.ruin(view)[0], years)
+    left = returns.ruin_cash(view, paid)
     keys = returns.CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in cases) else ())
     w = math.sqrt(1 - returns.EXIT_RHO**2)
-    b = SECTOR_RHO if sector else 0.0
-    e_w = math.sqrt(max(1 - ECON_RHO**2 - b**2, 0.0))
     zs = shocks.sector(sector) if sector else None
-    zf = shocks.fx(country) if country else None
+    zc = shocks.country(country) if country else None
+    b, d = (SECTOR_RHO if zs else 0.0), (COUNTRY_RHO if zc else 0.0)
+    e_w = math.sqrt(max(1 - WORLD_RHO**2 - b**2 - d**2, 0.0))
+    zf = shocks.fx(currency) if currency else None
+    r_w = math.sqrt(1 - RUIN_RHO**2)
     rng = shocks.own(key)
     out = np.empty(shocks.n)
     for i in range(shocks.n):
         # the name's own draws, all taken every time so the stream never depends on a branch
-        e, f, u, uy = rng.gauss(0, 1), rng.gauss(0, 1), rng.random(), rng.random()
-        z1 = ECON_RHO * shocks.econ[i] + (b * zs[i] if zs else 0.0) + e_w * e
+        e, f, zr, uy = rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1), rng.random()
+        z1 = WORLD_RHO * shocks.world[i] + (b * zs[i] if zs else 0.0) + (d * zc[i] if zc else 0.0) + e_w * e
         s = {k: returns._draw(*(c[x].get(k, 0.0) for x in cases), z1) for k in keys}
         s["exit_multiple"] = max(returns._draw(*(c[x]["exit_multiple"] for x in cases),
                                                returns.EXIT_RHO * shocks.mkt[i] + w * z1), min_exit)  # fmt: skip
@@ -204,10 +236,9 @@ def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | 
         oe0 = max(returns._draw(*oe0s, z1), 1e-9)
         fx = drift + drift_sd * (zf[i] if zf else f) if drift_sd > 0 else drift
         divs, sale = flows_h(s, oe0, fx, paid, years)
-        if p_ruin > 0 and u < p_ruin:
+        if p_ruin > 0 and _phi(RUIN_RHO * shocks.world[i] + r_w * zr) < p_ruin:
             # ruin in a uniform year: dividends until then, the recovery (a taxed loss) that year, nothing after
             year = min(int(uy * years), years - 1)
-            left = recovery * paid
             cash = [d * kept for d in divs[:year]] + [left - TAX_PCT / 100 * (left + surplus - basis)]
             out[i] = returns.irr(paid, cash + [0.0] * (years - len(cash)))
             continue
@@ -268,7 +299,7 @@ def tax_on_sale(weight_pct: float, gain_pct: float, tax_pct: float = TAX_PCT) ->
 
 def assess(app: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, seed: int = 0,
            shocks: Shocks | None = None, key: str = "", sector: str | None = None,
-           country: str | None = None) -> dict:  # fmt: skip
+           country: str | None = None, currency: str | None = None) -> dict:  # fmt: skip
     """The holding's 6-year after-tax figures on each governing lens, and which lens governs (the lower P50, as the
     15-year skill takes the lower result). Each lens: case IRRs for the holder (`hold`, at `gain_pct`) and for new
     money (`new`), the simulated P10/P50/P90 of both, and the base case's rerating bounds. The governing lens's IRR
@@ -281,7 +312,7 @@ def assess(app: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, s
         if view is None or not view.get("oe_ps0_usd"):
             continue
         min_exit = 0.2 if name == "nav" else 1.0
-        sim = functools.partial(irr_draws, view, price, shocks=shocks, key=key, sector=sector, country=country,
+        sim = functools.partial(irr_draws, view, price, shocks=shocks, key=key, sector=sector, country=country, currency=currency,
                                 years=years, min_exit=min_exit)  # fmt: skip
         draws[name] = {"hold": sim(gain_pct), "new": sim(0.0)}
         lenses[name] = {

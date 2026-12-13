@@ -102,8 +102,8 @@ def test_trading_cost_lowers_the_switch():
     assert horizon.switch_irr(8.0, 0.0, cost_pct=0.3) < 8.0
 
 
-def _spread_app():
-    app = _app()
+def _spread_app(**over):
+    app = _app(**over)
     app["cases"]["bear"].update(g1_5=-2.0, g6_10=0.0, exit_multiple=9.0)
     app["cases"]["bull"].update(g1_5=10.0, g6_10=8.0, exit_multiple=18.0)
     return app
@@ -114,7 +114,7 @@ def test_shared_factors_leave_each_name_unchanged():
     app = _spread_app()
     alone = horizon.simulate_h(app, 15.0, n=2000)
     shared = horizon.quantiles(horizon.irr_draws(app, 15.0, shocks=horizon.Shocks(2000, seed=7), key="X",
-                                                 sector="Industrials", country="Japan"))  # fmt: skip
+                                                 sector="Industrials", country="Japan", currency="JPY"))  # fmt: skip
     for k in ("p10", "p50", "p90"):
         assert shared[k] == pytest.approx(alone[k], abs=0.6)
 
@@ -145,3 +145,49 @@ def test_portfolio_of_one_name_is_that_name():
     q = horizon.portfolio_q([(100.0, d)])
     assert q == pytest.approx(horizon.quantiles(d), abs=1e-6)
     assert horizon.portfolio_q([(50.0, d), (50.0, d * float("nan"))]) is None  # no figures: the caller falls back
+
+
+def test_one_country_gets_less_credit_than_two():
+    app, sh = _spread_app(), horizon.Shocks(2000)
+    one = horizon.irr_draws(app, 15.0, shocks=sh, key="X", sector="A", country="Japan")
+    home = horizon.irr_draws(app, 15.0, shocks=sh, key="Y", sector="B", country="Japan")
+    away = horizon.irr_draws(app, 15.0, shocks=sh, key="Z", sector="B", country="Canada")
+    p_home = horizon.portfolio_q([(50.0, one), (50.0, home)])["p10"]
+    p_away = horizon.portfolio_q([(50.0, one), (50.0, away)])["p10"]
+    assert p_home < p_away
+
+
+def test_fx_follows_the_currency_and_the_dollar():
+    import numpy as np
+
+    sh = horizon.Shocks(5000)
+    assert sh.fx("DKK") is sh.fx("EUR")  # a peg draws its anchor
+    rho = np.corrcoef(sh.fx("EUR"), sh.fx("JPY"))[0, 1]
+    assert rho == pytest.approx(horizon.USD_RHO**2, abs=0.05)  # two currencies share only the dollar's cycle
+    app = _spread_app(fx_drift_sd_pct=3.0)
+    fr = horizon.irr_draws(app, 15.0, shocks=sh, key="X", country="France", currency="EUR")
+    de = horizon.irr_draws(app, 15.0, shocks=sh, key="Y", country="Germany", currency="EUR")
+    se = horizon.irr_draws(app, 15.0, shocks=sh, key="Y", country="Germany", currency="SEK")
+    assert np.corrcoef(fr, de)[0, 1] > np.corrcoef(fr, se)[0, 1]  # the euro is one draw, whatever the country
+
+
+def test_ruin_keeps_its_odds_and_bunches():
+    import numpy as np
+
+    app, sh = _spread_app(p_ruin_15y=0.3, ruin_recovery=0.0), horizon.Shocks(10000)
+    safe = _spread_app()
+    hit = {}
+    for k in ("X", "Y"):
+        hit[k] = horizon.irr_draws(app, 15.0, shocks=sh, key=k) != horizon.irr_draws(safe, 15.0, shocks=sh, key=k)
+    p = horizon.ruin_h(0.3)
+    assert hit["X"].mean() == pytest.approx(p, abs=0.015)  # each name's chance of ruin is the appraisal's
+    assert (hit["X"] & hit["Y"]).mean() > 1.3 * p * p  # ruins come together in bad draws
+    assert np.isfinite(horizon.irr_draws(app, 15.0, shocks=sh, key="X")).all()
+
+
+def test_ruin_recovers_the_engines_cash():
+    sh = horizon.Shocks(2000)
+    bare = horizon.irr_draws(_spread_app(p_ruin_15y=0.5, ruin_recovery=0.0), 15.0, shocks=sh, key="X")
+    assets = horizon.irr_draws(_spread_app(p_ruin_15y=0.5, ruin_recovery=0.0, ruin_recovery_ps_usd=12.0), 15.0,
+                               shocks=sh, key="X")  # fmt: skip
+    assert assets.mean() > bare.mean()  # the liquidation value per share is recovered (returns.ruin_cash)

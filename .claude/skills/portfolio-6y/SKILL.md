@@ -20,7 +20,8 @@ Read it before the first run of a session.
 - A switch must add **at least 3 points a year** of after-tax 6-year P50, after the tax and trading cost paid today,
   and its P10 must be no worse. With no multiple moving in 6 years it must still add **1.5 points** (the timing of a
   rerating cannot be predicted; Dec 13, 2026, after the first live run). And the **portfolio's own simulated P10**
-  must be no worse after it (Dec 13, 2026): a switch that piles money into names that fall together is refused.
+  must be no worse after it, within **0.25 points** (the simulation's own noise; Dec 13, 2026): a switch that piles
+  money into names that fall together is refused.
 - **Broker fee 1% to buy and 1% to sell** (Dec 13, 2026): a switch pays both, cash put to work pays one. No net buy
   below 0.5%.
 - **At most 2 sales and 2 buys per review** (Dec 13, 2026). Trims count as sales. Sales go in this order: impaired
@@ -75,17 +76,26 @@ looks better than it is), so read that list as "close", not as advice.
 How the figures are made (`scripts/horizon.py`): each locked bear/base/bull case is run for 6 years, the sale priced
 on the 15-year engine's own path (today's multiple drifting to the appraiser's exit multiple, read at year 6), with
 the dividends and the gain taxed as above. P10/P50/P90 come from the same simulation as the 15-year skill, ruin
-scaled to 6 years. Every name's figures are moved by the reveal's winner's-curse correction (the shrunk 15-year base
+scaled to 6 years and its recovery the engine's (`returns.ruin_cash`: the liquidation value per share when the
+appraisal gives one). Every name's figures are moved by the reveal's winner's-curse correction (the shrunk 15-year base
 IRR less the unshrunk), so names picked as the best of many appraisals do not win on their noise. Figures are in USD;
 the path of the investor's own currency moves every name alike.
 
 The portfolio is simulated as a whole (Monte Carlo, Dec 13, 2026): every name is drawn on factors shared within the
 run (`horizon.Shocks`), and in each draw the wealth of every position is summed, so the P10/P50/P90 before and after
-are the portfolio's own and give credit for spreading the money only as far as the names are not alike. Each name's
-business draw is 0.5 x the economy + 0.5 x its sector (when known) + its own rest: any two names correlate 0.25, two
-of one sector 0.5 (`ECON_RHO`, `SECTOR_RHO`: a judgement, one yardstick, never fitted to returns). The exit multiples
-share the 15-year engine's market factor; names of one country share the FX draw; ruin is each name's own. Each
-name's own distribution is unchanged. The weighted P10 (no credit) is printed beside it.
+are the portfolio's own and give credit for spreading the money only as far as the names are not alike (constants in
+`horizon.py`; judgements, one yardstick, never fitted to returns; reviewed for soundness Dec 13, 2026):
+- **Business**: 0.4 x the world + 0.4 x its sector + 0.4 x its country (China and Hong Kong one) + its own rest. The
+  draws of two names correlate 0.16 sharing nothing, 0.32 sharing a sector or a country, 0.48 both; their 6-year
+  IRRs about 0.18, 0.30, 0.33 and 0.49.
+- **Exit multiples** share the 15-year engine's market factor.
+- **FX** is drawn per trading currency (pegs on their anchor: DKK as EUR, HKD as USD), half the dollar's own cycle.
+- **Ruin** keeps each appraisal's odds but bunches in bad worlds (a copula at 0.5).
+- Each name's own distribution is unchanged. The weighted P10 (no credit) is printed beside the portfolio's.
+- Two approximations: wealth is (1 + IRR)^6, as if dividends were reinvested at the name's own return; a loss is
+  credited at the tax rate even where the whole portfolio loses (rare: old gains cushion it).
+- Names within the 1-point tie band are ordered by their own P10, whose simulation noise is about 0.2 points: two
+  runs on new draws may pick a different one of near-equal names. They cannot be told apart.
 
 ## Steps
 1. **Input.** Write the pasted table to `output/analyses/portfolio/<YYYY-MM-DD>_input.csv` with the columns
