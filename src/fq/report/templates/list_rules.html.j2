@@ -71,6 +71,14 @@
   <li>An order by margin favours the estimates most likely to be too high: a lead to check, not a valuation. Not a source of The List; followed in the forward test.</li>
 </ul>{% endcall %}{% endmacro %}
 
+{% macro agent_picks(r) %}{% call rules("Companies an AI agent rates nearest to beating the S&P 500 by 4 points a year over 15 years: those that qualify today first, then the closest.") %}<ul>
+  <li>An AI agent (Claude) appraises companies one by one from the statements, the grades and checks, and a few searches of its own, without being shown the share price (some appraisals were revised after it was). {{ r.agent_appraised }} companies so far, chosen as the likeliest, not the whole market.</li>
+  <li>The business must pass three tests: sound accounts and debt, a position that lasts 15 years, and no less per share in ten years after inflation. It estimates normal earnings itself, so a failed earnings check on the other lists does not exclude a company here; nor do the other lists' floors on trading volume and years of record.</li>
+  <li>It qualifies when the price is at or below the most the agent would pay: the price at which its base case returns the S&P 500's expected return plus 4 points (at least 10% a year) and its bad case still matches the S&P 500's (at least 4%), both plus the home country's sovereign spread.</li>
+  <li>Qualifying companies first, the best odds first; then up to {{ r.agent_n }} in all, the price closest to that maximum first, shaded.</li>
+  <li>The verdict and the maximum price date from the appraisal; the price is today's. A judgement by an AI, not advice: a lead to check. Not a source of The List; followed in the forward test.</li>
+</ul>{% endcall %}{% endmacro %}
+
 {% macro below_book(r) %}{% call rules("Operating companies, holdings and property owners whose net assets compound, priced below their going-concern net asset value.") %}<ul>
   <li>Net asset value (NAV): what the assets less all the liabilities are worth, asset by asset, with the business carrying on. An AI model (Gemini) estimates it from the balance sheet and what it knows of the company's land, property and stakes, without seeing the share price. The company's page shows the estimate, the steps from the book to it, and how sure the model is. It is an estimate from the model's memory: read it as a lead to check, not a valuation.</li>
   <li>The net assets compound: book value per share plus dividends growing by {{ r.nav_compounding }}% a year or more (US dollar trend over the years on file), with book value per share not shrinking.</li>

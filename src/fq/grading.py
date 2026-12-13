@@ -785,12 +785,13 @@ _BOILERPLATE = re.compile(
 
 
 # Lists drawn from companies that already passed their own list's check (The List, Nov 9, 2026): no check of their own.
-PRE_CHECKED_LISTS = frozenset({"The List", "Margin of safety"})
+PRE_CHECKED_LISTS = frozenset({"The List", "Margin of safety", "Agent's 15-year picks"})
 
 
 def check_kind(list_name: str) -> str | None:
     """The check that judges a member of the stored tab `list_name`: its book on `BOOK_LISTS`, else its earnings;
-    None on `PRE_CHECKED_LISTS`, whose members passed their own list's check already."""
+    None on `PRE_CHECKED_LISTS`, whose members passed their own list's check already, or (the agent's picks) were
+    appraised on their own."""
     if list_name in PRE_CHECKED_LISTS:
         return None
     return BOOK if list_name in BOOK_LISTS else EARNINGS

@@ -20,6 +20,7 @@ from fq import grading, intrinsic
 from fq.fx import FALLBACK_BORROW_RATE, get_borrow_rate, get_treasury_yield
 from fq.metrics.capital import NCAV_EXCLUDED_INDUSTRIES
 from fq.ranking import top_n
+from fq.report import agent_picks as ap
 from fq.report import screens as sc
 from fq.settings import Settings
 from fq.universe import _read_lines, dividend_wht, industry_key, sovereign_spread
@@ -371,7 +372,7 @@ GROUPS = {
     # Dec 6, 2026 (user's choice): the two syntheses side by side, shown first.
     "list": (
         "Start here",
-        "The two syntheses: companies passing every test, in combined rank order or by AI margin of safety.",
+        "Companies passing every test, in combined rank order or by AI margin of safety, and an AI agent's 15-year picks.",
     ),
     # Nov 12, 2026 (user's choice): the lists that feed The List, each through one strategy.
     "sources": (
@@ -396,6 +397,8 @@ TABS: tuple[Tab, ...] = (
         sort="The_List_Order", checked=False, zero_rerun=False),
     Tab(MARGIN_LIST, "margin_of_safety", "hl-margin", sc.MARGIN_COLUMNS, margin_list, group="list", n=MARGIN_N,
         sort="MoS_Order", checked=False, zero_rerun=False),
+    Tab(ap.AGENT_LIST, "agent_picks", "hl-agent", sc.AGENT_COLUMNS, _plain(ap.picks), group="list", n=ap.AGENT_N,
+        sort="Agent_Order", checked=False, zero_rerun=False),
     Tab("Cheap and good", "cheap_and_good", "hl-top-1", sc.CHEAP_AND_GOOD_COLUMNS, cheap_and_good_list,
         ranked=True, eligible=_eligible_cheap("Rank")),
     Tab(SHORTLIST, "shortlist", "hl-shortlist", sc.SHORTLIST_COLUMNS, _hurdled(sc.shortlist_list), n=sc.SHORTLIST_N,
@@ -510,8 +513,9 @@ def _false(df: pd.DataFrame, col: str) -> pd.Series:
 
 def fails(df: pd.DataFrame) -> pd.Series:
     """True where the moat and management grade is below the bar (`grading.passes`) or the check of the list's kind
-    failed (`Check_Pass`); an ungraded or unchecked company is not."""
-    return _false(df, "Grade_Pass") | _false(df, "Check_Pass")
+    failed (`Check_Pass`); an ungraded or unchecked company is not. On Agent's 15-year picks (`Agent_Pass`), True also
+    where the company does not qualify today."""
+    return _false(df, "Grade_Pass") | _false(df, "Check_Pass") | _false(df, "Agent_Pass")
 
 
 def prepare(df: pd.DataFrame, bench: pd.DataFrame | None, cfg: Settings | None = None) -> pd.DataFrame:
@@ -529,6 +533,9 @@ def prepare(df: pd.DataFrame, bench: pd.DataFrame | None, cfg: Settings | None =
     df = df.assign(Sovereign_Spread=[sovereign_spread(c) for c in countries])  # the Boring businesses bond hurdle
     if cfg is not None:
         df = intrinsic.add_margin(df, grading.load_values(cfg.data_dir / "intrinsic.parquet"))
+        appraisals = ap.load(ap.history_path(cfg.output_dir))
+        df = ap.attach(df, appraisals)
+        df = df.assign(Agent_Appraised=len(appraisals))  # the list's rule says how many were looked at
     df = df.assign(In_Best_Fraction=sc.in_best_fraction(df))  # the run's cut, kept by every subset a list is drawn from
     # The record test (`screens.has_record`) once per report: every list, the pills and the company pages read it.
     df = df.assign(Record_Years=sc.roic_years(df), Listed_Years=sc.listed_years(df))
@@ -585,7 +592,10 @@ class Highlights:
 
     def _rows(self, name: str, zero: bool = False) -> pd.DataFrame:
         """The rows tab `name` may draw from: `lists`, zero-withholding only when `zero` (every tab the same since the
-        price floor went, Nov 10, 2026)."""
+        price floor went, Nov 10, 2026), but Agent's 15-year picks, which draws from every company: the floors on
+        trading volume and record are not asked of an appraisal."""
+        if name == ap.AGENT_LIST:
+            return self.frame[self.frame["Dividend_WHT"] == 0] if zero else self.frame
         return self.zero if zero else self.lists
 
     @classmethod

@@ -64,6 +64,17 @@ MARGIN_COLUMNS = [
     *GRADE_COLUMNS,
 ]
 
+# Agent's 15-year picks (Dec 13, 2026, `report/agent_picks.py`): the appraisal's own three figures, then the usual ones.
+AGENT_COLUMNS = [
+    ("Price / Max Buy", "Agent_Price_to_Max", ".2f", 1, "x"),
+    ("15-Year Return", "Agent_Return", ".1f", 1, "%"),
+    ("Odds", "Agent_Odds", ".0f", 1, "%"),
+    SHARE_YIELD_COLUMN,
+    ("Dividend Yield", "Dividend_Yield", ".1f", 1, "%"),
+    ("Dividend WHT", "Dividend_WHT", ".3g", 1, "%"),
+    *GRADE_COLUMNS,
+]
+
 
 def hurdle(df: pd.DataFrame) -> pd.Series:
     """The one yield hurdle per row (`intrinsic.hurdle`, user's choice, Dec 4, 2026): the 10-year Treasury

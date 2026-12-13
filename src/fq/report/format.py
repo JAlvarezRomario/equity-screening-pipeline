@@ -40,6 +40,9 @@ GROUP_STARTS = frozenset({"Value_Score", "Owner_Yield", "Market Cap"})
 # One line per column for the header tooltips and the company page: what it is and its unit. Whether higher or
 # lower is better and the weight are added by `column_help` from the criteria in settings, so they cannot drift.
 COLUMN_HELP = {
+    "Agent_Price_to_Max": "Today's share price over the most the AI agent would pay; 1 or less is within it.",
+    "Agent_Return": "The agent's base case: yearly total return in US dollars over 15 years, at the price on the day of its appraisal, %.",
+    "Agent_Odds": "The agent's chance that the return clears its bar, pulled towards the average to allow for luck among many appraisals, %.",
     "Value_Score": "Value score: weighted percentile (0-100) of the Value criteria against the benchmark; 50 = median.",
     "Quality_Score": "Quality score: weighted percentile (0-100) of the Quality criteria, across the market (banks, "
                      "insurers and holdings against their own kind); 50 = median.",

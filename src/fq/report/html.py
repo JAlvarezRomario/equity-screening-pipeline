@@ -13,6 +13,7 @@ import pandas as pd
 
 from fq import forward as fw
 from fq import grading, intrinsic
+from fq.report import agent_picks as ap
 from fq.report import dividend_record, index_charts, value_line
 from fq.report import screens as sc
 from fq.report.cards import check_pill, grade_pill
@@ -76,7 +77,8 @@ RANKING_EAGER_ROWS = 200
 TOP_LIST_LEAD = (
     f"Every list requires at least {sc.RECORD_MIN_YEARS} annual reports and {sc.LISTED_MIN_YEARS} years listed, "
     "clean accounting, and an AI check of moat, management and the numbers (written by an AI model (Gemini)); "
-    "companies that fall short on the AI checks are folded below each table."
+    "companies that fall short on the AI checks are folded below each table. Agent's 15-year picks are appraised on "
+    "their own, by a different AI (Claude), show every name in one table and skip the trading-volume and record floors."
 )
 # Under the Highlights heading, once for every list (`ranking.trusted`).
 TOP_LIST_NOTE = ("Scores are percentiles (0 to 100). Every list leaves out suspect figures, peak-cycle margins, "
@@ -105,11 +107,14 @@ TOP_LIST_NOTE = ("Scores are percentiles (0 to 100). Every list leaves out suspe
 SPREAD_EXAMPLES = ("Brazil", "South Africa", "India", "China", "Japan", "Germany")
 
 
-def _rule_values(cfg: Settings, hurdle: float, has_bench: bool, borrow_rate: float, treasury: float | None) -> dict:
+def _rule_values(
+    cfg: Settings, hurdle: float, has_bench: bool, borrow_rate: float, treasury: float | None, appraised: int = 0
+) -> dict:
     """The thresholds the tabs' sentences quote (`templates/list_rules.html.j2`), formatted once."""
     g = lambda v: f"{v:g}"  # noqa: E731
     return {
         "among": " among the benchmark's companies" if has_bench else "",
+        "agent_n": ap.AGENT_N, "agent_appraised": f"{appraised:,}",
         "treasury": "n/a" if treasury is None else f"{treasury:.2f}",
         "top": f"{cfg.highlight_top_fraction:.0%}",
         "n": g(sc.SHORTLIST_N), "fcf": g(sc.SHORTLIST_MIN_FCF_POS), "beneish": g(sc.SHORTLIST_MAX_BENEISH),
@@ -204,10 +209,25 @@ def _list_rows(h: Highlights, tab: Tab) -> list[dict]:
                 src, _, place = seat.rpartition(" #")
                 r["why"].append({"label": seat, "cls": "pill-src",
                                  "why": f"Place {place} among {src}'s companies that pass every test of The List."})  # fmt: skip
+        if tab.key == "agent_picks" and r["fails"]:
+            over = pd.to_numeric(row.get("Agent_Price_to_Max"), errors="coerce")
+            r["pills"].append(
+                {"label": "price not comparable", "cls": "pill-grade-low",
+                 "why": "The price moved too far to compare with the appraisal's (a split or a change of unit)."}
+                if pd.isna(over) else
+                {"label": "price too high", "cls": "pill-grade-low",
+                 "why": "The business passes the agent's gates; today's price is above the most it would pay."}
+                if over > 1 else
+                {"label": "watch", "cls": "pill-grade-low",
+                 "why": "The price has come within the maximum since the appraisal; the verdict has not been redone."}
+            )  # fmt: skip
         if tab.key == "margin_of_safety":
             r["line"] = value_line.svg(
-                row.get("currentPrice"), row.get("IV_1"), row.get("IV_2"),
-                spread=row.get("IV_Spread"), growth=row.get("IV_Growth"),
+                row.get("currentPrice"),
+                row.get("IV_1"),
+                row.get("IV_2"),
+                spread=row.get("IV_Spread"),
+                growth=row.get("IV_Growth"),
             )
             r["why"] = [{"label": x, "cls": "pill-src", "why": f"Passes the grade and the check on {x}."}
                         for x in str(row.get("MoS_From") or "").split(" · ") if x]  # fmt: skip
@@ -279,13 +299,23 @@ def tab_views(h: Highlights) -> list[dict]:
         rows = _list_rows(h, t)
         pass_count = sum(1 for r in rows if not r["extra"] and not r["fails"])
         wht0_pass_count = sum(1 for r in rows if r["wht0"] and not r["fails"])
-        out.append({
-            "name": t.label or t.name, "panel": t.panel, "heading": t.label or t.heading or t.name, "key": t.key,
-            "group": t.group, "ranked": t.ranked, "rows": rows, "total": h.total(t.name),
-            "pass_count": pass_count, "wht0_pass_count": wht0_pass_count,
-            "headers": headers(t.columns), "funnel": h.funnel(t.name),
-            "mix": list_mix(h.shown(t.name), h.frame) if t.key == "the_list" else [],
-        })
+        out.append(
+            {
+                "name": t.label or t.name,
+                "panel": t.panel,
+                "heading": t.label or t.heading or t.name,
+                "key": t.key,
+                "group": t.group,
+                "ranked": t.ranked,
+                "rows": rows,
+                "total": h.total(t.name),
+                "pass_count": pass_count,
+                "wht0_pass_count": wht0_pass_count,
+                "headers": headers(t.columns),
+                "funnel": h.funnel(t.name),
+                "mix": list_mix(h.shown(t.name), h.frame) if t.key == "the_list" else [],
+            }
+        )
     return out
 
 
@@ -437,7 +467,14 @@ def build_site(
         histograms=index_charts.histogram_divs(df, bench, held=held, watched=watched),
         tabs=tab_views(h),
         groups=tab_groups(top),
-        rule=_rule_values(cfg, h.hurdle, has_bench, h.borrow_rate, h.treasury_yield),
+        rule=_rule_values(
+            cfg,
+            h.hurdle,
+            has_bench,
+            h.borrow_rate,
+            h.treasury_yield,
+            int(h.frame["Agent_Appraised"].max()) if "Agent_Appraised" in h.frame.columns else 0,
+        ),
         top_list_lead=TOP_LIST_LEAD,
         top_list_note=TOP_LIST_NOTE.format(
             top=top,

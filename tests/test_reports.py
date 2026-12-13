@@ -356,10 +356,10 @@ def test_combined_ranking_shows_no_rank_columns_and_no_implied_return(cfg):
 def test_every_highlight_list_says_how_many_companies_qualified(cfg):
     html = build_site(_ranked(cfg), cfg).read_text(encoding="utf-8")
     panels = html[html.index('id="highlights"') :].split('id="map"')[0].split("<section")[1:]
-    # Dec 6, 2026: Start here (The List, Margin of safety), By strategy (Cheap and good, Boring businesses,
+    # Dec 6, 2026: Start here (The List, Margin of safety; Agent's 15-year picks since Dec 13), By strategy (Cheap and good, Boring businesses,
     # Compounders, Ascending ROIC, Income, Compounding below NAV), By kind (Banks and lenders, Insurers,
     # Real estate & Utilities), Raw rankings (Cheapest, Best businesses).
-    assert len(panels) == 13
+    assert len(panels) == 14
     assert all('class="list-count muted"' in p for p in panels)
     walks = ("hl-top-1", "hl-top-2", "hl-top-3")
     ranked = [p for p in panels if any(f'id="{i}"' in p for i in walks)]
@@ -1023,11 +1023,21 @@ def test_highlight_tables_are_sortable_and_company_pages_link_back_to_tabs(cfg):
 def test_value_card_flags_pre_checklist_estimates():
     from fq.report import value_line
 
-    base = pd.Series({
-        "Grade_Listed": True, "currentPrice": 10.0, "IV_1": 20.0, "IV_2": 18.0, "IV": 18.0,
-        "MoS": 44.0, "IV_Rate": 9.0, "IV_Spread": 11.0, "IV_Date": "2026-11-28",
-        "IV_Data_1": "{}", "IV_Data_2": "{}",
-    })
+    base = pd.Series(
+        {
+            "Grade_Listed": True,
+            "currentPrice": 10.0,
+            "IV_1": 20.0,
+            "IV_2": 18.0,
+            "IV": 18.0,
+            "MoS": 44.0,
+            "IV_Rate": 9.0,
+            "IV_Spread": 11.0,
+            "IV_Date": "2026-11-28",
+            "IV_Data_1": "{}",
+            "IV_Data_2": "{}",
+        }
+    )
     assert value_line.card(base)["pre_checklist"] is True
     assert value_line.card(base.combine_first(pd.Series({"IV_Trap": "possible"})))["pre_checklist"] is False
 
