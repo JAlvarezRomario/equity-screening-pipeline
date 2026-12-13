@@ -244,9 +244,13 @@ All commands run from the project root.
     "gate_notes": {"forensic": "...", "business": "...", "year10": "..."},
     "lens_notes": "why this primary lens; the source of each start figure",
     "cycle_notes": "step 2b: growth capex, where the cycle stands, capacity, the next 15 years, the start chosen",
-    "thesis": "two or three sentences", "risks": ["...", "..."]}
+    "thesis": "two or three sentences", "risks": ["...", "..."],
+    "watch_signals": ["2-4 figures to re-check in each annual report"]}
    ```
-   Leave out `nav` for an operating company. For a pure NAV appraisal, leave out `oe_ps0_usd` and `cases` and set
+   `thesis`: plain words, no superlatives ("premier", "fortress", "category-killer"); its first sentence says what
+   earns the return (growth, the payout, or the exit). `watch_signals`: the memo's "What would break the thesis",
+   each a figure to look for in the next reports; the candidates file shows them. Leave out `nav` for an operating
+   company. For a pure NAV appraisal, leave out `oe_ps0_usd` and `cases` and set
    `primary_lens` to `nav`. Then run
    `uv run python .claude/skills/outperform-15y/scripts/returns.py check output/analyses/.work/<T>_appraisal.json`
    and set the `year10` gate from what it prints. Edits are allowed up to this point, but not after step 6.
@@ -300,7 +304,7 @@ of this batch whose verdict is WATCH or OUTPERFORM CANDIDATE and whose dossier l
    - `reveal.py T --reappraise --reason research`.
 3. The first verdict stays on record (`first_reveal`, the ledger); the new one is marked "re-appraised on the
    pipeline's new research", never a blind first appraisal. Write a new memo (`<date>r_<T>.md`). Open it with both
-   verdicts, what the research said (grade, checks, the AI passes' values at the reveal) and what moved because of
+   verdicts on one line (in place of the template's **Verdict** line), what the research said (grade, checks, the AI passes' values at the reveal) and what moved because of
    it.
 4. Run the research only after the batch's memos are written, never before an appraisal. Spending is the price of a
    second look at names that cleared the gates, not a way to rescue a REJECT.
@@ -308,9 +312,13 @@ of this batch whose verdict is WATCH or OUTPERFORM CANDIDATE and whose dossier l
 **History** (after every run, one ticker or many):
 - `uv run python .claude/skills/outperform-15y/scripts/history.py sync` rebuilds `output/analyses/history.json`,
   `summary.md` and `outperform_candidates.md` from the reveals. That file holds ten: every OUTPERFORM CANDIDATE,
-  then the WATCH names nearest their maximum buy price (price / max buy, lowest first). It opens with a summary table
-  (ticker linked to its thesis below, company, country of incorporation, market cap, net cash or debt as % of the
-  cap, dividend yield, statutory withholding, price / max buy, P(beat the bar), the thesis in one sentence). When a
+  ordered by the shrunk P(beat the bar), then the WATCH names nearest their maximum buy price (price / max buy, lowest
+  first). It opens with two lines: how many candidates stand on a first blind appraisal, and the range of the shrunk
+  P. Then a summary table (ticker linked to its card below, company, blind record, country of incorporation, market
+  cap, net cash or debt as % of the cap, dividend yield, statutory withholding, price / max buy, headroom to the max
+  buy, bear IRR over its floor, the base IRR with the exit × 0.75 against the bar, shrunk P). Each card gives the
+  thesis, a short lens note, the forensic and business gates, the Year-10 gate as the reveal computed it, the risks,
+  the watch signals and the pending research; the full reasoning stays in the memo. When a
   company enters the ten, add its country of incorporation to `incorporation.txt` (Yahoo keeps only the HQ).
 - `history.py refresh [--exclude T ...]` re-reveals prior OUTPERFORM CANDIDATE and WATCH tickers at today's price,
   each on its own set; never re-appraises, never touches REJECTs. A flip marked "split suspected" is not a promotion

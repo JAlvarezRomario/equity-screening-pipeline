@@ -15,3 +15,7 @@ ANP.L     United Kingdom  # Anpario plc, England and Wales
 HUMAN.BK  Thailand  # Humanica PCL
 600036.SS China  # China Merchants Bank Co., Ltd., PRC joint-stock company (A and H shares)
 H02.SI    Singapore  # Haw Par Corporation Ltd, incorporated in Singapore 1969 (company description)
+DNLM.L    United Kingdom  # Dunelm Group plc, England and Wales (annual report)
+EXO.AS    Netherlands  # Exor N.V., Dutch public company (naamloze vennootschap), seat Amsterdam
+601077.SS China  # Chongqing Rural Commercial Bank Co., Ltd., PRC joint-stock company (A and H shares)
+4345.T    Japan  # CTS Co., Ltd. (kabushiki kaisha), Nagano

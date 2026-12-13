@@ -137,7 +137,30 @@ def test_outperform_md_fills_ten_with_nearest_watch_and_links_each_thesis(tmp_hi
     assert "REJ" not in md
     assert "W_FAR6" in md and "W_FAR7" not in md  # ten in all: 1 candidate + 9 WATCH
     assert "\n### W_HI\n" in md and "<a " not in md
-    assert "OC business model summary." in table  # the one-sentence summary
+    assert "OC business model summary." not in table  # the thesis lives on the card, not in the table
+    assert "OC business model summary." in md
+    assert "Headroom" in table and "+6%" in table  # OC: max buy 9.5 against a price of 9.0
+    assert "first appraisal" in md.split("### OC")[1].split("\n")[1]  # the card names its blind record
+    assert "Why it clears the bar" not in md
     assert "3.50/5" in md and "4/5" in md
     assert "W_HI business model summary." in md
     assert "W_HI main risk one" in md
+
+
+def test_outperform_md_orders_candidates_by_shrunk_p_and_states_the_headline(tmp_history):
+    for t, p, shrunk in (("HI_RAW", 0.70, 0.40), ("HI_SHRUNK", 0.60, 0.48)):
+        (tmp_history / f"{t}_appraisal.json").write_text(json.dumps({"ticker": t, "written_at": "2026-12-11"}))
+        rev = {"ticker": t, "set": "benchmark", "verdict": "OUTPERFORM CANDIDATE", "primary_lens": "earnings",
+               "company_irr": {"base": 12.0, "bear": 6.0}, "sp500_irr": {"base": 6.96}, "p_edge": p,
+               "shrunk": {"p_edge": shrunk}, "price_usd": 10.0, "max_buy_price_usd": 11.0, "price_to_max": 0.91,
+               "target_irr": 11.0, "bear_floor_irr": 4.0, "edited_after_reveal": t == "HI_RAW",
+               "year10": {"earnings": {"status": "pass", "base": 1.2, "bear": 0.8}},
+               "lenses": {"earnings": {"exit_sensitivity": {"0.75": 9.5}}}}  # fmt: skip
+        (tmp_history / f"{t}_reveal.json").write_text(json.dumps(rev))
+    history.sync()
+    md = history.OUTPERFORM_MD.read_text(encoding="utf-8")
+    assert md.index("[HI_SHRUNK]") < md.index("[HI_RAW]")
+    assert "1 of 2 OUTPERFORM CANDIDATEs stand on their first blind appraisal (HI_SHRUNK)" in md
+    assert "none is more likely than not" in md
+    assert "9.5% / 11.0% (fails)" in md
+    assert "earnings: base 1.20x, bear 0.80x (pass)" in md

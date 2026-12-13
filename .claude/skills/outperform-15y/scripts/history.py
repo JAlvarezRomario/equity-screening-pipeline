@@ -294,6 +294,66 @@ def _fmt_candidate_table(rows: list[dict], grades: dict[str, tuple[float | None,
     return "\n".join(lines)
 
 
+def _reveal(t: str) -> dict:
+    path = WORK / f"{t}_reveal.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _governing_lenses(rev: dict) -> list[str]:
+    """The lens or lenses whose result decides the verdict (`primary_lens`; `both` means each, the lower deciding)."""
+    lenses = rev.get("lenses") or {}
+    primary = rev.get("primary_lens") or "earnings"
+    wanted = ["earnings", "nav"] if primary == "both" else [primary]
+    return [lens for lens in wanted if lens in lenses]
+
+
+def _exit_075(rev: dict) -> float | None:
+    """The base IRR with the exit multiple scaled by 0.75, on the governing lens (the lower of two)."""
+    vals = [_fin(((rev.get("lenses") or {}).get(lens) or {}).get("exit_sensitivity", {}).get("0.75"))
+            for lens in _governing_lenses(rev)]  # fmt: skip
+    vals = [v for v in vals if v is not None]
+    return min(vals) if vals else None
+
+
+def _year10_line(rev: dict) -> str:
+    """The Year-10 gate as the reveal computed it from the locked figures, against today's bars."""
+    y10 = rev.get("year10") or {}
+    parts = []
+    for lens in _governing_lenses(rev) or list(y10):
+        m = y10.get(lens)
+        if not m:
+            continue
+        parts.append(f"{lens}: base {m['base']:.2f}x, bear {m['bear']:.2f}x ({m['status']})")
+    if not parts:
+        return ""
+    bars = "bars: base 1.0x, bear 0.7x today's per-share figure in real USD"
+    return f"{'; '.join(parts)}; {bars}"
+
+
+def _short(text: str, sentences: int = 2, limit: int = 320) -> str:
+    """The first sentences of a note, cut at `limit` characters; the whole note stays in the memo."""
+    text = " ".join(text.split())
+    pieces = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+    cut = " ".join(pieces[:sentences])
+    if len(cut) > limit:
+        cut = cut[:limit].rsplit(" ", 1)[0] + "…"
+    return cut + (" (more in the memo)" if cut != text else "")
+
+
+STALE_DAYS = 30  # an appraisal older than this shows its age on the card
+
+
+def _age_days(written_at: str) -> int | None:
+    """Days since the appraisal was written."""
+    try:
+        return (pd.Timestamp.today().normalize() - pd.Timestamp(written_at[:10])).days
+    except (ValueError, TypeError):
+        return None
+
+
 def _format_candidate_card(
     r: dict,
     grades: dict[str, tuple[float | None, float | None]],
@@ -301,48 +361,56 @@ def _format_candidate_card(
 ) -> list[str]:
     t = r["ticker"]
     app = _appraisal(t)
-    rev_path = WORK / f"{t}_reveal.json"
-    rev = json.loads(rev_path.read_text(encoding="utf-8")) if rev_path.exists() else {}
+    rev = _reveal(t)
 
     moat, mgmt = grades.get(t, (None, None))
-    thesis = str(app.get("thesis") or "").strip()
-    summary = summaries.get(t, "")
-    business_model = thesis or summary
+    thesis = str(app.get("thesis") or "").strip() or summaries.get(t, "")
     lens_notes = str(app.get("lens_notes") or "").strip()
     gate_notes = app.get("gate_notes") or {}
     risks = app.get("risks") or []
-    why_math = str(rev.get("why") or "").strip()
+    signals = app.get("watch_signals") or []
     memo = r["memo_file"] or f"{t}_memo.md"
+    written = str(app.get("written_at") or "")[:10]
+    age = _age_days(written)
 
     ratio = f" ({r['price_to_max']:.2f}x)" if r["price_to_max"] is not None else ""
+    split = " (split suspected, check)" if r.get("split_suspected") else ""
     out = [
         f"### {t}",  # the heading is the ticker alone, so its anchor is predictable (`_anchor`)
-        f"**{r['name']}** — {r['verdict']}{_flags(r)}\n",
+        f"**{r['name']}** — {r['verdict']}{split} · {_record_label(r)}"
+        + (f" · appraised {written}" + (f" ({age} days ago)" if age and age >= STALE_DAYS else "") if written else "")
+        + "\n",
         f"- **Moat & Management grades:** Moat **{_fmt_grade(moat)}** · Management **{_fmt_grade(mgmt)}**",
         (
             f"- **Returns & Valuation (as of {r['price_updated_at']}):** "
             f"Base IRR **{_pct(r['base_irr'])}** (bar {_pct(r.get('target_irr'))}; "
             f"{_pct(r['diff_vs_sp'], '+.2f', '')} pts/yr vs S&P {_pct(r['sp500_base_irr'])}), "
             f"Bear IRR **{_pct(r['bear_irr'])}** (floor {_pct(r.get('bear_floor_irr'))}), "
-            f"P(≥bar) **{_pct(r['p_edge_pct'], '.0f')}**. "
+            f"P(≥bar) **{_pct(r['p_edge_pct'], '.0f')}** (shrunk {_pct(r.get('p_edge_shrunk_pct'), '.0f')}). "
             f"Price **{_fmt_price(r['price_usd'])}** vs Max Buy **{_fmt_price(r['max_buy_price_usd'])}**{ratio}."
         ),
     ]
-    if why_math:
-        label = "Why it clears the bar" if r["verdict"] == "OUTPERFORM CANDIDATE" else "Why it is on WATCH"
-        out.append(f"- **{label}:** {why_math}.")
-    if business_model:
-        out.append(f"- **Business model & thesis:** {business_model}")
+    e75 = _exit_075(rev)
+    if e75 is not None:
+        holds = "holds" if r.get("target_irr") is not None and e75 >= r["target_irr"] else "does not hold"
+        out.append(f"- **Exit multiple × 0.75:** base IRR {e75:.2f}%: the verdict {holds} on a lower exit.")
+    if thesis:
+        out.append(f"- **Thesis:** {thesis}")
     if lens_notes:
-        out.append(f"- **Lens & anchor (`{r['primary_lens']}`):** {lens_notes}")
-    for g in ("forensic", "business", "year10"):
+        out.append(f"- **Lens & anchor (`{r['primary_lens']}`):** {_short(lens_notes)}")
+    for g in ("forensic", "business"):
         note = gate_notes.get(g)
         if note:
             out.append(f"- **Gate ({g}):** {note}")
+    y10 = _year10_line(rev)
+    if y10:
+        out.append(f"- **Gate (year10, computed):** {y10}")
     if risks:
         out.append("- **Main risks:**")
-        for item in risks:
-            out.append(f"  - {item}")
+        out.extend(f"  - {item}" for item in risks)
+    if signals:
+        out.append("- **What would break it (re-check each annual report):**")
+        out.extend(f"  - {item}" for item in signals)
     out.append(f"- **Pending:** {r['pending']}")
     out.append(f"- **Full memo:** [{memo}]({memo})\n")
     return out
@@ -402,14 +470,18 @@ def _load_facts(rows: list[dict]) -> dict[str, dict]:
 
 
 def _candidate_slots(rows: list[dict]) -> list[dict]:
-    """Every OUTPERFORM CANDIDATE (by P(beat the bar)), then the WATCH names whose price stands nearest their maximum
+    """Every OUTPERFORM CANDIDATE (by the shrunk P(beat the bar), the one that corrects for the winner's curse), then the WATCH names whose price stands nearest their maximum
     buy price (price / max buy, lowest first; ties by P) until there are `CANDIDATE_SLOTS`."""
 
     def ratio(r: dict) -> float:
         p, m = _fin(r.get("price_usd")), _fin(r.get("max_buy_price_usd"))
         return p / m if p is not None and m else math.inf
 
-    oc = [r for r in rows if r["verdict"] == "OUTPERFORM CANDIDATE"]
+    def shrunk(r: dict) -> tuple[float, float]:
+        s, p = r.get("p_edge_shrunk_pct"), r.get("p_edge_pct")
+        return (-(s if s is not None else p or 0.0), -(p or 0.0))
+
+    oc = sorted((r for r in rows if r["verdict"] == "OUTPERFORM CANDIDATE"), key=shrunk)
     watch = sorted(
         (r for r in rows if r["verdict"] == "WATCH"), key=lambda r: (ratio(r), -(r.get("p_edge_pct") or 0.0))
     )
@@ -422,20 +494,17 @@ def _anchor(t: str) -> str:
     return "".join(ch for ch in t.lower() if ch.isalnum() or ch in "-_")
 
 
-def _first_sentence(text: str) -> str:
-    text = " ".join(text.split())
-    m = re.search(r"(?<=[.!?])\s+(?=[A-Z])", text)
-    return text[: m.start()] if m else text
-
-
 def _cell(text: str) -> str:
     return text.replace("|", "/")
 
 
 def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation: dict[str, str]) -> str:
+    """One line per name: who it is, what it pays a foreign holder, and how much room the verdict has (headroom to the
+    maximum buy price, the bear case over its floor, the base IRR on a lower exit). The thesis is on the card."""
     hdr = ("| Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap "
-           "| Div. yield | WHT (HQ) | Price / Max buy | P(≥bar) | P(≥bar), shrunk | In one sentence |")  # fmt: skip
-    lines = [hdr, "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+           "| Div. yield | WHT (HQ) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar "
+           "| P(≥bar), shrunk |")  # fmt: skip
+    lines = [hdr, "|" + "---|" * 14]
     for r in rows:
         t = r["ticker"]
         f = facts.get(t, {})
@@ -447,18 +516,40 @@ def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation:
         if f.get("country"):
             wht_s += f" ({f['country']})"
         pm = f"{_fmt_price(r['price_usd'])} / {_fmt_price(r['max_buy_price_usd'])}"
-        if r["price_usd"] and r["max_buy_price_usd"]:
-            pm += f" ({r['price_usd'] / r['max_buy_price_usd']:.2f}x)"
+        price, max_buy = r["price_usd"], r["max_buy_price_usd"]
+        h = (max_buy / price - 1) * 100 if price and max_buy else None
+        head = "n/a" if h is None else f"{h:+.1f}%" if abs(h) < 1 else f"{h:+.0f}%"
+        bear, floor = r.get("bear_irr"), r.get("bear_floor_irr")
+        margin = f"{bear - floor:+.2f} pts" if bear is not None and floor is not None else "n/a"
+        e75 = _exit_075(_reveal(t))
+        bar = r.get("target_irr")
+        e75_s = (
+            "n/a" if e75 is None or bar is None else f"{e75:.1f}% / {bar:.1f}% ({'holds' if e75 >= bar else 'fails'})"
+        )
         verdict = "OUTPERFORM" if r["verdict"] == "OUTPERFORM CANDIDATE" else r["verdict"]
-        thesis = str(_appraisal(t).get("thesis") or "").strip()
         lines.append(
             f"| [{t}](#{_anchor(t)}) | {_cell(r['name'])} | {verdict} | {_record_label(r)} "
             f"| {incorporation.get(t.upper(), '?')} | {cap_s} "
             f"| {'n/a' if nc is None else f'{nc:+.0f}%'} | {_pct(f.get('div_yield'), '.1f')} | {wht_s} | {pm} "
-            f"| {_pct(r['p_edge_pct'], '.0f')} | {_pct(r.get('p_edge_shrunk_pct'), '.0f')} "
-            f"| {_cell(_first_sentence(thesis)) or '—'} |"
+            f"| {head} | {margin} | {e75_s} | {_pct(r.get('p_edge_shrunk_pct'), '.0f')} |"
         )
     return "\n".join(lines)
+
+
+def _headline(chosen: list[dict]) -> str:
+    """The two facts a reader needs first: how many candidates stand on a blind first appraisal, and whether the
+    shrunk probability puts any of them above even odds."""
+    oc = [r for r in chosen if r["verdict"] == "OUTPERFORM CANDIDATE"]
+    blind = [r["ticker"] for r in oc if clean(r)]
+    shrunk = [r["p_edge_shrunk_pct"] for r in chosen if r.get("p_edge_shrunk_pct") is not None]
+    out = [f"- **Blind:** {len(blind)} of {len(oc)} OUTPERFORM CANDIDATEs stand on their first blind appraisal"
+           + (f" ({', '.join(blind)})." if blind else "; every one was edited or re-appraised after its price was seen.")]  # fmt: skip
+    if shrunk:
+        lo, hi = min(shrunk), max(shrunk)
+        above = sum(1 for v in shrunk if v > 50)
+        out.append(f"- **Odds:** shrunk P(≥bar) runs {lo:.0f}–{hi:.0f}% across the {len(chosen)}; "
+                   + (f"{above} above even odds." if above else "none is more likely than not to clear the bar."))  # fmt: skip
+    return "\n".join(out) + "\n"
 
 
 def _record_label(r: dict) -> str:
@@ -492,9 +583,13 @@ def _write_outperform_md(rows: list[dict]) -> None:
         "**Blind record** says whether the verdict stands on the first blind appraisal or came after the price was seen "
         "(an appraisal edited after its reveal, or a gate recomputed under a later rule): only the first kind is a "
         "blind result. **P(≥bar), shrunk** corrects for the winner's curse: the top of many noisy appraisals is where "
-        "the noise ran most in their favour (`ledger.shrink`).\n",
-        "## Summary",
+        "the noise ran most in their favour (`ledger.shrink`); the list is ordered by it. **Headroom** is how far the "
+        "price may rise before the maximum buy price; **Bear − floor** how far the bear IRR clears its floor; the exit "
+        "column shows whether the base case still clears the bar with the exit multiple cut by a quarter.\n",
     ]
+    if chosen:
+        parts.append(_headline(chosen))
+    parts.append("## Summary")
     if chosen:
         parts.append(_fmt_overview_table(chosen, facts, incorporation))
         parts.append("\n## Theses\n")
