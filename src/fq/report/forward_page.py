@@ -11,7 +11,7 @@ from fq import forward
 from fq.report import index_charts
 from fq.report.company_page import STATIC_FILES, TEMPLATE_DIR, _env
 from fq.report.format import fmt
-from fq.report.highlights import label
+from fq.report.highlights import MARGIN_LIST, THE_LIST, label
 from fq.report.links import slug
 
 # (label, column, format, suffix, help, better when up)
@@ -19,15 +19,20 @@ RESULT_COLUMNS = (
     ("Companies", "Members", ".0f", "", "Companies frozen in the list on the start date, each bought for the same amount.", True),
     ("Return", "Return", "+.1f", "%", "Total return since the start, in US dollars, dividends reinvested.", True),
     ("Of which dividends", "Dividends", "+.1f", " pp", "How much of the return the dividends added: the total return minus the return from the price alone, in percentage points.", True),
-    ("vs SPY", "vs SPY", "+.1f", " pp", "Return minus the S&P 500 ETF's, in percentage points.", True),
+    ("vs SPY", "vs SPY", "+.1f", " pp", "Return minus the S&P 500 ETF's (total return, the one to beat), in percentage points.", True),
     ("vs VT", "vs VT", "+.1f", " pp", "Return minus the total world ETF's, in percentage points.", True),
     ("Per year", "Annualised", "+.1f", "%", "Compound return per year; shown once a full year has passed.", True),
     ("Worst fall", "Max_Drawdown", ".1f", "%", "The largest fall from a previous high, on month-end values.", True),
-    ("Months ahead of VT", "Months_Ahead", ".0f", "%", "Share of months in which the list returned more than the world ETF.", True),
-    ("Companies ahead of VT", "Members_Ahead", ".0f", "%", "Share of the list's companies whose own return beats the world ETF's.", True),
+    ("Months ahead of SPY", "Months_Ahead", ".0f", "%", "Share of months in which the list returned more than the S&P 500 ETF.", True),
+    ("Companies ahead of SPY", "Members_Ahead", ".0f", "%", "Share of the list's companies whose own return beats the S&P 500 ETF's.", True),
     ("Still listed", "Still_Listed", ".0f", "", "How many of the frozen companies the live list on the main page still shows today.", True),
     ("Stale", "Stale", ".0f", "", "Companies without a price at the last month-end (delisted or missing on Yahoo), held at their last value.", False),
 )  # fmt: skip
+# The lists the chart shows when it opens (user's choice, Dec 13, 2026), as the front page names them; the others are a
+# click on the legend away, and the tables show every list. The portfolio and the ETFs are always shown.
+# Agent's 15-year picks by its name (`agent_picks.AGENT_LIST`), so this page does not depend on that module.
+CHART_SHOWN = frozenset({THE_LIST, MARGIN_LIST, "Agent's 15-year picks"})
+REFERENCE = forward.BENCHMARKS[forward.WORLD]  # the ETF the history table measures each list against
 
 
 def _cell(value, spec: str, suffix: str, up_good: bool, signed: bool) -> dict:
@@ -38,9 +43,10 @@ def _cell(value, spec: str, suffix: str, up_good: bool, signed: bool) -> dict:
 
 
 def result_rows(table: pd.DataFrame) -> tuple[list[dict], list[dict]]:
-    """(headers, rows) of the results table: best excess over the world ETF first, the benchmarks in their place."""
+    """(headers, rows) of the results table: best excess over the reference ETF (`forward.WORLD`) first, the
+    benchmarks in their place."""
     columns = [c for c in RESULT_COLUMNS if c[1] in table.columns]
-    order = table.sort_values("vs VT", ascending=False, kind="stable")
+    order = table.sort_values(f"vs {forward.WORLD}", ascending=False, kind="stable")
     headers = [
         {"label": label, "help": help_, "first": "desc" if up else "asc"} for label, _, _, _, help_, up in columns
     ]
@@ -71,14 +77,40 @@ def member_groups(members: pd.DataFrame, pages: set[str]) -> list[dict]:
     return groups
 
 
+def history_rows(values: pd.DataFrame) -> tuple[list[str], list[dict]]:
+    """(list names, rows) of the month-by-month table: one row per month-end close after the start, newest first, each
+    list's cumulative return since the start and its gap to the reference ETF (`REFERENCE`, percentage points);
+    the benchmarks' own returns last."""
+    lists = [c for c in values.columns if c not in forward.BENCHMARKS.values()]
+    benches = [c for c in forward.BENCHMARKS.values() if c in values.columns]
+    ref = values[REFERENCE] if REFERENCE in values.columns else pd.Series(float("nan"), index=values.index)
+    rows = []
+    for day in values.index[1:][::-1]:
+        cells = []
+        for name in lists:
+            ret = values.at[day, name]
+            cells.append(
+                _cell(ret, "+.1f", "%", True, True) | {"gap": _cell(ret - ref[day], "+.1f", " pp", True, True)}
+            )
+        bench = [_cell(values.at[day, b], "+.1f", "%", True, True) for b in benches]
+        rows.append({"close": f"{forward.last_close(day):%d %b %Y}", "sort": f"{day:%Y-%m-%d}", "cells": cells,
+                     "bench": bench})  # fmt: skip
+    return [label(n) for n in lists] + [label(b) for b in benches], rows
+
+
 def _phase(cohort: pd.DataFrame, ledger: pd.DataFrame, start: pd.Timestamp, live, div_id: str) -> dict:
-    """One phase's chart and results (`ledger` holds only its marks); no chart before its first month-end."""
+    """One phase's chart, results and month-by-month history (`ledger` holds only its marks); no chart before its
+    first month-end."""
     values = forward.series_values(cohort, ledger, start)
     headers, rows = result_rows(forward.summary(values, cohort, ledger, live))
     months = (values.index[-1].year - start.year) * 12 + values.index[-1].month - start.month
-    return {"start": f"{start:%d %B %Y}", "last": f"{values.index[-1]:%d %B %Y}", "months": months,
-            "chart": index_charts.forward_html(values.rename(columns=label), div_id) if len(values) > 1 else "", "headers": headers,
-            "rows": rows if len(values) > 1 else []}  # fmt: skip
+    names, history = history_rows(values)
+    shown = {label(n) for n in CHART_SHOWN}
+    chart = index_charts.forward_html(values.rename(columns=label), div_id, shown) if len(values) > 1 else ""
+    return {"start": f"{start:%d %B %Y}", "last": f"{forward.last_close(values.index[-1]):%d %B %Y}", "months": months,
+            "chart": chart, "headers": headers, "rows": rows if len(values) > 1 else [],
+            "history_names": names, "n_lists": len(names) - sum(c in values.columns for c in forward.BENCHMARKS.values()),
+            "history": history, "reference": forward.WORLD}  # fmt: skip
 
 
 def build_placeholder(out_dir: Path) -> Path:

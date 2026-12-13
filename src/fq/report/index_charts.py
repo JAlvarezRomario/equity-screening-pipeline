@@ -487,15 +487,16 @@ FORWARD_ID = "forward_chart"
 
 
 def _forward_labels(dates: pd.DatetimeIndex) -> list[str]:
-    """The start's month ("Start Oct-26"), then a month for each month-end ("Nov-26"), any other date by its day."""
-    month_end = dates + pd.offsets.MonthEnd(0) == dates
-    later = [f"{d:%b-%y}" if end else f"{d:%d %b}" for d, end in zip(dates[1:], month_end[1:], strict=True)]
-    return [f"Start {dates[0]:%b-%y}", *later]
+    """Each mark by the close it stands for (user's choice, Dec 13, 2026: "29 Jan 2027", the last weekday on or before
+    the month-end, `forward.last_close`), the first one prefixed "Start"."""
+    days = [f"{forward.last_close(d):%d %b %Y}" for d in dates]
+    return [f"Start {days[0]}", *days[1:]] if days else []
 
 
-def forward_figure(values: pd.DataFrame) -> go.Figure:
+def forward_figure(values: pd.DataFrame, shown: frozenset[str] | set[str] | None = None) -> go.Figure:
     """Cumulative USD total return (%) by month: one line per list and the portfolio; each benchmark as a dashed line
-    and a horizontal line at its latest return, labelled at the right edge."""
+    and a horizontal line at its latest return, labelled at the right edge. With `shown`, the lists outside it start
+    hidden (a click on the legend shows them); the portfolio and the benchmarks are always shown."""
     x = _forward_labels(values.index)
     fig = go.Figure()
     bench_labels = {label: ticker for ticker, label in forward.BENCHMARKS.items()}
@@ -506,8 +507,10 @@ def forward_figure(values: pd.DataFrame) -> go.Figure:
             continue
         color = FORWARD_PORTFOLIO if name == forward.PORTFOLIO_LIST else next(colors)
         width = 3 if name == forward.PORTFOLIO_LIST else 2
+        visible = shown is None or name in shown or name == forward.PORTFOLIO_LIST
         fig.add_trace(go.Scatter(x=x, y=y, name=name, mode="lines+markers", line=dict(color=color, width=width),
-                                 marker=dict(size=5), hovertemplate="%{y:+.1f}%"))  # fmt: skip
+                                 marker=dict(size=5), hovertemplate="%{y:+.1f}%",
+                                 visible=True if visible else "legendonly"))  # fmt: skip
     for label, ticker in bench_labels.items():
         if label not in values.columns or values[label].isna().all():
             continue
@@ -526,9 +529,10 @@ def forward_figure(values: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def forward_html(values: pd.DataFrame, div_id: str = FORWARD_ID) -> str:
-    """The backward or forward test's chart as an embeddable div (`div_id` apart when both are on the page)."""
-    return _company_div(forward_figure(values), div_id)
+def forward_html(values: pd.DataFrame, div_id: str = FORWARD_ID, shown: frozenset[str] | set[str] | None = None) -> str:
+    """The forward test's chart as an embeddable div (`div_id` apart when several are on the page; `shown` as in
+    `forward_figure`)."""
+    return _company_div(forward_figure(values, shown), div_id)
 
 
 MACRO_ID = "macro_yields_chart"

@@ -583,6 +583,11 @@ tr.fw-bench td { background: var(--accent-soft); font-weight: 650; }
 tr.fw-bench td:first-child { box-shadow: inset 3px 0 0 var(--note-line); }
 tr.fw-portfolio td:first-child { font-weight: 650; }
 .fw-left { color: var(--muted); }
+.fw-history td, .fw-history th { white-space: nowrap; }
+.fw-history td.fw-bench, .fw-history th.fw-bench { background: var(--accent-soft); }
+.fw-gap { font-size: 0.82em; opacity: 0.85; color: var(--muted); }
+.fw-gap.pos { color: var(--pos); }
+.fw-gap.neg { color: var(--neg); }
 .fw-groups details { border-top: 1px solid var(--border); padding: 0.6em 0; }
 
 /* --- Highlight tab groups (The List / Its five sources / By kind / Outside The List) and the fold of rows below the grade bar --- */

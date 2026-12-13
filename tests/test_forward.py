@@ -5,7 +5,8 @@ import pandas as pd
 import pytest
 
 from fq import forward
-from fq.report.forward_page import build_forward, build_placeholder
+from fq.report import index_charts
+from fq.report.forward_page import build_forward, build_placeholder, history_rows
 
 START = pd.Timestamp("2024-01-01")
 
@@ -160,6 +161,30 @@ def test_summary_against_benchmarks():
     assert table.loc["L", "vs VT"] == pytest.approx(3.0) and table.loc["L", "vs SPY"] == pytest.approx(2.0)
     assert table.loc["L", "Members_Ahead"] == pytest.approx(50.0) and table.loc["L", "Stale"] == 1
     assert np.isnan(table.loc["L", "Annualised"])  # under a year
+    assert forward.WORLD == "SPY"  # the S&P 500 is the one to beat (user's choice, Dec 13, 2026)
+
+
+def test_history_rows_newest_first_with_gap_to_spy():
+    spy, vt = forward.BENCHMARKS["SPY"], forward.BENCHMARKS["VT"]
+    index = pd.DatetimeIndex(["2026-12-31", "2027-01-31", "2027-02-28"])
+    values = pd.DataFrame({"L": [0.0, 5.0, 2.0], spy: [0.0, 3.0, 4.0], vt: [0.0, 1.0, 1.0]}, index=index)
+    names, rows = history_rows(values)
+    assert names[0] == "L" and len(names) == 3
+    assert [r["close"] for r in rows] == ["26 Feb 2027", "29 Jan 2027"]  # the last weekday's close, newest first
+    assert rows[0]["cells"][0]["text"] == "+2.0%" and rows[0]["cells"][0]["gap"]["text"] == "-2.0 pp"
+    assert rows[1]["cells"][0]["gap"]["text"] == "+2.0 pp" and len(rows[1]["bench"]) == 2
+
+
+def test_chart_opens_on_the_chosen_lists_and_labels_closes():
+    spy = forward.BENCHMARKS["SPY"]
+    index = pd.DatetimeIndex(["2026-12-31", "2027-01-31"])
+    values = pd.DataFrame({"The List": [0.0, 1.0], "Cheapest": [0.0, 2.0], forward.PORTFOLIO_LIST: [0.0, 1.0],
+                           spy: [0.0, 1.5]}, index=index)  # fmt: skip
+    fig = index_charts.forward_figure(values, shown={"The List"})
+    visible = {t.name: t.visible for t in fig.data}
+    assert visible["The List"] is True and visible["Cheapest"] == "legendonly"
+    assert visible[forward.PORTFOLIO_LIST] is True and visible[spy] in (None, True)
+    assert list(fig.data[0].x) == ["Start 31 Dec 2026", "29 Jan 2027"]
 
 
 def test_grade_gate_is_frozen_and_drops_failing_list_members_only(tmp_path):

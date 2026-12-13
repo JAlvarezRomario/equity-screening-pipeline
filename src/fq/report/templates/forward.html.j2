@@ -4,7 +4,7 @@
 <h1>Forward test</h1>
 <p class="subtitle">Did the lists work? Every highlight list, frozen as published on {{ published_on }}, held without trading, against the S&amp;P 500 and the whole world market, in US dollars with dividends, month by month from {{ pivot }} on.</p>
 <nav class="page-sections">
-  <a href="index.html">&larr; Back to the lists</a><a href="#forward">Forward</a><a href="#members">Companies</a>
+  <a href="index.html">&larr; Back to the lists</a><a href="#forward">Forward</a>{% if fwd.history %}<a href="#forward-history">Month by month</a>{% endif %}<a href="#members">Companies</a>
 </nav>
 {% endblock %}
 {% block content %}
@@ -17,10 +17,10 @@
     <li><strong>Forward: the real test.</strong> It starts at the close of {{ pivot }} and adds one point at the end of every month (the last trading day's close). Only prices <em>after</em> the lists were picked count, so hindsight cannot flatter it. It takes years to say much: a few months are mostly noise.</li>
     {% for l in late_lists %}<li><strong>{{ l.name }} was added separately.</strong> It was frozen once on {{ l.date }}, after the other lists, {% if l.own %}from data no price after the {{ l.pivot }} close reached, and bought at that close: a start of its own, so it is measured apart, below{% else %}from the same data (no price after the {{ pivot }} close reached its choice), and bought at the same {{ pivot }} close as the others{% endif %}, so no later price counts in its favour. It admits only companies that pass the moat and management grade.</li>{% endfor %}
     {% if gated_out is not none %}<li><strong>Only companies that pass the moat and management grade.</strong> Each list holds only the companies whose AI-written moat and management grade (as graded by {{ gate_date }}, frozen) clears the bar the main page applies: both at least 3 out of 5 (the Shortlist: both at least 3 and either at least 4). {{ gated_out }} {{ "company is" if gated_out == 1 else "companies are" }} left out of at least one list; the portfolio is held whole, every holding at equal weight, graded or not.</li>{% endif %}
-    <li><strong>How it is measured.</strong> The total return: the price change plus the dividends paid (reinvested in the same company on the day it goes ex-dividend; the results show how much they added), converted to US dollars at each date's exchange rate, so currency moves count as they would for a dollar investor. Each list is compared with an S&amp;P 500 ETF (SPY) and a total world ETF (VT), measured the same way.</li>
+    <li><strong>How it is measured.</strong> The total return: the price change plus the dividends paid (reinvested in the same company on the day it goes ex-dividend; the results show how much they added), converted to US dollars at each date's exchange rate, so currency moves count as they would for a dollar investor. Each list is compared with an S&amp;P 500 ETF (SPY), the one to beat, measured the same way: its price plus its dividends reinvested. A total world ETF (VT) is shown beside it for context.</li>
     <li><strong>Frozen, while the lists on the main page keep moving.</strong> The lists on the main page are <em>dynamic</em>: they change with every price move and every new annual or quarterly report, so a company followed here may have left its list since {{ published_on }}, and new ones may have entered. This page follows the frozen picture on purpose: it is the only honest way to judge a list, what you would have earned had you bought it that day and held it. Each company below is marked <em>still listed</em> or <em>left the list</em>, so you can see how far the live list has drifted.</li>
   </ul>
-  <p class="muted fw-fine">Fine print: the lists' dividends are counted in full, before withholding tax (the ETFs' prices are net of the tax the funds pay, a small edge for the lists); a dividend Yahoo records late is added the month after; no trading costs or taxes; month-end closing prices; a company that stops trading (delisted, taken over) is held at its last price and counted as "stale". Prices and dividends from Yahoo Finance, updated after each month-end. Past results do not predict future ones, and this is not investment advice.{% if no_fx %} Without an exchange-rate history, these stay in their own currency: {{ no_fx | join(", ") }}.{% endif %}{% if check %} To check by hand, since Yahoo's prices jumped or were corrected (a split, a change of quote unit, a dividend recorded late or of an unlikely size): {{ check | join(", ") }}.{% endif %}</p>
+  <p class="muted fw-fine">Fine print: the lists' dividends are counted in full, before withholding tax (the ETFs' prices are net of the tax the funds pay, a small edge for the lists); a dividend Yahoo records late is added the month after; no trading costs or taxes; month-end closing prices; a company that stops trading (delisted, taken over) is held at its last price and counted as "stale", as if the cash it paid sat idle; Yahoo often does not adjust prices for a spin-off, so the shares spun off can look like a loss. Prices and dividends from Yahoo Finance, updated after each month-end. Past results do not predict future ones, and this is not investment advice.{% if no_fx %} Without an exchange-rate history, these stay in their own currency: {{ no_fx | join(", ") }}.{% endif %}{% if check %} To check by hand, since Yahoo's prices jumped or were corrected (a split, a change of quote unit, a dividend recorded late or of an unlikely size): {{ check | join(", ") }}.{% endif %}</p>
   <p class="muted fw-fine">How to read it: the lists are equal weight and lean to smaller and non-US companies, the ETFs are weighted by size, so a gap includes those tilts as well as the picking. The lists carry no fees, costs or withholding tax, while the ETFs' prices carry their fees and the withholding they pay, which slightly flatters the lists. A bankrupt company that disappears stays at its last price, which overstates its list. With this many overlapping lists, the best of them will partly be luck, and the smallest hold few companies, so they swing more.</p>
 </div>
 
@@ -29,7 +29,7 @@
   {% if fwd.chart %}
   <p class="meta">{{ pivot }} to {{ fwd.last }} &middot; {{ fwd.months }} month{{ '' if fwd.months == 1 else 's' }}</p>
   <div class="company-chart">{{ fwd.chart | safe }}</div>
-  <p class="chart-instruction">Each line is one list's return since {{ pivot }}, at each month-end. The dashed grey lines are the two ETFs, and the dotted horizontal lines mark where each ETF stands now: a list ending above them has beaten that market so far. Click a name in the legend to hide or show it.</p>
+  <p class="chart-instruction">Each line is one list's return since {{ pivot }}, at each month-end close. The dashed grey lines are the two ETFs; the S&amp;P 500 (SPY) is the one to beat, the world (VT) is there for context. The dotted horizontal lines mark where each ETF stands now: a list ending above them has beaten that market so far. The chart opens on a few lists; click a name in the legend to show or hide any of them. The tables below show every list.</p>
   {% else %}
   <p class="empty">Not started yet: the first point is the close of {{ first_fwd }}, added by the update on {{ first_fwd_run }}.</p>
   {% endif %}
@@ -39,6 +39,23 @@
 <section class="card" id="forward-results">
   <h2>Forward results</h2>
   {% with t = fwd %}{% include "forward_results.html.j2" %}{% endwith %}
+</section>
+{% endif %}
+
+{% if fwd.history %}
+<section class="card" id="forward-history">
+  <h2>Month by month</h2>
+  <p class="muted">One row per month-end close, newest first: each list's total return since {{ pivot }}, and below it the gap to the S&amp;P 500 ETF ({{ fwd.reference }}) in percentage points (pp). A list ahead of it shows a positive gap. The ETFs' own returns are on the right.</p>
+  <div class="table-responsive-wrapper fw-history" tabindex="0">
+    <table class="summary-table">
+      <thead><tr><th>Close</th>{% for n in fwd.history_names %}<th class="num{% if loop.index > fwd.n_lists %} fw-bench{% endif %}">{{ n }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in fwd.history %}
+        <tr><td>{{ r.close }}</td>{% for c in r.cells %}<td class="{{ c.cls }}">{{ c.text }}<br><span class="fw-gap {{ c.gap.cls }}">{{ c.gap.text }}</span></td>{% endfor %}{% for c in r.bench %}<td class="{{ c.cls }} fw-bench">{{ c.text }}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endif %}
 

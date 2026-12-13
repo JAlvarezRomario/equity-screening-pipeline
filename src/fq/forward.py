@@ -7,7 +7,7 @@ amounts per company and held without trading (buy and hold: the weights drift wi
 month-end the USD total return (dividends reinvested on the ex-date, gross of withholding tax, as Yahoo's adjusted
 closes) of each member is stored (`ledger`), with its price-only return beside it (`Price_Return`, from the closes
 adjusted for splits only: the gap is what the dividends added). Each list and the portfolio is compared with
-`BENCHMARKS` (S&P 500 and total world ETFs), measured the same way. Pure functions except the parquet I/O and
+`BENCHMARKS` (S&P 500 and total world ETFs), measured the same way; the S&P 500 (`WORLD`) is the one to beat. Pure functions except the parquet I/O and
 `update`, which takes the price and FX downloads as arguments.
 
 The ledger runs from `BACK_MONTHS` before `START` (`back_start`): the months up to `START` are the backward test
@@ -54,7 +54,9 @@ log = logging.getLogger(__name__)
 # forward after it. The first test (Oct 30 close) is kept in `archive_2026-10-30_cohort/`, not shown.
 START = pd.Timestamp("2026-12-31")
 BENCHMARKS = {"SPY": "S&P 500 (SPY)", "VT": "Total world (VT)"}  # USD ETFs, total return
-WORLD = "VT"  # the market each list is ranked against
+# The market each list is ranked against (user's choice, Dec 13, 2026: the S&P 500's total return is the one to beat;
+# VT stays on the page for context).
+WORLD = "SPY"
 PORTFOLIO_LIST = "Portfolio (equal weight)"
 # Tabs renamed since the cohort was frozen: today's name -> the cohort's (none since the Nov 2026 re-freeze).
 RENAMED: dict[str, str] = {}
@@ -150,11 +152,7 @@ def apply_gate(cohort: pd.DataFrame, gate: pd.DataFrame) -> pd.DataFrame:
     members and the portfolio stay. `attrs["gated_out"]` counts the companies left out, `attrs["gate_date"]` is the
     last grade's date."""
     failed = set(gate.loc[gate["Passes"].eq(False), "Ticker"])
-    out_rows = (
-        cohort["List"].ne(PORTFOLIO_LIST)
-        & ~cohort["List"].isin(LATE_LISTS)
-        & cohort["Ticker"].isin(failed)
-    )
+    out_rows = cohort["List"].ne(PORTFOLIO_LIST) & ~cohort["List"].isin(LATE_LISTS) & cohort["Ticker"].isin(failed)
     out = cohort.loc[~out_rows].reset_index(drop=True)
     out.attrs["gated_out"] = cohort.loc[out_rows, "Ticker"].nunique()
     out.attrs["gate_date"] = pd.to_datetime(gate["Graded_At"]).max()
@@ -404,8 +402,8 @@ def summary(
 ) -> pd.DataFrame:
     """One row per series: return to date, the part of it the dividends added (points: total minus price-only return;
     only when every row has its price-only return), excess over each benchmark (points), annualised return (once a
-    year has passed), worst fall from a high (monthly marks), share of months ahead of the world ETF, share of members
-    ahead of it, stale members and, with `live` (today's published lists), how many members are still on their list."""
+    year has passed), worst fall from a high (monthly marks), share of months ahead of the reference ETF (`WORLD`),
+    share of members ahead of it, stale members and, with `live` (today's published lists), how many members are still on their list."""
     start, last = values.index[0], values.index[-1]
     months = (last.year - start.year) * 12 + (last.month - start.month)
     years = (last - start).days / 365.25
@@ -428,7 +426,7 @@ def summary(
             row[f"vs {ticker}"] = ret - values[label].iloc[-1] if label in values.columns else np.nan
         row["Annualised"] = ((1 + ret / 100) ** (1 / years) - 1) * 100 if years >= 1 and pd.notna(ret) else np.nan
         row["Max_Drawdown"] = _max_drawdown(values[name])
-        if world is not None and months and name != BENCHMARKS[WORLD]:  # VT against itself says nothing
+        if world is not None and months and name != BENCHMARKS[WORLD]:  # the reference against itself says nothing
             ahead = (step[name] > step[BENCHMARKS[WORLD]]).iloc[1:]
             row["Months_Ahead"] = ahead.mean() * 100
         if len(members) and pd.notna(world_member):
