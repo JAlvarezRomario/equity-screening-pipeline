@@ -13,15 +13,17 @@ Rules, in order (`references/playbook.md` gives their sources):
 1. Thesis impaired (the appraisal's forensic or business gate failed) -> sell all, whatever the tax.
 2. Stale (appraisal older than `STALE_DAYS`, or named with `--stale`) -> no trade; re-appraise first.
 3. Weight above `MAX_WEIGHT` -> trim to it.
-4. Weight below `MIN_WEIGHT` -> top up to it when its new-money P50 is within `TIE_BAND_PTS` of the best place
-   for new money; otherwise flagged and left to rule 6.
+4. Weight below `MIN_WEIGHT` -> flagged; added to only as one of the best buys (rules 5 and 6).
 5. Cash and proceeds -> the best 6-year after-tax P50 among holdings and the buy universe (outperform-15y OUTPERFORM
    CANDIDATE and WATCH names), each up to `MAX_WEIGHT`, a new name at least `MIN_WEIGHT`: always fully invested.
-   Names within `TIE_BAND_PTS` of the best share the money (closer than appraisals can tell apart).
+   At most `MAX_BUYS` names; among those within `TIE_BAND_PTS` of the best (closer than the appraisals can tell
+   apart) the better P10 goes first.
 6. Switch: a holding is sold when the place its money would go returns at least `SWITCH_BAR_PTS` a year more after
    the tax and trading cost paid today (P50), its bear (P10) is no worse, and with no multiple moving it still gains
    `FLAT_BAR_PTS`.
-A buy never takes a sector or country above its cap; holdings already above are reported, not sold. Net buys below
+At most `MAX_SELLS` sales and `MAX_BUYS` buys per review. A buy never takes a sector or country above its cap;
+holdings already above are reported, not sold. Two options are run: A on the full universe, B adding only to
+existing positions. Net buys below
 `MIN_TRADE_PCT` are folded into the largest buy. `robustness()` reruns the rules on noisy figures (report only).
 
 Writes `output/analyses/portfolio/<date>_advice.json` and appends the run to `ledger.jsonl` beside it (never edited).
@@ -56,10 +58,12 @@ MIN_WEIGHT = 2.0  # %: top up or flag below; a new name starts at least here
 STALE_DAYS = 365
 SECTOR_CAP = 25.0  # % a buy may not take a sector above (Klarman: diversify across unrelated business risks)
 COUNTRY_CAP = 35.0  # % a buy may not take a country above (China and Hong Kong count as one)
-TIE_BAND_PTS = 1.0  # new-money P50 points within which buys are treated as equal and share the money
+TIE_BAND_PTS = 1.0  # new-money P50 points within which buys are treated as equal (then chosen by P10)
 ALLOC_STEP = 0.25  # %: the round size in which tied names are filled
 FLAT_BAR_PTS = 1.5  # points a switch must still add with no multiple moving (half the switch bar)
-TRADE_COST_PCT = 0.3  # % of each side traded: commission, spread and FX
+TRADE_COST_PCT = 1.0  # % of each side traded: the broker's fee, 1% to buy and 1% to sell (user, Dec 13, 2026)
+MAX_SELLS = 2  # at most this many sales (and trims) per review (user, Dec 13, 2026)
+MAX_BUYS = 2  # at most this many names bought or added to per review (user, Dec 13, 2026)
 MIN_TRADE_PCT = 0.5  # %: no net buy below this
 NOISE_PTS = 1.5  # appraisal noise, sd of a shift to each name's figures, for the robustness check
 NOISE_DRAWS = 200
@@ -241,13 +245,17 @@ def group_weights(weights: dict[str, float], meta: dict[str, dict]) -> dict[tupl
 
 
 def allocate(amount: float, targets: list[dict], room: dict[str, float], held: dict[str, float],
-             meta: dict[str, dict] | None = None) -> tuple[list[tuple], float]:  # fmt: skip
+             meta: dict[str, dict] | None = None, chosen: set[str] | None = None,
+             max_names: int | None = None) -> tuple[list[tuple], float]:  # fmt: skip
     """Water-filling: the names whose new-money P50 is within `TIE_BAND_PTS` of the best still open share the money
     in rounds of `ALLOC_STEP`; as they fill, the next names join. Each name up to its room and to what its country
     and sector caps leave (a buy never takes a group above its cap; a group already above it gets no buys); a name not
-    yet held takes at least MIN_WEIGHT. Returns ([(ticker, amount)], what could not be placed), leaving `room` and
-    `held` untouched. `targets` are sorted by new-money P50, best first."""
+    yet held takes at least MIN_WEIGHT. With `max_names`, the money goes to the names in `chosen` (already bought in
+    this review) and to at most `max_names - len(chosen)` others. Returns ([(ticker, amount)], what could not be
+    placed), leaving `room` and `held` untouched. `targets` are in order of preference (`rank`)."""
     meta = meta or {}
+    chosen = set(chosen or ())
+    free = math.inf if max_names is None else max(max_names - len(chosen), 0)
     gw = group_weights(held, meta)
     scale = (sum(held.values()) + amount) / 100  # the limits are shares of the portfolio after today's tax
     out: dict[str, float] = {}
@@ -259,17 +267,25 @@ def allocate(amount: float, targets: list[dict], room: dict[str, float], held: d
         return min([lim] + [cap * scale - gw.get((f, g), 0.0) for f, g, cap in keys])
 
     while left > EPS and open_:
-        top = open_[0]["new"]["p50"]
+        if free <= 0:
+            open_ = [t for t in open_ if t["ticker"] in chosen or t["ticker"] in out]
+            if not open_:
+                break
+        top = max(t["new"]["p50"] for t in open_)
         for t in [t for t in open_ if t["new"]["p50"] >= top - TIE_BAND_PTS]:
             if left <= EPS:
                 break
             x = t["ticker"]
+            if x not in chosen and x not in out and free <= 0:
+                continue
             keys = group_keys(meta.get(x, {}))
             new = held.get(x, 0.0) + out.get(x, 0.0) <= EPS
             take = min(capacity(x, keys), left, MIN_WEIGHT if new else ALLOC_STEP)
             if take <= EPS or (new and take < MIN_WEIGHT - EPS):
                 open_.remove(t)
                 continue
+            if x not in chosen and x not in out:
+                free -= 1
             out[x] = out.get(x, 0.0) + take
             left -= take
             for f, g, _ in keys:
@@ -277,12 +293,27 @@ def allocate(amount: float, targets: list[dict], room: dict[str, float], held: d
     if left > EPS:  # no room within the country and sector caps: names already held, up to the size limit only
         for t in targets:
             x = t["ticker"]
+            if x not in chosen and x not in out and free <= 0:
+                continue
             take = min(room.get(x, 0.0), MAX_WEIGHT * scale - held.get(x, 0.0)) - out.get(x, 0.0)
             take = min(take, left)
             if take > EPS and held.get(x, 0.0) > EPS:
+                if x not in chosen and x not in out:
+                    free -= 1
                 out[x] = out.get(x, 0.0) + take
                 left -= take
     return list(out.items()), max(left, 0.0)
+
+
+def rank(names: list[dict]) -> list[dict]:
+    """Order of preference for new money: the names within `TIE_BAND_PTS` of the best P50 first, by their P10 (with
+    two buys at most, a tie the appraisals cannot split is decided on the bear case), then the rest by P50."""
+    if not names:
+        return []
+    top = max(x["new"]["p50"] for x in names)
+    band = sorted((x for x in names if x["new"]["p50"] >= top - TIE_BAND_PTS), key=lambda x: -x["new"]["p10"])
+    rest = sorted((x for x in names if x["new"]["p50"] < top - TIE_BAND_PTS), key=lambda x: -x["new"]["p50"])
+    return band + rest
 
 
 def _blend(plan: list[tuple], by: dict[str, dict], key: str, field: str = "new") -> float:
@@ -300,9 +331,11 @@ def decide(
     bar: float | None = None,
 ) -> dict:
     """Apply the rules. `holdings`: dicts with ticker, weight, gain, hold/new (P10/P50/P90), impaired, stale.
-    `universe`: buyable names not held, with new (P10/P50/P90). `bar`: the switch bar (default SWITCH_BAR_PTS).
-    Returns actions, trades, net orders, the weights after, tax and trading costs. The money to buy with is net of
-    the trading cost of both sides (`pool`), so the weights after sum to 100 less tax and costs."""
+    `universe`: buyable names not held, with new (P10/P50/P90); empty = only add to holdings (option B).
+    `bar`: the switch bar (default SWITCH_BAR_PTS). At most MAX_SELLS sales (impaired first, then trims, then the
+    switches worth most: weight x edge) and MAX_BUYS names bought. Returns actions, trades, net orders, the weights
+    after, tax and trading costs. The money to buy with is net of the trading cost of both sides (`pool`), so the
+    weights after sum to 100 less tax and costs."""
     bar = SWITCH_BAR_PTS if bar is None else bar
     c = TRADE_COST_PCT / 100
     by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
@@ -320,20 +353,29 @@ def decide(
         tax += tx
         trades.append({"ticker": t, "side": "sell", "weight": amount, "tax": tx, "rule": rule, "why": why})
 
-    for h in holdings:
+    n_sells = 0
+    for h in sorted(holdings, key=lambda h: h["hold"]["p50"]):  # the worst first, if the order limit binds
         t = h["ticker"]
         if h["impaired"]:
-            sell(t, w[t], "1 impaired", f"gate failed: {', '.join(h['impaired'])}")
-            actions[t] = ("SELL", "1 impaired")
+            if n_sells < MAX_SELLS:
+                sell(t, w[t], "1 impaired", f"gate failed: {', '.join(h['impaired'])}")
+                actions[t] = ("SELL", "1 impaired")
+                n_sells += 1
+            else:
+                actions[t] = ("SELL next review", "1 impaired; order limit")
         elif h["stale"]:
             actions[t] = ("RE-APPRAISE", "2 stale")
     frozen = {t for t in actions}
 
-    for h in holdings:
+    for h in sorted(holdings, key=lambda h: -w[h["ticker"]]):
         t = h["ticker"]
         if t not in frozen and w[t] > MAX_WEIGHT + EPS:
-            sell(t, w[t] - MAX_WEIGHT, "3 size limit", f"above {MAX_WEIGHT:g}%")
-            actions[t] = ("TRIM", "3 size limit")
+            if n_sells < MAX_SELLS:
+                sell(t, w[t] - MAX_WEIGHT, "3 size limit", f"above {MAX_WEIGHT:g}%")
+                actions[t] = ("TRIM", "3 size limit")
+                n_sells += 1
+            else:
+                actions[t] = ("TRIM next review", "3 size limit; order limit")
 
     live = [h for h in holdings if h["ticker"] not in frozen and w[h["ticker"]] > EPS]
     tot = sum(w[h["ticker"]] for h in live) or 1.0
@@ -350,24 +392,12 @@ def decide(
         pool -= amount
         trades.append({"ticker": t, "side": "buy", "weight": amount, "tax": 0.0, "rule": rule, "why": why})
 
-    best_new = max([by[t]["new"]["p50"] for t in room if room[t] > EPS], default=-math.inf)
-    for h in sorted(live, key=lambda h: -h["hold"]["p50"]):
-        t = h["ticker"]
-        if w[t] < MIN_WEIGHT - EPS:
-            if h["new"]["p50"] >= best_new - TIE_BAND_PTS and pool > EPS:
-                buy(
-                    t,
-                    min(MIN_WEIGHT - w[t], pool),
-                    "4 minimum size",
-                    f"below {MIN_WEIGHT:g}%, P50 within {TIE_BAND_PTS:g} pts of the best buy",
-                )
-                actions[t] = ("TOP UP", "4 minimum size")
-            else:
-                actions.setdefault(t, ("HOLD (small)", "4 minimum size"))
+    for h in live:  # 4. a small holding is added to only as one of the best buys (rules 5 and 6), never on its own
+        if w[h["ticker"]] < MIN_WEIGHT - EPS:
+            actions.setdefault(h["ticker"], ("HOLD (small)", "4 minimum size"))
 
     def targets(exclude: set[str]) -> list[dict]:
-        names = [by[t] for t in room if t not in exclude and room[t] > EPS]
-        return sorted(names, key=lambda x: -x["new"]["p50"])
+        return rank([by[t] for t in room if t not in exclude and room[t] > EPS])
 
     sold = set(frozen)
 
@@ -376,29 +406,34 @@ def decide(
         tg = targets(exclude)
         if not tg:
             return
-        plan, left = allocate(amount, tg, room, held, meta)
-        if left > EPS:  # every name at its limits (a portfolio of fewer than 100 / MAX_WEIGHT names): the best held
-            best = next((x["ticker"] for x in tg if held.get(x["ticker"], 0.0) > EPS), tg[0]["ticker"])
-            plan.append((best, left))  # name takes the rest, above the limit, so the portfolio stays fully invested
+        plan, left = allocate(amount, tg, room, held, meta, set(buys), MAX_BUYS)
+        if left > EPS:  # the chosen names are at their limits: the best of them takes the rest, above the limit, so
+            got = [x for x, _ in plan] + list(buys)  # the portfolio stays fully invested within MAX_BUYS names
+            best = next((x["ticker"] for x in tg if x["ticker"] in got), None)
+            best = best or next((x["ticker"] for x in tg if held.get(x["ticker"], 0.0) > EPS), tg[0]["ticker"])
+            plan.append((best, left))
         for t, a in plan:
             buy(t, a, rule, why)
 
     if pool > EPS:
         place(pool, "5 fully invested", "cash and proceeds to the best 6-year after-tax P50", sold)
 
-    # 6. switches: the holding whose money gains most, one at a time, while one clears the bar
-    while True:
-        best = None
+    def switches(chosen: set[str], fresh: bool = False) -> list[tuple]:
+        """The switches that clear the bar, worth most first: (worth, adv, holding, plan, p50, p10, flat). `fresh`:
+        as at the next review: new buy slots, into names not already bought in this review."""
+        out = []
         for h in live:
             t = h["ticker"]
             if t in sold or t in buys or w[t] <= EPS:
                 continue
             tg = targets(sold | {t})
+            if fresh:
+                tg = [x for x in tg if x["ticker"] not in buys]
             if not tg:
                 continue
             amount = (w[t] - horizon.tax_on_sale(w[t], h["gain"]) - w[t] * c) * (1 - c)
             held = {x: w.get(x, 0.0) + buys.get(x, 0.0) for x in by}
-            plan, left = allocate(amount, tg, room, held, meta)
+            plan, left = allocate(amount, tg, room, held, meta, chosen, MAX_BUYS)
             if left > EPS or not plan:  # a switch needs somewhere to put all the money within the limits
                 continue
             sw = functools.partial(horizon.switch_irr, gain_old_pct=h["gain"], cost_pct=TRADE_COST_PCT)
@@ -406,22 +441,35 @@ def decide(
             adv = p50 - h["hold"]["p50"]
             # robust to timing: with no multiple moving at all in 6 years, the switch must still gain FLAT_BAR_PTS
             flat = sw(_blend(plan, by, "entry", "new_rerating")) - h["rerating"]["entry"]
-            if (adv >= bar and p10 >= h["hold"]["p10"] and flat >= FLAT_BAR_PTS
-                    and (best is None or adv > best[0])):  # fmt: skip
-                best = (adv, h, plan, p50, p10, flat)
-        if best is None:
-            break
-        adv, h, plan, p50, p10, flat = best
-        t = h["ticker"]
+            if adv >= bar and p10 >= h["hold"]["p10"] and flat >= FLAT_BAR_PTS:
+                out.append((adv * w[t], adv, h, plan, p50, p10, flat))  # worth: the edge times the money moved
+        return sorted(out, key=lambda x: -x[0])
+
+    def why_of(adv, h, plan, p50, p10, flat) -> str:
         names = [x for x, _ in sorted(plan, key=lambda p: -p[1])]
-        dest = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
-        why = (f"after-tax 6y P50 {h['hold']['p50']:.1f}% -> {p50:.1f}% (+{adv:.1f} pts), "
-               f"P10 {h['hold']['p10']:.1f}% -> {p10:.1f}%; with no rerating {flat:+.1f} pts; into {dest}")  # fmt: skip
-        sell(t, w[t], "6 superior opportunity", why)
+        return (f"after-tax 6y P50 {h['hold']['p50']:.1f}% -> {p50:.1f}% (+{adv:.1f} pts), "
+                f"P10 {h['hold']['p10']:.1f}% -> {p10:.1f}%; with no rerating {flat:+.1f} pts; into "
+                f"{', '.join(names)}")  # fmt: skip
+
+    # 6. switches: the one worth most, one at a time, while one clears the bar and the sale limit allows
+    while n_sells < MAX_SELLS:
+        cands = switches(set(buys))
+        if not cands:
+            break
+        _, adv, h, plan, p50, p10, flat = cands[0]
+        t = h["ticker"]
+        sell(t, w[t], "6 superior opportunity", why_of(adv, h, plan, p50, p10, flat))
         actions[t] = ("SELL (switch)", "6 superior opportunity")
+        n_sells += 1
         sold.add(t)
         room.pop(t, None)
         place(pool, "6 superior opportunity", f"proceeds of {t}", sold)
+    # what the sale limit holds back: switches that clear the bar on their own (fresh buys), for the next review
+    waiting = []
+    for _, adv, h, plan, p50, p10, flat in switches(set(), fresh=True):
+        actions[h["ticker"]] = ("SWITCH next review", "6; order limit")
+        waiting.append({"ticker": h["ticker"], "weight": w[h["ticker"]], "adv": adv,
+                        "why": why_of(adv, h, plan, p50, p10, flat)})  # fmt: skip
 
     # minimum order: a net buy below MIN_TRADE_PCT goes to the largest buy instead
     small = [t for t, v in buys.items() if EPS < v < MIN_TRADE_PCT - EPS]
@@ -434,15 +482,13 @@ def decide(
                            "why": f"below {MIN_TRADE_PCT:g}%: moved to {to}"})  # fmt: skip
             trades.append({"ticker": to, "side": "buy", "weight": v, "tax": 0.0, "rule": "minimum order",
                            "why": f"from {t}"})  # fmt: skip
-            if actions.get(t, ("",))[0] == "TOP UP":
-                actions[t] = ("HOLD (small)", "4 minimum size")
 
     for h in holdings:
         actions.setdefault(h["ticker"], ("HOLD", "no rule fired"))
     for t in buys:
         if t not in w:
             actions[t] = ("BUY (new)", "5/6")
-        elif actions.get(t, ("",))[0] == "HOLD":
+        elif actions.get(t, ("",))[0] in ("HOLD", "HOLD (small)"):
             actions[t] = ("ADD", "5/6")
 
     after = {t: w.get(t, 0.0) + buys.get(t, 0.0) for t in set(w) | set(buys)}
@@ -451,6 +497,7 @@ def decide(
     net |= {t: v for t, v in buys.items() if t not in w}
     net = {t: v for t, v in net.items() if abs(v) > EPS}
     return {"actions": actions, "trades": trades, "net": net, "weights_after": after, "tax": tax, "costs": costs,
+            "waiting": waiting,
             "cash_left": max(pool, 0.0),
             "portfolio_p50_hold": port_p50,
             "before": _wealth_rate({h["ticker"]: h["weight"] for h in holdings}, {}, by, cash),
@@ -550,25 +597,35 @@ def _f(x: float) -> str:
     return "n/a" if x is None or not math.isfinite(x) else f"{x:.1f}"
 
 
-def print_report(res: dict, holdings: list[dict], universe: list[dict]) -> None:
+OPTIONS = {"full": "Option A: buys from the full universe", "held": "Option B: only add to existing positions"}
+
+
+def print_report(results: dict[str, dict], holdings: list[dict], universe: list[dict]) -> None:
     by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
     print("\n## Holdings (6-year after-tax IRR %, USD; hold = keep the shares, tax on the gain paid in year 6)")
     print("| Symbol | Ticker | Weight | Gain | 15y verdict | Lens | Hold P10/P50/P90 | New money P50 | Rerating base "
-          "(drift/none/full) | Action | Rule |")  # fmt: skip
-    print("|---|---|---|---|---|---|---|---|---|---|---|")
+          "(drift/none/full) | " + " | ".join(f"Action {k}" for k in results) + " |")  # fmt: skip
+    print("|---|---|---|---|---|---|---|---|---|" + "---|" * len(results))
     for h in sorted(holdings, key=lambda h: -h["weight"]):
-        a = res["actions"][h["ticker"]]
         rr = h["rerating"]
+        acts = " | ".join(f"{r['actions'][h['ticker']][0]} ({r['actions'][h['ticker']][1]})" for r in results.values())
         print(f"| {h['symbol']} | {h['ticker']} | {h['weight']:.1f}% | {h['gain']:.1f}% | {h['verdict']} | {h['lens']} "
               f"| {_f(h['hold']['p10'])} / {_f(h['hold']['p50'])} / {_f(h['hold']['p90'])} | {_f(h['new']['p50'])} "
-              f"| {_f(rr['drift'])} / {_f(rr['entry'])} / {_f(rr['exit'])} | {a[0]} | {a[1]} |")  # fmt: skip
-    print(f"\nPortfolio hold P50 (weighted, invested part): {res['portfolio_p50_hold']:.1f}%")
+              f"| {_f(rr['drift'])} / {_f(rr['entry'])} / {_f(rr['exit'])} | {acts} |")  # fmt: skip
+    first = next(iter(results.values()))
+    print(f"\nPortfolio hold P50 (weighted, invested part): {first['portfolio_p50_hold']:.1f}%")
     print("\n## Buy universe (best new-money P50, priced live)")
     print("| Ticker | Name | 15y verdict | New P10/P50/P90 | Price / max buy | Price |")
     print("|---|---|---|---|---|---|")
     for u in sorted(universe, key=lambda u: -u["new"]["p50"])[:12]:
         print(f"| {u['ticker']} | {u['name']} | {u['verdict']} | {_f(u['new']['p10'])} / {_f(u['new']['p50'])} / "
               f"{_f(u['new']['p90'])} | {u['price_to_max']} | {u['price_src']} |")  # fmt: skip
+    for key, res in results.items():
+        print_option(OPTIONS.get(key, key), res, by)
+
+
+def print_option(title: str, res: dict, by: dict) -> None:
+    print(f"\n# {title} (at most {MAX_SELLS} sales and {MAX_BUYS} buys; fee {TRADE_COST_PCT:g}% a side)")
     print("\n## Trades")
     for t in res["trades"]:
         name = by[t["ticker"]].get("symbol") or by[t["ticker"]].get("name", "")
@@ -577,11 +634,23 @@ def print_report(res: dict, holdings: list[dict], universe: list[dict]) -> None:
             + (f", tax {t['tax']:+.2f}%" if t["side"] == "sell" else "")
             + f" [rule {t['rule']}] {t['why']}"
         )
+    if not res["trades"]:
+        print("- none: no rule fired")
+    if res.get("waiting"):
+        print(f"\n## Waiting for the next review (clear the bar, but the {MAX_SELLS}-sale limit is used)")
+        for x in res["waiting"]:
+            print(f"- SWITCH {x['ticker']} ({x['weight']:.2f}%): {x['why']}")
     print("\n## Net orders (portfolio %, sells first)")
     for t, v in sorted(res["net"].items(), key=lambda x: x[1]):
         if abs(v) > 0.005:
             print(f"- {'SELL' if v < 0 else 'BUY'} {t}: {abs(v):.2f}%")
-    print(f"\nTax triggered: {res['tax']:.2f}% of the portfolio. Trading costs: {res['costs']:.2f}% "
+    tot_after = sum(res["weights_after"].values()) or 1.0
+    over = {t: v / tot_after * 100 for t, v in res["weights_after"].items() if v / tot_after * 100 > MAX_WEIGHT + 0.05}
+    for t, v in over.items():
+        print(f"  WARN {t} ends at {v:.1f}%, above the {MAX_WEIGHT:g}% limit"
+              + (": the 2 buys could not take all the money within it" if t in res["net"] and res["net"][t] > 0
+                 else ": held above the limit (trim waits for the order limit)"))  # fmt: skip
+    print(f"\nTax triggered: {res['tax']:.2f}% of the portfolio. Fees: {res['costs']:.2f}% "
           f"({TRADE_COST_PCT:g}% a side). Cash left: {res['cash_left']:.2f}%.")  # fmt: skip
     b, a = res["before"], res["after"]
     print(f"6-year after-tax IRR, weighted P50 / weighted P10 (no diversification credit): before {b['p50']:.1f}% / "
@@ -698,11 +767,14 @@ def main() -> None:
     holdings = [build_holding(r, cache[r["symbol"]], hist, a.offline, today, stale) for r in rows]
     universe = build_universe({h["ticker"] for h in holdings}, hist, a.offline, today, a.live_top)
     meta = sector_country()
-    res = decide(holdings, cash, universe, meta)
-    res["concentration"] = concentration(res["weights_after"])
-    res["concentration_before"] = concentration({h["ticker"]: h["weight"] for h in holdings})
-    res["robustness"] = robustness(holdings, cash, universe, meta, res)
-    print_report(res, holdings, universe)
+    results = {}
+    for key, uni in (("full", universe), ("held", [])):
+        res = decide(holdings, cash, uni, meta)
+        res["concentration"] = concentration(res["weights_after"])
+        res["concentration_before"] = concentration({h["ticker"]: h["weight"] for h in holdings})
+        res["robustness"] = robustness(holdings, cash, uni, meta, res)
+        results[key] = res
+    print_report(results, holdings, universe)
 
     stamp = today.strftime("%Y-%m-%d")
     record = {"run_at": today.isoformat(timespec="seconds"), "input": str(a.input), "cash": cash,
@@ -710,19 +782,22 @@ def main() -> None:
                            "switch_bar": SWITCH_BAR_PTS, "max_weight": MAX_WEIGHT, "min_weight": MIN_WEIGHT,
                            "tie_band": TIE_BAND_PTS, "flat_bar": FLAT_BAR_PTS, "trade_cost": TRADE_COST_PCT,
                            "min_trade": MIN_TRADE_PCT, "sector_cap": SECTOR_CAP, "country_cap": COUNTRY_CAP,
+                           "max_sells": MAX_SELLS, "max_buys": MAX_BUYS,
                            "years": horizon.YEARS, "offline": a.offline},
               "holdings": holdings, "universe": universe,
-              "result": {**res, "actions": {k: list(v) for k, v in res["actions"].items()}}}  # fmt: skip
+              "results": {k: {**r, "actions": {t: list(v) for t, v in r["actions"].items()}}
+                          for k, r in results.items()}}  # fmt: skip
     path = OUT / f"{stamp}_advice.json"
     path.write_text(json.dumps(_finite(record), indent=1, default=str), encoding="utf-8")
     print(f"\nSaved {path.relative_to(ROOT)}")
     if not a.no_ledger:
+        options = {k: {"actions": record["results"][k]["actions"], "trades": r["trades"], "net": r["net"],
+                       "waiting": r["waiting"],
+                       "tax": r["tax"], "costs": r["costs"], "robustness": r["robustness"],
+                       "before": r["before"], "after": r["after"]} for k, r in results.items()}  # fmt: skip
         with open(OUT / "ledger.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(_finite({"run_at": record["run_at"], "settings": record["settings"],
-                                        "actions": record["result"]["actions"], "trades": res["trades"],
-                                        "net": res["net"], "tax": res["tax"], "costs": res["costs"],
-                                        "robustness": res["robustness"],
-                                        "before": res["before"], "after": res["after"],
+                                        "options": options,
                                         "hold_p50": {h["ticker"]: h["hold"]["p50"] for h in holdings}}),
                                default=str) + "\n")  # fmt: skip
 

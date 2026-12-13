@@ -20,9 +20,15 @@ Read it before the first run of a session.
 - A switch must add **at least 3 points a year** of after-tax 6-year P50, after the tax and trading cost paid today,
   and its P10 must be no worse. With no multiple moving in 6 years it must still add **1.5 points** (the timing of a
   rerating cannot be predicted; Dec 13, 2026, after the first live run).
-- Trading cost 0.3% a side (commission, spread, FX); no net buy below 0.5%.
-- Buyable names within **1 point** of the best new-money P50 share the money in equal rounds: appraisals cannot tell
-  them apart, and the greedy fill had put 46% into four names.
+- **Broker fee 1% to buy and 1% to sell** (Dec 13, 2026): a switch pays both, cash put to work pays one. No net buy
+  below 0.5%.
+- **At most 2 sales and 2 buys per review** (Dec 13, 2026). Trims count as sales. Sales go in this order: impaired
+  (the worst hold P50 first; any beyond the limit shows as "SELL next review"), trims, then the switches worth most
+  (edge x weight moved). Buys: at most 2 names bought or added to, top-ups included.
+- **Two options every run**: **A** buys from the full universe (holdings and buyable names); **B** only adds to
+  existing positions. Both are printed, saved and logged; the user chooses.
+- Buyable names within **1 point** of the best new-money P50 cannot be told apart by the appraisals: among them the
+  better P10 (bear case) is chosen first.
 - Position limits **12% max, 2% min**. A buy never takes a sector above 25% or a country above 35% (China and Hong
   Kong count as one); holdings already above these are reported, not sold.
 - Buy universe: **only names already revealed by outperform-15y** (OUTPERFORM CANDIDATE, WATCH), with a moat grade,
@@ -51,12 +57,13 @@ and update this section.
 2. **Stale -> no trade; re-appraise first**: the appraisal is over 12 months old, or step 3 finds a newer annual
    report that moves the thesis (pass `--stale T`).
 3. **Size limit -> trim** to 12% (Marks: trim on a risk limit, not because the price rose).
-4. **Below 2% -> top up** to 2% when its new-money P50 is within 1 point of the best buy; otherwise flagged and left
-   to rule 6.
-5. **Fully invested**: cash and proceeds go to the best after-tax 6-year P50 (new money) among holdings and the buy
-   universe, near-ties sharing, each up to 12%, a new name at least 2%, within the sector and country caps.
+4. **Below 2% -> flagged** "HOLD (small)". It is added to only when it is one of the best places for new money
+   (rules 5 and 6), since a top-up would use one of the 2 buys.
+5. **Fully invested**: cash and proceeds go to the best after-tax 6-year P50 (new money), at most 2 names, each up to
+   12%, a new name at least 2%, within the sector and country caps. If the 2 names cannot take it all within the
+   limits, the better one takes the rest above them (the memo says so).
 6. **Superior opportunity -> switch** (Fisher's reason 3): sold only when the bar above is cleared on P50, P10 and
-   the no-rerating test, against where its money would actually go.
+   the no-rerating test, against where its money would actually go (the 2 buys), while the sale limit allows.
 
 Then a **robustness check** (report only): the rules rerun 200 times with every name's figures moved by noise of sd
 1.5 points, and at bars of 4 and 5 points. A proposed sale that fires in under 70% of draws is **fragile**. Names
@@ -95,10 +102,12 @@ the path of the investor's own currency moves every name alike.
 ## Memo template
 ```
 # Portfolio review, <date>: 6-year after-tax plan
-**Orders** (net, portfolio %): SELL ... / BUY ... ; tax triggered <x%>; after-tax 6y P50 <before> -> <after> (P10 <b> -> <a>).
+**Option A, full universe** (net, portfolio %): SELL ... / BUY ... ; tax <x%>, fees <y%>; after-tax 6y P50 <before> -> <after> (P10 <b> -> <a>).
+**Option B, add to existing only**: the same line.
+**Which one:** one sentence on what separates them (return, risk, concentration, new names to research).
 **Prices:** <live / stored, dates>. **Tickers:** <symbol -> pipeline ticker, ...>
 
-## Orders and the rule behind each (one line each: the rule, the figures that fired it)
+## Orders and the rule behind each, per option (one line each: the rule, the figures that fired it; what waits for the next review)
 ## Holdings (the script's table: weight, gain, 15y verdict, hold P10/P50/P90, rerating bounds, action)
 ## Impairment and drawdown diagnostic (step 3: per name, temporary drop or impairment, the evidence, the searches)
 ## Held back (any proposed trade not advised, and why)

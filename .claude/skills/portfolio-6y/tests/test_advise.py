@@ -90,7 +90,7 @@ def test_small_position_topped_up_when_good():
     assert res["actions"]["S"][0] == "HOLD (small)"
     hs = [_h("S", 1, 9)] + [_h(f"H{i}", 10, 6) for i in range(9)]
     res = advise.decide(hs, 9.0, [])
-    assert res["actions"]["S"][0] == "TOP UP"
+    assert res["actions"]["S"][0] == "ADD"  # the best place for the cash: rule 5 adds to it
     assert res["weights_after"]["S"] >= advise.MIN_WEIGHT
 
 
@@ -175,10 +175,10 @@ def test_robustness_marks_thin_sales():
     res = advise.decide(hs, 0.0, uni)
     rb = advise.robustness(hs, 0.0, uni, None, res, draws=40)
     assert rb["fires"]["A"] == 1.0 and rb["fragile"] == []
-    # a sale exactly at the bar (after cost) fires in about half the draws
-    edge = advise.decide(hs, 0.0, [_u("N", 9.2)])
-    assert edge["actions"]["A"][0] == "SELL (switch)"
-    rb = advise.robustness(hs, 0.0, [_u("N", 9.2)], None, edge, draws=40)
+    # a sale just at the bar (after tax and fees) fires in about half the draws
+    p = next(p / 10 for p in range(90, 160) if advise.decide(hs, 0.0, [_u("N", p / 10)])["actions"]["A"][0] != "HOLD")
+    edge = advise.decide(hs, 0.0, [_u("N", p)])
+    rb = advise.robustness(hs, 0.0, [_u("N", p)], None, edge, draws=40)
     assert "A" in rb["fragile"]
 
 
@@ -194,3 +194,38 @@ def test_live_price_reads_the_reveal(monkeypatch):
     monkeypatch.setitem(sys.modules, "reveal", types.SimpleNamespace(live_price_usd=fake))
     p, src = advise.price_of("ACME", {"currency": "JPY", "price_usd": 1.0}, offline=False)
     assert (p, src, seen["currency"]) == (42.0, "live", "JPY")
+
+
+def test_at_most_two_sells_and_two_buys():
+    hs = [_h(f"A{i}", 10, 5) for i in range(5)] + [_h(f"H{i}", 10, 30) for i in range(5)]
+    for h in hs[5:]:
+        h["new"] = _q(0.0)  # good to keep, no place for new money
+    uni = [_u(f"N{i}", 15 - i * 0.1) for i in range(6)]  # many near-tied, much better buys
+    res = advise.decide(hs, 0.0, uni)
+    sells = {t for t, v in res["net"].items() if v < 0}
+    buys = {t for t, v in res["net"].items() if v > 0}
+    assert len(sells) == advise.MAX_SELLS and len(buys) <= advise.MAX_BUYS
+    waiting = {x["ticker"] for x in res["waiting"]}
+    assert waiting and not waiting & sells  # the rest wait for the next review
+    assert all(res["actions"][t][0] == "SWITCH next review" for t in waiting)
+
+
+def test_impaired_beyond_the_limit_waits():
+    hs = [_h(f"X{i}", 10, 3 + i, impaired=["business"]) for i in range(3)] + [_h(f"H{i}", 10, 6) for i in range(7)]
+    res = advise.decide(hs, 0.0, [_u("N", 8)])
+    assert [res["actions"][f"X{i}"][0] for i in range(3)] == ["SELL", "SELL", "SELL next review"]  # worst first
+
+
+def test_near_ties_go_to_the_better_bear_case():
+    hs = [_h(f"H{i}", 11, 6) for i in range(9)]
+    for h in hs:
+        h["new"] = _q(0.0)
+    safe = {**_u("SAFE", 9.6), "new": {"p10": 6.0, "p50": 9.6, "p90": 12.0}}
+    res = advise.decide(hs, 1.0 + 4.0, [_u("R1", 10.0), _u("R2", 9.9), safe], None)
+    assert "SAFE" in res["net"]  # within the band, the best P10 first
+
+
+def test_option_b_only_adds_to_holdings():
+    hs = [_h("A", 10, 9)] + [_h(f"H{i}", 10, 6) for i in range(8)]
+    res = advise.decide(hs, 10.0, [])
+    assert set(res["net"]) <= {h["ticker"] for h in hs}
