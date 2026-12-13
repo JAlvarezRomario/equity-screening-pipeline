@@ -1,0 +1,114 @@
+---
+name: portfolio-6y
+description: Analyse the user's own portfolio (company, ticker, weight %, unrealised gain %) and give actionable trades (hold, trim, sell, switch, top up, buy) that raise the 6-year total return after the user's own tax on dividends and realised gains (rates in the skill's private settings.local.json), always fully invested. Reads the locked outperform-15y appraisals of each holding and of the buyable names (OUTPERFORM CANDIDATE and WATCH), cuts their engine at 6 years, and applies the exit and rebalancing rules of Graham, Fisher, Marks and Klarman. Use when the user pastes their holdings, or asks what to sell, buy or rebalance. Not for appraising a single company (that is outperform-15y).
+---
+
+# portfolio-6y
+
+Question: **which trades, made today, most raise the portfolio's total return over the next 6 years, after the tax
+those trades cost?** The answer is a short list of orders, each tied to one rule from
+`references/playbook.md` (the distilled `REFERENCES/Disciplined Portfolio Exit and Rebalancing Playbook_ ... .pdf`).
+Read it before the first run of a session.
+
+## Settings (user, Dec 13, 2026)
+- **Tax: the user's own rates, in `settings.local.json`** in this folder (gitignored, never committed):
+  `{"tax_pct": <on dividends and realised gains>, "wht_credit_max": <foreign withholding credited>}`. Foreign
+  withholding is statutory, with no reclaim; the part above the credit is lost. Realised losses offset other stock
+  gains. Any yearly allowance is ignored. `advise.py` refuses to run without the file; never write the rates into
+  this skill's tracked files, the memo excepted (it is gitignored).
+- **Always fully invested**: no cash reserve. This overrides the playbook's cash buffer and Graham's stock/bond bands.
+- A switch must add **at least 3 points a year** of after-tax 6-year P50, after the tax and trading cost paid today,
+  and its P10 must be no worse. With no multiple moving in 6 years it must still add **1.5 points** (the timing of a
+  rerating cannot be predicted; Dec 13, 2026, after the first live run).
+- Trading cost 0.3% a side (commission, spread, FX); no net buy below 0.5%.
+- Buyable names within **1 point** of the best new-money P50 share the money in equal rounds: appraisals cannot tell
+  them apart, and the greedy fill had put 46% into four names.
+- Position limits **12% max, 2% min**. A buy never takes a sector above 25% or a country above 35% (China and Hong
+  Kong count as one); holdings already above these are reported, not sold.
+- Buy universe: **only names already revealed by outperform-15y** (OUTPERFORM CANDIDATE, WATCH), with a moat grade,
+  not split-suspected, appraised within 12 months. No new appraisal is paid for by this skill.
+
+The constants live at the top of `scripts/advise.py` and `scripts/horizon.py`; change them only on the user's word
+and update this section.
+
+## Rules
+- **Never run the pipeline** (`fq ...`, `run.bat`, `deploy.bat`, `python main.py`) and never run `reveal.py`,
+  `research.py` or `history.py refresh`: the 15-year ledger is not this skill's to write. Never edit an appraisal.
+- **All arithmetic goes through the scripts.** Do not compute a return, a tax or a weight in prose.
+- **Holdings are private.** Input, ticker map, advice and memo live in `output/analyses/portfolio/` (gitignored).
+  Never write a holding, a weight or a gain into a tracked file (README, docs, this skill, tests, commits).
+- **No action on price alone** (Graham's Mr. Market, Marks's *Selling Out*): a gain, a fall or a weight that grew is
+  never by itself a reason to sell. Only the rules below are.
+- Claude's own judgement enters in two places only: the impairment diagnostic (step 3) and the memo's words. It may
+  overrule the script in one direction only: holding back a trade the script proposes, with the reason written.
+  It never adds a trade the rules did not produce.
+- Every run is appended to `output/analyses/portfolio/ledger.jsonl` (never edited), so decisions can later be judged
+  on their process, not their outcome (Marks, *You Bet!*).
+
+## The rules the script applies, in order (`scripts/advise.py`)
+1. **Thesis impaired -> sell all, whatever the tax** (Fisher's reasons 1 and 2): the appraisal's forensic or business
+   gate failed. A REJECT on valuation or the Year-10 gate alone is not impairment.
+2. **Stale -> no trade; re-appraise first**: the appraisal is over 12 months old, or step 3 finds a newer annual
+   report that moves the thesis (pass `--stale T`).
+3. **Size limit -> trim** to 12% (Marks: trim on a risk limit, not because the price rose).
+4. **Below 2% -> top up** to 2% when its new-money P50 is within 1 point of the best buy; otherwise flagged and left
+   to rule 6.
+5. **Fully invested**: cash and proceeds go to the best after-tax 6-year P50 (new money) among holdings and the buy
+   universe, near-ties sharing, each up to 12%, a new name at least 2%, within the sector and country caps.
+6. **Superior opportunity -> switch** (Fisher's reason 3): sold only when the bar above is cleared on P50, P10 and
+   the no-rerating test, against where its money would actually go.
+
+Then a **robustness check** (report only): the rules rerun 200 times with every name's figures moved by noise of sd
+1.5 points, and at bars of 4 and 5 points. A proposed sale that fires in under 70% of draws is **fragile**. Names
+"not proposed" but sold in many draws sit near the bar; the noisy draws favour selling (the best of many noisy buys
+looks better than it is), so read that list as "close", not as advice.
+
+How the figures are made (`scripts/horizon.py`): each locked bear/base/bull case is run for 6 years, the sale priced
+on the 15-year engine's own path (today's multiple drifting to the appraiser's exit multiple, read at year 6), with
+the dividends and the gain taxed as above. P10/P50/P90 come from the same simulation as the 15-year skill, ruin
+scaled to 6 years. Every name's figures are moved by the reveal's winner's-curse correction (the shrunk 15-year base
+IRR less the unshrunk), so names picked as the best of many appraisals do not win on their noise. Figures are in USD;
+the path of the investor's own currency moves every name alike.
+
+## Steps
+1. **Input.** Write the pasted table to `output/analyses/portfolio/<YYYY-MM-DD>_input.csv` with the columns
+   `name,ticker,weight_pct,gain_pct` (percent numbers without the sign; one row `CASH,CASH,<w>,0`). Weights that do
+   not sum to 100 are rescaled; say so.
+2. **Run** `uv run python .claude/skills/portfolio-6y/scripts/advise.py output/analyses/portfolio/<date>_input.csv`
+   (live prices; `--offline` uses the reveals' stored prices; `--live-top N` how many buyable names are priced live).
+   - It resolves the user's symbols to pipeline tickers (`tickers.json` beside the input; the name decides between
+     exchanges). If it stops on an UNRESOLVED symbol, ask the user which listing it is, add it to `tickers.json` and
+     rerun. Print the resolution in the memo.
+   - A holding without an outperform-15y appraisal stops the run: tell the user to appraise it with
+     `outperform-15y` first (that skill's own rules and budget apply).
+3. **Diagnose** (playbook §3.3), for every holding that rule 1 sells and every holding with a loss:
+   read its memo (`output/analyses/<memo>`) and the gate notes in the advice JSON; check the moat and pricing power,
+   accounting against cash flow and capex, debt against 50% of capital, and the current ratio; make **at most 2 web
+   searches per name** for results or events newer than the appraisal (company releases, not prices or analyst
+   views). Classify each: *temporary price drop* (thesis intact) or *permanent impairment*. If a newer report moves
+   the thesis of a held name, rerun with `--stale T` and advise re-appraising it. If the diagnostic finds the
+   failed gate was a mistake the newer facts undo, hold the sale back and say why (re-appraisal advised).
+   List every **fragile** sale under "Held back — optional" with what keeping it costs (its edge); the user decides.
+4. **Memo**: write `output/analyses/portfolio/<date>_advice.md` from the template below, then give the orders and a
+   3–5 line summary in the chat.
+
+## Memo template
+```
+# Portfolio review, <date>: 6-year after-tax plan
+**Orders** (net, portfolio %): SELL ... / BUY ... ; tax triggered <x%>; after-tax 6y P50 <before> -> <after> (P10 <b> -> <a>).
+**Prices:** <live / stored, dates>. **Tickers:** <symbol -> pipeline ticker, ...>
+
+## Orders and the rule behind each (one line each: the rule, the figures that fired it)
+## Holdings (the script's table: weight, gain, 15y verdict, hold P10/P50/P90, rerating bounds, action)
+## Impairment and drawdown diagnostic (step 3: per name, temporary drop or impairment, the evidence, the searches)
+## Held back (any proposed trade not advised, and why)
+## What the switches rest on (where the edge comes from: growth, payout or rerating; the no-rerating figure; the winner's-curse correction)
+## Robustness (how often each sale fires under noise; the plan at bars of 4 and 5 points)
+## Diversification (sector and country before and after; caps hit)
+## Tax (per sale; losses realised and where they offset)
+## Re-check (holdings to re-appraise; the watch signals of the largest positions; next review date)
+```
+Partial sales (trims) may realise the oldest lots first (FIFO, where the tax law says so): the average gain used is
+an approximation.
+State plainly that the figures come from appraisals, not forecasts of prices, and that a sound decision can still
+have a bad outcome.

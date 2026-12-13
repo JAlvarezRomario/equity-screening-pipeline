@@ -38,6 +38,8 @@ docs/*.md
 .claude/skills/*
 !.claude/skills/outperform-15y/
 !.claude/skills/screen-outperform/
+!.claude/skills/portfolio-6y/
+.claude/skills/portfolio-6y/settings.local.json
 deploy.bat
 monthly_update.bat
 schedule_monthly.ps1

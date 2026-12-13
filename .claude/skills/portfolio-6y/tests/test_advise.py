@@ -1,0 +1,196 @@
+"""The trading rules on synthetic figures: `uv run pytest .claude/skills/portfolio-6y/tests -q`."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SKILL = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SKILL / "scripts"))
+import advise  # noqa: E402
+
+
+def _q(p50, spread=5.0):
+    return {"p10": p50 - spread, "p50": p50, "p90": p50 + spread}
+
+
+def _h(t, weight, p50, gain=0.0, impaired=(), stale=False, flat=None):
+    flat = p50 if flat is None else flat
+    return {"ticker": t, "symbol": t, "weight": weight, "gain": gain, "hold": _q(p50), "new": _q(p50),
+            "rerating": {"drift": p50, "entry": flat, "exit": p50}, "new_rerating": {"drift": p50, "entry": flat,
+            "exit": p50}, "impaired": list(impaired), "stale": stale}  # fmt: skip
+
+
+def _u(t, p50, flat=None):
+    flat = p50 if flat is None else flat
+    return {"ticker": t, "name": t, "gain": 0.0, "new": _q(p50), "hold": _q(p50),
+            "new_rerating": {"drift": p50, "entry": flat, "exit": p50}}  # fmt: skip
+
+
+def _weights_after(res):
+    tot = sum(res["weights_after"].values())
+    return tot, res["weights_after"]
+
+
+def test_fully_invested_after_tax():
+    hs = [_h("A", 10, 6), _h("B", 10, 6, gain=100, impaired=["business"])] + [_h(f"H{i}", 10, 6) for i in range(7)]
+    res = advise.decide(hs, 10.0, [_u("N1", 8), _u("N2", 7)])
+    tot, _ = _weights_after(res)
+    assert res["cash_left"] == pytest.approx(0.0, abs=1e-9)
+    assert tot == pytest.approx(100 - res["tax"] - res["costs"])
+    assert res["costs"] > 0
+    assert res["tax"] == pytest.approx(10 * advise.horizon.TAX_PCT / 100 * 0.5)
+
+
+def test_impairment_sells_whatever_the_tax():
+    hs = [_h("A", 50, 9, gain=400, impaired=["forensic"]), _h("B", 50, 5)]
+    res = advise.decide(hs, 0.0, [_u("N", 6)])
+    assert res["actions"]["A"] == ("SELL", "1 impaired")
+    assert "A" not in res["weights_after"]
+
+
+def test_stale_is_frozen():
+    hs = [_h("A", 10, 1, stale=True)] + [_h(f"H{i}", 10, 6) for i in range(9)]
+    res = advise.decide(hs, 0.0, [_u("N", 20)])
+    assert res["actions"]["A"][0] == "RE-APPRAISE"
+    assert res["weights_after"]["A"] == 10
+
+
+def test_trim_above_the_limit():
+    hs = [_h("A", 20, 6)] + [_h(f"H{i}", 10, 6) for i in range(8)]
+    res = advise.decide(hs, 0.0, [])
+    assert res["actions"]["A"] == ("TRIM", "3 size limit")
+    assert res["weights_after"]["A"] == pytest.approx(advise.MAX_WEIGHT)
+
+
+def test_switch_needs_the_bar():
+    base = [_h(f"H{i}", 10, 6) for i in range(9)]
+    below = advise.decide([_h("A", 10, 6)] + base, 0.0, [_u("N", 6 + advise.SWITCH_BAR_PTS - 0.5)])
+    assert below["actions"]["A"][0] == "HOLD"
+    above = advise.decide([_h("A", 10, 6)] + base, 0.0, [_u("N", 6 + advise.SWITCH_BAR_PTS + 0.5)])
+    assert above["actions"]["A"][0] == "SELL (switch)"
+
+
+def test_a_large_gain_raises_the_bar():
+    base = [_h(f"H{i}", 10, 6) for i in range(9)]
+    res = advise.decide([_h("A", 10, 6, gain=300)] + base, 0.0, [_u("N", 6 + advise.SWITCH_BAR_PTS + 0.5)])
+    assert res["actions"]["A"][0] == "HOLD"  # 19.5% of the value goes in tax today: the edge does not cover it
+
+
+def test_switch_must_survive_no_rerating():
+    base = [_h(f"H{i}", 10, 6) for i in range(9)]
+    res = advise.decide([_h("A", 10, 6, flat=8)] + base, 0.0, [_u("N", 12, flat=5)])
+    assert res["actions"]["A"][0] == "HOLD"
+
+
+def test_small_position_topped_up_when_good():
+    hs = [_h("S", 1, 9)] + [_h(f"H{i}", 11, 6) for i in range(9)]
+    res = advise.decide(hs, 0.0 + (100 - 1 - 99), [])  # no cash: nothing to top up with
+    assert res["actions"]["S"][0] == "HOLD (small)"
+    hs = [_h("S", 1, 9)] + [_h(f"H{i}", 10, 6) for i in range(9)]
+    res = advise.decide(hs, 9.0, [])
+    assert res["actions"]["S"][0] == "TOP UP"
+    assert res["weights_after"]["S"] >= advise.MIN_WEIGHT
+
+
+def test_new_name_at_least_the_minimum():
+    hs = [_h(f"H{i}", 11, 6) for i in range(9)]
+    res = advise.decide(hs, 1.0, [_u("N", 8)])  # 1% of cash cannot open a 2% position; no switch clears the bar
+    assert "N" not in res["weights_after"]
+
+
+def test_country_cap_on_buys(monkeypatch):
+    monkeypatch.setattr(advise, "TRADE_COST_PCT", 0.0)
+    meta = {f"H{i}": {"country": "Japan", "sector": f"S{i}"} for i in range(3)}
+    meta |= {"N1": {"country": "Hong Kong", "sector": "X"}, "N2": {"country": "Spain", "sector": "Y"}}
+    meta |= {f"G{i}": {"country": "France", "sector": f"T{i}"} for i in range(7)}
+    hs = [_h(f"H{i}", 10, 6) for i in range(3)] + [_h(f"G{i}", 10, 6) for i in range(7)]
+    hs[3]["weight"] = 0.0
+    res = advise.decide(hs, 10.0, [_u("N1", 20), _u("N2", 10)], meta | {"H0": {"country": "China", "sector": "Z"}})
+    # N1 (Hong Kong) and H0 (China) count as one country; neither alone is near the cap, so N1 gets the cash
+    assert res["weights_after"].get("N1", 0) > 0
+    meta["N1"]["country"] = "Japan"  # Japan at 30%: only 5 points of room under 35%
+    res = advise.decide(hs, 10.0, [_u("N1", 20), _u("N2", 10)], meta)
+    japan = sum(v for t, v in res["weights_after"].items() if meta[t]["country"] == "Japan")
+    assert japan <= advise.COUNTRY_CAP * (100 - res["tax"]) / 100 + 1e-9
+    assert res["trades"][0] == {**res["trades"][0], "ticker": "N1", "weight": pytest.approx(5.0)}  # the cash: 5 of room
+
+
+def test_resolve_symbols():
+    known = {"ACME": "Acme Payments Inc", "ACME.L": "ACME PRINT GROUP PLC", "ZED.TO": "Zed Corporation",
+             "NORDX.OL": "NORDIX ASA", "5999.T": "NORTEX CORP"}  # fmt: skip
+    assert advise.resolve("ACME", "Acme Print Group plc", known) == ["ACME.L"]  # the name picks the exchange
+    assert advise.resolve("ZED", "Zed Corp", known) == ["ZED.TO"]
+    assert advise.resolve("9XY", "Nordix ASA", known) == ["NORDX.OL"]  # a foreign symbol: the name alone
+
+
+def test_no_holdings_in_tracked_files():
+    """The run writes only under output/ (gitignored); nothing in the skill names a real holding's input."""
+    root = SKILL.parents[2]
+    assert advise.OUT.is_relative_to(root / "output")
+    probe = "output/analyses/portfolio/x_input.csv"
+    ignored = subprocess.run(["git", "check-ignore", "-q", probe], cwd=root, capture_output=True)
+    assert ignored.returncode == 0
+    tracked = subprocess.run(["git", "ls-files", "--", "output/analyses/portfolio"], cwd=root, capture_output=True,
+                             text=True).stdout  # fmt: skip
+    assert tracked.strip() == ""
+
+
+def test_near_ties_share_the_money():
+    hs = [_h(f"H{i}", 11, 6) for i in range(9)]  # 99% held, 1% cash; no switch clears the bar
+    res = advise.decide(hs, 10.0, [_u("N1", 8.0), _u("N2", 7.7), _u("N3", 6.0)])  # cash rescaled below
+    w = res["weights_after"]
+    assert w.get("N1", 0) > 0 and w.get("N2", 0) > 0  # 0.3 pts apart: both get money
+    assert "N3" not in w  # 2 pts behind while the leaders have room
+
+
+def test_switch_needs_gain_with_no_rerating():
+    base = [_h(f"H{i}", 10, 6) for i in range(9)]
+    thin = advise.decide([_h("A", 10, 6, flat=6)] + base, 0.0, [_u("N", 10.5, flat=6.8)])
+    assert thin["actions"]["A"][0] == "HOLD"  # +4.5 on the drift, under +1.5 with no rerating
+    firm = advise.decide([_h("A", 10, 6, flat=6)] + base, 0.0, [_u("N", 10.5, flat=8.5)])
+    assert firm["actions"]["A"][0] == "SELL (switch)"
+
+
+def test_small_position_far_below_the_best_buy_is_not_topped_up():
+    hs = [_h("S", 1, 7)] + [_h(f"H{i}", 10, 6) for i in range(9)]
+    res = advise.decide(hs, 9.0, [_u("N", 10)])
+    assert res["actions"]["S"][0] == "HOLD (small)"
+
+
+def test_no_net_buy_below_the_minimum_order():
+    hs = [_h("S", 11.8, 9.2)] + [_h(f"H{i}", 10, 6) for i in range(8)]
+    res = advise.decide(hs, 8.2, [_u("N", 9.0)])  # S, the best, has room for only about 0.2
+    assert all(v >= advise.MIN_TRADE_PCT - 1e-9 for v in res["net"].values() if v > 0)
+    assert "S" not in res["net"] and res["net"]["N"] > 7
+
+
+def test_robustness_marks_thin_sales():
+    base = [_h(f"H{i}", 10, 30) for i in range(9)]  # never switched, and no place for new money: only A and N
+    for h in base:
+        h["new"] = _q(0.0)
+    hs = [_h("A", 10, 6)] + base
+    uni = [_u("N", 6 + advise.SWITCH_BAR_PTS + 10)]
+    res = advise.decide(hs, 0.0, uni)
+    rb = advise.robustness(hs, 0.0, uni, None, res, draws=40)
+    assert rb["fires"]["A"] == 1.0 and rb["fragile"] == []
+    # a sale exactly at the bar (after cost) fires in about half the draws
+    edge = advise.decide(hs, 0.0, [_u("N", 9.2)])
+    assert edge["actions"]["A"][0] == "SELL (switch)"
+    rb = advise.robustness(hs, 0.0, [_u("N", 9.2)], None, edge, draws=40)
+    assert "A" in rb["fragile"]
+
+
+def test_live_price_reads_the_reveal(monkeypatch):
+    import types
+
+    seen = {}
+
+    def fake(ticker, currency):
+        seen["currency"] = currency
+        return 42.0, None
+
+    monkeypatch.setitem(sys.modules, "reveal", types.SimpleNamespace(live_price_usd=fake))
+    p, src = advise.price_of("ACME", {"currency": "JPY", "price_usd": 1.0}, offline=False)
+    assert (p, src, seen["currency"]) == (42.0, "live", "JPY")
