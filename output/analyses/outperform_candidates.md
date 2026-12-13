@@ -1,6 +1,6 @@
 # outperform-15y: the ten nearest to beating the S&P 500
 
-Every **`OUTPERFORM CANDIDATE`** (6: the gates pass, base IRR ≥ the bar `max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`), then the **`WATCH`** names whose price stands nearest their maximum buy price, to 10 (out of 228 analysed). Market data from the pipeline's ranked set; withholding is the statutory rate on a non-resident individual before treaties, keyed on the headquarters country in brackets.
+Every **`OUTPERFORM CANDIDATE`** (6: the gates pass, base IRR ≥ the bar `max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`), then the **`WATCH`** names whose price stands nearest their maximum buy price, to 10 (out of 275 analysed). Market data from the pipeline's ranked set; withholding is the statutory rate on a non-resident individual before treaties, keyed on the headquarters country in brackets.
 
 **Blind record** says whether the verdict stands on the first blind appraisal or came after the price was seen (an appraisal edited after its reveal, or a gate recomputed under a later rule): only the first kind is a blind result. **P(≥bar), shrunk** corrects for the winner's curse: the top of many noisy appraisals is where the noise ran most in their favour (`ledger.shrink`); the list is ordered by it. **Headroom** is how far the price may rise before the maximum buy price; **Bear − floor** how far the bear IRR clears its floor; the exit column shows whether the base case still clears the bar with the exit multiple cut by a quarter.
 
@@ -11,15 +11,15 @@ Every **`OUTPERFORM CANDIDATE`** (6: the gates pass, base IRR ≥ the bar `max(S
 | Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap | Div. yield | WHT (HQ) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar | P(≥bar), shrunk |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | [H02.SI](#h02si) | Haw Par | OUTPERFORM | re-appraised on the pipeline's new research | Singapore | $2.2bn | n/a | 3.2% | 0% (Singapore) | $9.416 / $11.12 | +18% | +2.82 pts | 11.0% / 11.0% (holds) | 48% |
-| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.7bn | n/a | 0.4% | 15% (Netherlands) | $80.23 / $83.4 | +4% | +0.28 pts | 9.4% / 11.0% (fails) | 48% |
+| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.4bn | n/a | 0.4% | 15% (Netherlands) | $80.23 / $83.4 | +4% | +0.28 pts | 9.4% / 11.0% (fails) | 48% |
 | [3306.HK](#3306hk) | JNBY | OUTPERFORM | edited after reveal | Cayman Islands | $1.4bn | +13% | 7.1% | 10% (China) | $2.664 / $3.044 | +14% | +1.46 pts | 13.2% / 11.3% (holds) | 47% |
-| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.2% | 0% (United Kingdom) | $10.91 / $12.44 | +14% | +3.24 pts | 11.7% / 11.2% (holds) | 43% |
+| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.3% | 0% (United Kingdom) | $10.91 / $12.44 | +14% | +3.24 pts | 11.7% / 11.2% (holds) | 43% |
 | [1882.HK](#1882hk) | HAITIAN INT'L | OUTPERFORM | edited after reveal | Cayman Islands | $3.5bn | +38% | 4.8% | 0% (Hong Kong) | $2.236 / $2.244 | +0.3% | +0.04 pts | 11.4% / 11.2% (holds) | 43% |
 | [0837.HK](#0837hk) | CARPENTER TAN | OUTPERFORM | edited after reveal | Cayman Islands | $152m | +14% | 8.8% | 0% (Hong Kong) | $0.6386 / $0.6756 | +6% | +0.76 pts | 10.8% / 11.2% (fails) | 40% |
-| [601077.SS](#601077ss) | CHONGQING RURAL COMMERCIAL BANK | WATCH | first appraisal | China | $12.2bn | n/a | 4.4% | 10% (China) | $1.055 / $1.051 | -0.4% | +0.70 pts | 9.8% / 11.3% (fails) | 38% |
+| [MAB1.L](#mab1l) | MORTGAGE ADVICE BUREAU (HOLDING | WATCH | re-appraised on the pipeline's new research | United Kingdom | $279m | n/a | 5.9% | 0% (United Kingdom) | $4.838 / $4.824 | -0.3% | +2.24 pts | 10.0% / 11.2% (fails) | 36% |
+| [601077.SS](#601077ss) | CHONGQING RURAL COMMERCIAL BANK | WATCH | first appraisal | China | $12.0bn | n/a | 4.5% | 10% (China) | $1.055 / $1.051 | -0.4% | +0.70 pts | 9.8% / 11.3% (fails) | 38% |
 | [2869.HK](#2869hk) | GREENTOWN SER | WATCH | edited after reveal | Cayman Islands | $1.7bn | +44% | 5.2% | 10% (China) | $0.5498 / $0.5426 | -1% | -0.17 pts | 11.2% / 11.3% (fails) | 39% |
-| [2161.HK](#2161hk) | JBM HEALTHCARE | WATCH | edited after reveal | Cayman Islands | $156m | -20% | 14.2% | 0% (Hong Kong) | $0.2005 / $0.1969 | -2% | +0.13 pts | 9.8% / 11.2% (fails) | 38% |
-| [4345.T](#4345t) | CTS CO LTD | WATCH | first appraisal | Japan | $203m | +12% | 3.4% | 15.3% (Japan) | $4.797 / $4.572 | -5% | +0.01 pts | 9.3% / 11.3% (fails) | 36% |
+| [2161.HK](#2161hk) | JBM HEALTHCARE | WATCH | edited after reveal | Cayman Islands | $164m | -19% | 13.5% | 0% (Hong Kong) | $0.2005 / $0.1969 | -2% | +0.13 pts | 9.8% / 11.2% (fails) | 38% |
 
 ## Theses
 
@@ -137,6 +137,25 @@ Every **`OUTPERFORM CANDIDATE`** (6: the gates pass, base IRR ≥ the bar `max(S
 - **Pending:** none
 - **Full memo:** [2026-12-12r_0837.HK.md](2026-12-12r_0837.HK.md)
 
+### MAB1.L
+**MORTGAGE ADVICE BUREAU (HOLDING** — WATCH · re-appraised on the pipeline's new research · appraised 2026-12-13
+
+- **Moat & Management grades:** Moat **3.50/5** · Management **3/5**
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.21%** (bar 11.24%; +4.25 pts/yr vs S&P 6.96%), Bear IRR **6.60%** (floor 4.36%), P(≥bar) **44%** (shrunk 36%). Price **$4.838** vs Max Buy **$4.824** (1.00x).
+- **Exit multiple × 0.75:** base IRR 10.02%: the verdict does not hold on a lower exit.
+- **Thesis:** MAB is the UK's leading mortgage-advice network, a fee business riding housing transactions; Fluent's drag and disintermediation keep growth modest.
+- **Lens & anchor (`earnings`):** Re-appraised on the pipeline's new research (grade, earnings and book checks; the AI value passes were not made). Earnings lens governs: a fee broker. (more in the memo)
+- **Gate (forensic):** Data_Suspect 'latest annual report is old': the stored TTM ends Dec-2025; the H1-2026 interims (search) show revenue +8.6% and adjusted PBT +2.1%, statutory PBT -36% on acquisition and listing costs. Not a sign that earnings are unreal; SBC (1.3% of revenue) is charged. Pass.
+- **Gate (business):** Graded on the new research: moat 3.5, management 3.0 (scale and regulatory-cost advantage over small brokers, sticky AR firms; no pricing power against the big lenders; the grade notes operating margin fell from 12.1% to 9.0% as owned brokerages grew). MAB is the UK's largest mortgage-advice network (appointed-representative firms), with Fluent (later-life, secured and equity release) bought in 2022. Fee business, not a lender. Demand in 15 years: mortgage advice is regulated and advised share has risen; product transfers and lender-direct digital journeys (and AI advice) could disintermediate; plausible, carried in the base (6/5/4, exit 12) and bear. Owner alignment: founder-CEO Peter Brodnicki ~13% and management ~24% total; single class. Cash reaches holders: payout ~75-100% of OE; dividend was cut in 2025 (28.1p -> 22p total) to fund Fluent. Pass. Earnings check (new): pass; normal operating margin 9.5%, normal OE $22m ($0.382/share); cautions on recurring acquisition charges and AI pressure on simple remortgages. Book check (new): fail; going-concern NAV negative (-$0.97/share) once goodwill from Fluent and acquired intangibles are removed: the value is in the earnings, not the book.
+- **Gate (year10, computed):** earnings: base 1.27x, bear 0.80x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Main risks:**
+  - UK housing and remortgage volumes.
+  - Lender-direct and AI advice disintermediate brokers.
+  - Fluent losses and regulatory (Consumer Duty) costs.
+  - Ruin 3% over 15 years (recovery 30%): asset-light, little debt.
+- **Pending:** AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
+- **Full memo:** [2026-12-13r_MAB1.L.md](2026-12-13r_MAB1.L.md)
+
 ### 601077.SS
 **CHONGQING RURAL COMMERCIAL BANK** — WATCH · first appraisal · appraised 2026-12-12
 
@@ -193,21 +212,3 @@ Every **`OUTPERFORM CANDIDATE`** (6: the gates pass, base IRR ≥ the bar `max(S
   - Product contamination/recall scandal at a flagship heritage brand or Hong Kong TCM/CCMG procurement reform compressing margins.
 - **Pending:** none
 - **Full memo:** [2026-12-12_2161.HK.md](2026-12-12_2161.HK.md)
-
-### 4345.T
-**CTS CO LTD** — WATCH · first appraisal · appraised 2026-12-10
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.85%** (bar 11.33%; +3.89 pts/yr vs S&P 6.96%), Bear IRR **4.46%** (floor 4.45%), P(≥bar) **44%** (shrunk 36%). Price **$4.797** vs Max Buy **$4.572** (1.05x).
-- **Exit multiple × 0.75:** base IRR 9.30%: the verdict does not hold on a lower exit.
-- **Thesis:** CTS Co., Ltd. is a debt-free, 45.5% insider-owned Japanese niche leader providing ICT site infrastructure, cloud cameras, and 3D surveying services to regional civil engineering contractors. Backed by Japan's construction labor shortage and MLIT's i-Construction mandate, it delivers an exceptionally steady 18.9% ROIC and 26% operating margins with 95% FCF conversion and 16 unbroken dividend years. Long-term risks center on potential bundling competition from larger general equipment lessors and domestic public-works budget constraints.
-- **Lens & anchor (`earnings`):** Earnings lens governs: pure operating business (Parent_Share 1.00, clean earnings check). Base starts at $0.34/share (~$14.0m OE on 41.27m shares, matching the earnings check's $0.339/sh normal year and FY26 actual $0.347/sh, as operating margins are steady at 25-26% with peak margin ratio 1.03x). (more in the memo)
-- **Gate (forensic):** Clean accounting: Altman Z 7.58, accruals -4.8%, FCF conversion 0.95x (100% positive FCF years), net cash ($26m cash vs $11m lease obligations, 0x net debt/EBIT), interest coverage 66.1x, 0% SBC, $2m goodwill, earnings check passed (leased fleet payments already deducted in OE).
-- **Gate (business):** High-margin, ultra-steady niche ICT construction & 3D surveying provider (Moat 3.5, Mgmt 4.0, Quality 81.0, ROIC 18.9% at 99th percentile steadiness, 26.4% EBIT margin). Secular tailwinds from Japan construction labor shortage and MLIT i-Construction; insulated from pure-software AI disruption. 16 unbroken dividend years (only -7% in 2009, held in 2020), 45.5% insider ownership, 0% SBC. Risks: bundling from mega-lessors, public works budget reliance, succession.
-- **Gate (year10, computed):** earnings: base 1.53x, bear 0.88x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - Japan's mega equipment lessors (Kanamoto, Nishio, Aktio) or surveying OEMs (Topcon) bundling ICT/3D services and compressing CTS's 26% operating margins.
-  - Japanese fiscal austerity reducing national and municipal civil engineering / public works budgets.
-  - Key-person and succession risk given 45.5% insider control, plus monitoring the recent $6m Mar-26 acquisition and $60m long-term financial investments.
-- **Pending:** AI value passes (`fq value`): no second opinion on risks and traps, and no AI value at the reveal
-- **Full memo:** [2026-12-10_4345.T.md](2026-12-10_4345.T.md)

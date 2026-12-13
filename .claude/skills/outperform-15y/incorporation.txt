@@ -19,3 +19,4 @@ DNLM.L    United Kingdom  # Dunelm Group plc, England and Wales (annual report)
 EXO.AS    Netherlands  # Exor N.V., Dutch public company (naamloze vennootschap), seat Amsterdam
 601077.SS China  # Chongqing Rural Commercial Bank Co., Ltd., PRC joint-stock company (A and H shares)
 4345.T    Japan  # CTS Co., Ltd. (kabushiki kaisha), Nagano
+MAB1.L    United Kingdom  # Mortgage Advice Bureau (Holdings) plc, England and Wales
