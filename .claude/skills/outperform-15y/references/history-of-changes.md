@@ -3,6 +3,26 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 14, 2026: the NAV lens's bear start, after Chongqing Rural Commercial Bank (601077.SS)
+The rule started the bear case at reported book, or at the book check's "if closed" NAV when lower. For a bank at
+12x leverage "if closed" is the run: $0.48 a share against $1.93 of book and $1.56 as a going concern. Two
+appraisals of that bank (3618.HK, 601077.SS) departed from it by judgement ($1.30 both) and FFH.TO followed it, so
+three NAV appraisals had answered the same question three ways. The user chose, from first principles:
+- **The bear start is fixed**: going-concern NAV less the check's haircuts once more (going concern − (book − going
+  concern)), floored at "if closed", at most book (`dossier.book_check_anchors`; the dossier prints it as
+  `nav_bear_ps0_usd_suggested`).
+- **"If closed" is the ruin recovery** wherever there is a book check (`ruin_recovery_ps_usd_suggested`).
+Why: the engine keeps two tails apart, the bear case (P10 of a survivor) and ruin (a jump with a recovery from the
+assets). A liquidation value as the bear start puts the ruin inside the survivors and then draws ruin again, so it
+is counted twice. It also judged leverage rather than the book: almost any bank's fire-sale value is a small share of
+book, and an earnings-lens bear never starts at liquidation, so the yardstick was not one. And it handed the verdict
+to the check's least reliable figure (low confidence, a rare scenario), while the doubled haircut moves with the
+check's own named bridge items. A fixed rule rather than judgement keeps the bear start comparable across names and
+blind (a free choice is where the price leaks in). "If closed" still serves holdings as a floor, and the site's
+"Below fire-sale value" list uses it as a buying floor, not as a forecast.
+Locked appraisals keep their figures; names follow the rule at their next re-appraisal. Under it 601077.SS would
+start its bear at $1.19 (not $1.30), 3618.HK at about $1.13 and FFH.TO at about $839 (not $756).
+
 ## Dec 13, 2026: the pipeline's AI value passes removed; the noise frozen
 The user removed `fq value` from the pipeline: it serves facts, grades and checks, and estimating a fair price is this
 skill's work. Here that meant:

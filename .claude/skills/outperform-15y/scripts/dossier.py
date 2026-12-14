@@ -484,6 +484,24 @@ def earnings_quality_block(row: pd.Series, shares_m: float) -> list[str]:
     return out if len(out) > 2 else []
 
 
+def book_check_anchors(b: dict | pd.Series | None, shares_m: float) -> dict[str, float]:
+    """The NAV lens's bear start and ruin recovery from the book check, per share in USD (Dec 14, 2026).
+
+    The bear case is a business that survives a bad decade: going-concern NAV less the check's haircuts once more
+    (going concern - (book - going concern)), never below the "if closed" figure and never above book. The "if closed"
+    figure is the liquidation (for a bank, the run), which is the ruin case, so it is the ruin recovery. NaN when the
+    check lacks the figures."""
+    nan = {"bear_ps": math.nan, "recovery_ps": math.nan}
+    if b is None or not shares_m > 0:
+        return nan
+    low, base, book = (_num(b.get(k)) / shares_m for k in ("NAV_Low", "NAV_Base", "Book"))
+    if any(math.isnan(v) for v in (low, base, book)):
+        return nan
+    bear = base - max(book - base, 0.0)
+    bear = min(max(bear, low), book)
+    return {"bear_ps": round(bear, 4), "recovery_ps": round(max(low, 0.0), 4)}
+
+
 def nav_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float]:
     """The net-asset side, every figure with its source; returns the lines and the suggested NAV per share."""
     lines = ["", "## Net asset value (the NAV lens)", *book_record(row),
@@ -508,6 +526,12 @@ def nav_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str],
                 lines.append(
                     f"  - bridge: {item.get('item')}: {_fmt(amt, '+,.0f')} $m ({_fmt(amt / shares_m, '+.3g')}/share)"
                 )
+        anchors = book_check_anchors(b, shares_m)
+        lines.append(
+            f"- Bear start (the rule: going concern less the check's haircuts once more, floored at 'if closed', "
+            f"at most book): ${_fmt(anchors['bear_ps'], '.4g')}/share; ruin recovery ('if closed'): "
+            f"${_fmt(anchors['recovery_ps'], '.4g')}/share"
+        )
         suggested = per["NAV_Base"]
     else:
         lines.append("- No book check stored: anchor NAV on reported book per share.")
@@ -880,6 +904,11 @@ def dossier(
     fx_sd = fx_drift_sd(row.get("financialCurrency"), spread, ppp)
     ruin_p, ruin_why = ruin_prior(row, spread)
     backing = asset_backing(row, shares_m)
+    anchors = book_check_anchors(checks.get(grading.BOOK), shares_m)
+    recovery_basis = f"{NCAV_RECOVERY:g}x NCAV, else {TANGIBLE_RECOVERY:g}x tangible book"
+    if anchors["recovery_ps"] == anchors["recovery_ps"]:  # a book check: its "if closed" NAV is the ruin's recovery
+        backing["recovery_ps"] = anchors["recovery_ps"]
+        recovery_basis = "the book check's 'if closed' NAV"
     quality_lines = earnings_quality_block(row, shares_m)
     name =row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
     excess_m = _num(row.get("Excess_Cash")) / 1e6
@@ -918,7 +947,7 @@ def dossier(
              f"- Suggested ruin over 15 years (`p_ruin_15y`, a starting point to judge): {ruin_p:.0%} ({ruin_why})",
              f"- Asset backing per share: net current assets (Graham's NCAV, plant at nothing) ${_fmt(backing['ncav_ps'], '.4g')}; "
              f"tangible book ${_fmt(backing['tangible_ps'], '.4g')}; suggested recovery in a ruin "
-             f"(`ruin_recovery_ps_usd`: {NCAV_RECOVERY:g}x NCAV, else {TANGIBLE_RECOVERY:g}x tangible book; 0 for a VIE, "
+             f"(`ruin_recovery_ps_usd`: {recovery_basis}; 0 for a VIE, "
              f"fraud or expropriation) ${backing['recovery_ps']:.4g}",
              f"- Inflation: home {_fmt(pl, '.1f')}%, US {_fmt(pu, '.1f')}%; relative-PPP drift of the home currency "
              f"against the dollar: {_fmt(ppp, '+.2f')}% a year (recent inflation; judge the 15-year figure)",
@@ -969,6 +998,7 @@ def dossier(
                 else None,
                 "surplus_cash_ps_usd_suggested": surplus_ps_suggested,
                 "nav_ps0_usd_suggested": round(nav_ps, 4) if nav_ps == nav_ps else None,
+                "nav_bear_ps0_usd_suggested": anchors["bear_ps"] if anchors["bear_ps"] == anchors["bear_ps"] else None,
                 "primary_lens_suggested": "both" if nav_reasons else "earnings",
                 "pending": todo,
                 "freshness_flags": fresh_flags,

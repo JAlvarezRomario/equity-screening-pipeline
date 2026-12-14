@@ -155,6 +155,9 @@ def sync() -> list[dict]:
 
         rows.append(
             {
+        if isinstance(pending_list, list):
+            # The AI value passes (`fq value`) left the pipeline on Dec 13, 2026: nothing can fill them.
+            pending_list = [p for p in pending_list if "fq value" not in str(p)]
                 "ticker": t,
                 "name": names.get(t, prev.get("name", t)),
                 "analysed_at": analysed_at,

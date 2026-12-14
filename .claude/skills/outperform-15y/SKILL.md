@@ -159,8 +159,8 @@ All commands run from the project root.
      sensible prices), not hoarded or spent on acquisitions below the cost of capital; otherwise fail, naming it.
      **Circle of competence:** fail only when *no* lens can be anchored. A loss-maker with no assets of note fails;
      so does a company with neither a normal year nor a NAV that can be estimated. The NAV lens is anchored when
-     reported book per share is the bear start (or the book check's "if closed" figure, when that is lower) and every
-     step from book to the base NAV is a named bridge item from the book check. Name each item in the memo, with its
+     every step from reported book to the base NAV is a named bridge item from the book check (without a check:
+     reported book itself). Name each item in the memo, with its
      source (statements, or the model's estimate).
    - `year10` (checked after step 4 with `returns.py check`), a **durability** gate, not a growth gate: on each
      governing lens, the base case per share in year 10 at least about **1.0x today's in real USD** (earnings power
@@ -216,13 +216,17 @@ All commands run from the project root.
      - `exit_multiple`: price / NAV in year 15. The default is 1.0 at the base; use about 0.8–0.9 for opaque, levered
        or related-party-heavy structures, and up to about 1.2–1.3 only for a NAV that compounds above 12% with clean
        governance.
-     - Start at the book check's going-concern NAV, or at reported book if it does not pass. The bear case starts at
-       reported book or lower (`nav_ps0_usd` per case).
+     - Start at the book check's going-concern NAV, or at reported book if there is no check. The bear case starts
+       at the dossier's `nav_bear_ps0_usd_suggested` (Dec 14, 2026): going-concern NAV less the check's haircuts once
+       more, never below its "if closed" figure and never above book. Without a check, reported book or lower, with
+       the reason. "If closed" is a liquidation (for a bank, the run): the ruin case, not a survivor's bad decade, so
+       it is the ruin recovery, not the bear start.
    - Optionally `oe_ps0_usd` or `nav_ps0_usd` per case, when the bear case should start lower.
    - **Ruin** (`p_ruin_15y`, `ruin_recovery_ps_usd`; Dec 12–13, 2026): the chance over 15 years that the holder
      loses the business (bankruptcy, expropriation, capital controls, a VIE or fraud, a take-private far below value),
      and the USD per share then recovered, from the assets, not the price: start from the dossier's
-     `ruin_recovery_ps_usd_suggested` (0.67x net current assets, else 0.33x tangible book) and use 0 for a VIE, fraud
+     `ruin_recovery_ps_usd_suggested` (the book check's "if closed" NAV when there is one; else 0.67x net current
+     assets, else 0.33x tangible book) and use 0 for a VIE, fraud
      or expropriation; the reveal caps it at the price. (`ruin_recovery`, a share of the price, is the older form,
      kept for locked appraisals.) Start `p_ruin_15y` from the dossier's suggestion (`p_ruin_15y_suggested`: the
      balance sheet's credit grade plus a state risk) and move it for what the reports show. Give the reason in `risks`. The

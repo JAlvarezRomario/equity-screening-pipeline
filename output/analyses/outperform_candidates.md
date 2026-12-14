@@ -19,7 +19,7 @@ Every **`OUTPERFORM CANDIDATE`** (8: the gates pass, base IRR ≥ the bar `max(S
 | [1882.HK](#1882hk) | HAITIAN INT'L | OUTPERFORM | edited after reveal | Cayman Islands | $3.5bn | +38% | 4.8% | 0% (Hong Kong) | $2.236 / $2.244 | +0.3% | +0.04 pts | 11.4% / 11.2% (holds) | 43% |
 | [0837.HK](#0837hk) | CARPENTER TAN | OUTPERFORM | edited after reveal | Cayman Islands | $152m | +14% | 8.8% | 0% (Hong Kong) | $0.6386 / $0.6756 | +6% | +0.76 pts | 10.8% / 11.2% (fails) | 40% |
 | [MAB1.L](#mab1l) | MORTGAGE ADVICE BUREAU (HOLDING | WATCH | re-appraised on the pipeline's new research | United Kingdom | $279m | n/a | 5.9% | 0% (United Kingdom) | $4.838 / $4.824 | -0.3% | +2.24 pts | 10.0% / 11.2% (fails) | 36% |
-| [601077.SS](#601077ss) | CHONGQING RURAL COMMERCIAL BANK | WATCH | first appraisal | China | $12.0bn | n/a | 4.5% | 10% (China) | $1.055 / $1.051 | -0.4% | +0.70 pts | 9.8% / 11.3% (fails) | 38% |
+| [2869.HK](#2869hk) | GREENTOWN SER | WATCH | edited after reveal | Cayman Islands | $1.7bn | +44% | 5.2% | 10% (China) | $0.5498 / $0.5426 | -1% | -0.17 pts | 11.2% / 11.3% (fails) | 39% |
 
 ## Theses
 
@@ -203,21 +203,21 @@ Every **`OUTPERFORM CANDIDATE`** (8: the gates pass, base IRR ≥ the bar `max(S
 - **Pending:** none
 - **Full memo:** [2026-12-13r_MAB1.L.md](2026-12-13r_MAB1.L.md)
 
-### 601077.SS
-**CHONGQING RURAL COMMERCIAL BANK** — WATCH · first appraisal · appraised 2026-12-12
+### 2869.HK
+**GREENTOWN SER** — WATCH · edited after reveal · appraised 2026-12-12
 
-- **Moat & Management grades:** Moat **ungraded** · Management **ungraded**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.29%** (bar 11.33%; +4.33 pts/yr vs S&P 6.96%), Bear IRR **5.15%** (floor 4.45%), P(≥bar) **44%** (shrunk 38%). Price **$1.055** vs Max Buy **$1.051** (1.00x).
-- **Exit multiple × 0.75:** base IRR 9.81%: the verdict does not hold on a lower exit.
-- **Thesis:** Chongqing Rural Commercial Bank compounds book at mid single digits with a steady 30% payout, but earns a return on equity below its cost of equity in a falling-margin, LGFV-exposed system, so its value per share lags book and the holder relies on dividends and book growth.
-- **Lens & anchor (`nav`):** Primary lens: NAV (bank). Base start = reported book $1.937/share (no book check; no bridge items); bear start 12% below book for unreserved credit losses (LGFV and property; the statements show no NPL data). g ex-dividend: the record's +10.9%/yr includes OCI gains on bonds as China's yields fell 2022-26, which will… (more in the memo)
-- **Gate (forensic):** Bank: equity/assets 8.2%, clean net income equal to reported (unusual items <1%), owner earnings smooth (R2 1.00), ROE steady 12.9-13.2% on the pipeline's measure (8.6% on net income / common equity). No Data_Suspect; no book check, so NAV starts at reported book. Credit quality cannot be verified from these statements (NPL and LGFV exposure not shown): a gap named in the memo, carried by the bear start below book.
-- **Gate (business):** Ungraded (defaults 3). Chongqing's largest rural commercial bank, state-influenced (Chongqing SASAC entities), deposit franchise across the municipality's counties. Demand in 15 years: banking intermediation persists; the shrinkers are China's falling loan demand, net-interest-margin compression, and local-government debt (LGFV) losses in Chongqing; carried as slow NAV growth and a low exit. Cash reaches holders: about 30% of earnings as dividends every year. A bank earning ROE ~8.6% below a cost of equity near 11% is worth less than book; that is in the exit, not a gate.
-- **Gate (year10, computed):** nav: base 1.38x, bear 0.91x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **12.48%** (bar 11.33%; +5.52 pts/yr vs S&P 6.96%), Bear IRR **4.28%** (floor 4.45%), P(≥bar) **56%** (shrunk 39%). Price **$0.5498** vs Max Buy **$0.5426** (1.01x).
+- **Exit multiple × 0.75:** base IRR 11.19%: the verdict does not hold on a lower exit.
+- **Thesis:** Greentown Service is China's premier independent, asset-light residential property manager, protected by high HOA switching costs, Yangtze River Delta scale density, and a net-cash fortress insulated from developer parent looting. Despite thin operating margins and limited pricing power under municipal fee caps, steady third-party GFA wins, AI-assisted labor efficiency, and disciplined cash returns (dividends plus buybacks) can compound owner earnings per share modestly while returning substantial cash to minority holders.
+- **Lens & anchor (`earnings`):** Primary lens: earnings. Greentown Service is an asset-light operating business (74% core property management in 1H26, Parent_Share 0.91, earnings check pass; book check failed due to $996m receivables and $334m investments). (more in the memo)
+- **Gate (forensic):** Clean accounting: Beneish M -2.56, Altman Z 4.04, FCF conversion 1.53x, accruals -3.5%, net debt/EBIT 0.0x ($867m cash vs $43m debt), earnings check pass. Caution on near-zero net capex (disposals netted) and $996m receivables addressed by starting at normalized $165m OE instead of $216m TTM.
+- **Gate (business):** Moat 3.5/5 from high HOA switching inertia (>95% retention), Yangtze River Delta density, premier brand, and 16% ROIC ex-goodwill, offset by thin ~7% EBIT margin and weak pricing power under municipal fee caps. Demand in 15 years: plausible risk of deflationary HOA fee cuts, urban housing vacancy/aging, and self-management/unbundling is modeled as real erosion in bear case. Cash reaches holders: 57% of 2022-25 FCF paid in dividends and buybacks (2026 DPS raised to HK$0.24), debt cut from $277m to $43m, share count down 3.2%.
+- **Gate (year10, computed):** earnings: base 1.28x, bear 0.77x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
 - **Main risks:**
-  - Chongqing LGFV and property credit losses beyond reserves.
-  - Net interest margin compression from rate cuts and weak loan demand.
-  - State direction of lending and dividends; capital raises at low prices.
-  - CNY depreciation or capital controls for foreign holders.
-- **Pending:** moat and management grade (`fq grade`): the business gate rests on the statements, own knowledge and searches; earnings check: no AI normal year; the start is the record's normal level only; book check: the NAV lens starts at reported book, with no named bridge items
-- **Full memo:** [2026-12-12_601077.SS.md](2026-12-12_601077.SS.md)
+  - Deflationary HOA fee cuts and municipal fee caps compressing thin ~7% operating margins against downward-rigid labor and social insurance costs.
+  - Credit write-offs on $996m of trade receivables (developer and municipal exposure) and $334m of unlisted associates and financial investments.
+  - Mainland RMB capital controls, 58.9% insider control, or a relapse into value-destructive non-core M&A.
+  - Long-term Chinese demographic contraction and rising tier-2/3 urban housing vacancy eroding managed GFA and fee collection rates.
+- **Pending:** none
+- **Full memo:** [2026-12-12r_2869.HK.md](2026-12-12r_2869.HK.md)

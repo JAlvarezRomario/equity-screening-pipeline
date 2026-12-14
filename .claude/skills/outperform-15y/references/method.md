@@ -129,8 +129,11 @@ debt and capex may not be the parent's.
 - **Engine:** the same IRR engine. The start is NAV per share; growth is NAV per share growth **ex-dividend**;
   `payout` is dividends / NAV; the exit is price / NAV in year 15. 15-year return ≈ NAV growth + dividend yield on
   price + (exit P/NAV / today's P/NAV)^(1/15) − 1. A total-return growth figure here counts the dividend twice.
-- **Anchors:** the bear case starts at reported common book per share (preferred out), or at the book check's
-  "if closed" figure when that is lower. The base case starts at the book check's going-concern NAV. Each step from
+- **Anchors:** the base case starts at the book check's going-concern NAV. The bear case starts at going-concern
+  NAV less the check's haircuts once more (going concern − (book − going concern)), never below the check's
+  "if closed" figure and never above reported common book (preferred out); without a check, at reported book or
+  lower. "If closed" is a liquidation, for a bank the run: that is the ruin case, so it is the ruin's recovery, not
+  the bear start (Dec 14, 2026; the reasons are in `history-of-changes.md`). Each step from
   book to that NAV is a named bridge item (for example, an asset manager stake carried near zero, haircuts on
   real-estate marks, tax on gains). The memo names each one and whether it comes from the statements or from the
   model's estimate.
@@ -215,9 +218,9 @@ check yet (its exit is P/NAV, justified by ROE − g over r − g; the record ho
 ## Asset backing and earnings quality (Dec 13, 2026)
 - **Ruin recovery per share.** `ruin_recovery` was a share of the price, written blind; but what a holder recovers
   is set by the assets, so that fraction hid a price assumption. `ruin_recovery_ps_usd` is a liquidation value per
-  share; `returns.ruin_cash` caps it at the price paid. The dossier suggests 0.67x net current asset value (Graham's
-  NCAV: current assets less all liabilities and preferred stock, plant at nothing), else 0.33x tangible book (NAV
-  models: tangible book only). The reveal shows price / NCAV and price / tangible book beside the other signals.
+  share; `returns.ruin_cash` caps it at the price paid. The dossier suggests the book check's "if closed" NAV when
+  there is one (Dec 14, 2026); else 0.67x net current asset value (Graham's NCAV: current assets less all
+  liabilities and preferred stock, plant at nothing), else 0.33x tangible book (NAV models: tangible book only). The reveal shows price / NCAV and price / tangible book beside the other signals.
 - **Earnings quality.** The dossier's block reads the annual record: charges booked as unusual in at least 3 years,
   each at least 0.5% of that year's revenue, are operating costs (the Tyco pattern; their average comes off the
   start); gross buybacks of 15% or more of owner earnings with a share count that did not fall by 1% only offset

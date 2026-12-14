@@ -302,6 +302,18 @@ def test_asset_backing_and_recovery():
     assert bank["recovery_ps"] == pytest.approx(dossier.TANGIBLE_RECOVERY * 4.0)
 
 
+def test_book_check_anchors():
+    # the bank of Dec 14, 2026 ($m): book 21,940, going concern 17,740, if closed 5,500, 11,357 m shares
+    a = dossier.book_check_anchors({"NAV_Low": 5500.0, "NAV_Base": 17740.0, "Book": 21940.0}, 11357.0)
+    assert a["bear_ps"] == pytest.approx(round((17740 - 4200) / 11357, 4))
+    assert a["recovery_ps"] == pytest.approx(round(5500 / 11357, 4))
+    floored = dossier.book_check_anchors({"NAV_Low": 80.0, "NAV_Base": 100.0, "Book": 150.0}, 1.0)
+    assert floored["bear_ps"] == pytest.approx(80.0)  # never below 'if closed'
+    above = dossier.book_check_anchors({"NAV_Low": 90.0, "NAV_Base": 120.0, "Book": 100.0}, 1.0)
+    assert above["bear_ps"] == pytest.approx(100.0)  # going concern above book: the bear starts at book
+    assert dossier.book_check_anchors(None, 1.0)["bear_ps"] != dossier.book_check_anchors(None, 1.0)["bear_ps"]
+
+
 def test_earnings_quality_block_price_free():
     text = "\n".join(dossier.earnings_quality_block(_balance_row(), 100.0))
     assert "Material charges in 4 of 5 years" in text
