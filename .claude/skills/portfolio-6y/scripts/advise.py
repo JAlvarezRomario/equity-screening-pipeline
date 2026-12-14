@@ -27,7 +27,10 @@ holdings already above are reported, not sold. Two options are run: A on the ful
 existing positions. Net buys below
 `MIN_TRADE_PCT` are folded into the largest buy. `robustness()` reruns the rules on noisy figures (report only).
 
-Writes `output/analyses/portfolio/<date>_advice.json` and appends the run to `ledger.jsonl` beside it (never edited).
+Writes `output/analyses/portfolio/<date>_advice.json` and appends the run to `ledger.jsonl` beside it (never edited);
+with `--tag NAME` (another person's portfolio), `<date>_NAME_advice.json`, `ledger_NAME.jsonl` and `tickers_NAME.json`.
+`--fixed SYM ...`: input rows held but never traded nor appraised (a coin): they stay in the whole portfolio's
+weights, size limits and sector and country caps; the return figures are the traded part's.
 """
 
 from __future__ import annotations
@@ -249,7 +252,7 @@ def group_weights(weights: dict[str, float], meta: dict[str, dict]) -> dict[tupl
 
 def allocate(amount: float, targets: list[dict], room: dict[str, float], held: dict[str, float],
              meta: dict[str, dict] | None = None, chosen: set[str] | None = None,
-             max_names: int | None = None) -> tuple[list[tuple], float]:  # fmt: skip
+             max_names: int | None = None, fixed: float = 0.0) -> tuple[list[tuple], float]:  # fmt: skip
     """Water-filling: the names whose new-money P50 is within `TIE_BAND_PTS` of the best still open share the money
     in rounds of `ALLOC_STEP`; as they fill, the next names join. Each name up to its room and to what its country
     and sector caps leave (a buy never takes a group above its cap; a group already above it gets no buys); a name not
@@ -260,7 +263,8 @@ def allocate(amount: float, targets: list[dict], room: dict[str, float], held: d
     chosen = set(chosen or ())
     free = math.inf if max_names is None else max(max_names - len(chosen), 0)
     gw = group_weights(held, meta)
-    scale = (sum(held.values()) + amount) / 100  # the limits are shares of the portfolio after today's tax
+    # the limits are shares of the whole portfolio after today's tax, the positions held fixed (`--fixed`) included
+    scale = (sum(held.values()) + amount + fixed) / 100
     out: dict[str, float] = {}
     left = amount
     open_ = list(targets)
@@ -332,6 +336,7 @@ def decide(
     universe: list[dict],
     meta: dict[str, dict] | None = None,
     bar: float | None = None,
+    fixed: float = 0.0,
 ) -> dict:
     """Apply the rules. `holdings`: dicts with ticker, weight, gain, hold/new (P10/P50/P90), impaired, stale.
     `universe`: buyable names not held, with new (P10/P50/P90); empty = only add to holdings (option B).
@@ -409,7 +414,7 @@ def decide(
         tg = targets(exclude)
         if not tg:
             return
-        plan, left = allocate(amount, tg, room, held, meta, set(buys), MAX_BUYS)
+        plan, left = allocate(amount, tg, room, held, meta, set(buys), MAX_BUYS, fixed)
         if left > EPS:  # the chosen names are at their limits: the best of them takes the rest, above the limit, so
             got = [x for x, _ in plan] + list(buys)  # the portfolio stays fully invested within MAX_BUYS names
             best = next((x["ticker"] for x in tg if x["ticker"] in got), None)
@@ -422,7 +427,7 @@ def decide(
         place(pool, "5 fully invested", "cash and proceeds to the best 6-year after-tax P50", sold)
 
     def port_p10(kept: dict[str, float], bought: dict[str, float]) -> float | None:
-        q = _portfolio_q(kept, bought, by, pool)
+        q = _portfolio_q(kept, bought, by, pool, 100 - fixed)
         return q["p10"] if q else None
 
     def switches(chosen: set[str], fresh: bool = False) -> list[tuple]:
@@ -442,7 +447,7 @@ def decide(
                 continue
             amount = (w[t] - horizon.tax_on_sale(w[t], h["gain"]) - w[t] * c) * (1 - c)
             held = {x: w.get(x, 0.0) + buys.get(x, 0.0) for x in by}
-            plan, left = allocate(amount, tg, room, held, meta, chosen, MAX_BUYS)
+            plan, left = allocate(amount, tg, room, held, meta, chosen, MAX_BUYS, fixed)
             if left > EPS or not plan:  # a switch needs somewhere to put all the money within the limits
                 continue
             sw = functools.partial(horizon.switch_irr, gain_old_pct=h["gain"], cost_pct=TRADE_COST_PCT)
@@ -523,12 +528,14 @@ def decide(
             "waiting": waiting,
             "cash_left": max(pool, 0.0),
             "portfolio_p50_hold": port_p50,
-            "before": _wealth_rate({h["ticker"]: h["weight"] for h in holdings}, {}, by, cash),
-            "after": _wealth_rate(w, buys, by, 0.0, pool)}  # fmt: skip
+            "fixed": fixed,
+            "before": _wealth_rate({h["ticker"]: h["weight"] for h in holdings}, {}, by, cash, base=100 - fixed),
+            "after": _wealth_rate(w, buys, by, 0.0, pool, base=100 - fixed)}  # fmt: skip
 
 
-def _portfolio_q(kept: dict, buys: dict, by: dict, cash: float = 0.0) -> dict | None:
-    """The portfolio's own simulated P10 / P50 / P90 (`horizon.portfolio_q`) on today's value of 100: kept shares on
+def _portfolio_q(kept: dict, buys: dict, by: dict, cash: float = 0.0, base: float = 100.0) -> dict | None:
+    """The portfolio's own simulated P10 / P50 / P90 (`horizon.portfolio_q`) on today's value of `base` (100 less the
+    positions held fixed, which have no figures: the return is the traded part's): kept shares on
     their hold draws, buys on their new-money draws, all drawn on the run's shared factors. None when a name has no
     draws (synthetic figures)."""
     parts = []
@@ -539,11 +546,11 @@ def _portfolio_q(kept: dict, buys: dict, by: dict, cash: float = 0.0) -> dict | 
                 if d is None:
                     return None
                 parts.append((v, d))
-    return horizon.portfolio_q(parts, cash)
+    return horizon.portfolio_q(parts, cash, base=base)
 
 
-def _wealth_rate(kept: dict, buys: dict, by: dict, cash: float, cash_left: float = 0.0) -> dict:
-    """The portfolio's 6-year after-tax IRR on today's value of 100: kept shares at their hold figures, buys at
+def _wealth_rate(kept: dict, buys: dict, by: dict, cash: float, cash_left: float = 0.0, base: float = 100.0) -> dict:
+    """The portfolio's 6-year after-tax IRR on today's value of `base` (100 less the positions held fixed): kept shares at their hold figures, buys at
     new-money figures. `p10`/`p50`/`p90` are the portfolio's own simulated percentiles (`method` "portfolio"), or,
     without draws, the names' percentiles weighted (`method` "weighted"). `weighted_p10`/`weighted_p50` are always
     the weighted figures, which give no credit for spreading the money: the gap to `p10` is that credit."""
@@ -554,8 +561,8 @@ def _wealth_rate(kept: dict, buys: dict, by: dict, cash: float, cash_left: float
         m = sum(v * (1 + by[t]["hold"][k] / 100) ** n for t, v in kept.items() if v > EPS)
         m += sum(v * (1 + by[t]["new"][k] / 100) ** n for t, v in buys.items())
         m += (cash + cash_left) * c
-        out[f"weighted_{k}"] = ((m / 100) ** (1 / n) - 1) * 100
-    q = _portfolio_q(kept, buys, by, cash + cash_left)
+        out[f"weighted_{k}"] = ((m / base) ** (1 / n) - 1) * 100
+    q = _portfolio_q(kept, buys, by, cash + cash_left, base)
     if q:
         return {**q, **out, "method": "portfolio"}
     return {"p10": out["weighted_p10"], "p50": out["weighted_p50"], **out, "method": "weighted"}
@@ -570,6 +577,7 @@ def robustness(
     draws: int = NOISE_DRAWS,
     sd: float = NOISE_PTS,
     seed: int = 1,
+    fixed: float = 0.0,
 ) -> dict:
     """Report only, changes no trade. Reruns the rules `draws` times with every name's figures shifted by one normal
     draw (sd `sd` points; the appraisals' noise), and at switch bars one and two points higher. Returns how often each
@@ -589,13 +597,13 @@ def robustness(
             for f in ("draws_hold", "draws_new"):
                 if x.get(f) is not None:
                     x[f] = x[f] + e
-        r = decide(hs, cash, us, meta)
+        r = decide(hs, cash, us, meta, fixed=fixed)
         for t in {t["ticker"] for t in r["trades"] if t["side"] == "sell"}:
             count[t] = count.get(t, 0) + 1
     fires = {t: count.get(t, 0) / draws for t in sorted(sells, key=lambda t: -count.get(t, 0))}
     bars = {}
     for b in (SWITCH_BAR_PTS + 1, SWITCH_BAR_PTS + 2):
-        r = decide(holdings, cash, universe, meta, bar=b)
+        r = decide(holdings, cash, universe, meta, bar=b, fixed=fixed)
         bars[f"{b:g}"] = {"sells": sorted({t["ticker"] for t in r["trades"] if t["side"] == "sell"}),
                           "tax": r["tax"], "after": r["after"]}  # fmt: skip
     return {"noise_pts": sd, "draws": draws, "fires": fires,
@@ -689,7 +697,7 @@ def print_option(title: str, res: dict, by: dict) -> None:
     for t, v in sorted(res["net"].items(), key=lambda x: x[1]):
         if abs(v) > 0.005:
             print(f"- {'SELL' if v < 0 else 'BUY'} {t}: {abs(v):.2f}%")
-    tot_after = sum(res["weights_after"].values()) or 1.0
+    tot_after = sum(res["weights_after"].values()) + res.get("fixed", 0.0) or 1.0
     over = {t: v / tot_after * 100 for t, v in res["weights_after"].items() if v / tot_after * 100 > MAX_WEIGHT + 0.05}
     for t, v in over.items():
         print(f"  WARN {t} ends at {v:.1f}%, above the {MAX_WEIGHT:g}% limit"
@@ -719,9 +727,11 @@ def print_option(title: str, res: dict, by: dict) -> None:
             print(f"- at a bar of {b_} pts: {len(x['sells'])} sales ({', '.join(x['sells'])}), tax {x['tax']:.2f}%, "
                   f"portfolio P50 / P10 after {x['after']['p50']:.1f}% / {x['after']['p10']:.1f}%")  # fmt: skip
     print("\n## Weights after")
-    tot = sum(res["weights_after"].values())
+    tot = sum(res["weights_after"].values()) + res.get("fixed", 0.0)
     for t, v in sorted(res["weights_after"].items(), key=lambda x: -x[1]):
         print(f"- {t}: {v / tot * 100:.1f}%")
+    if res.get("fixed"):
+        print(f"- held fixed (never traded, no figures): {res['fixed'] / tot * 100:.1f}%")
     for field, c in res["concentration"].items():
         print(f"\n{field.title()} after: " + ", ".join(f"{k} {v / tot * 100:.0f}%" for k, v in c["weights"].items()))
         if c["warn"]:
@@ -805,6 +815,10 @@ def main() -> None:
     ap.add_argument("--live-top", type=int, default=LIVE_TOP)
     ap.add_argument("--stale", nargs="*", default=[], help="pipeline tickers to treat as stale (newer report)")
     ap.add_argument("--no-ledger", action="store_true")
+    ap.add_argument("--fixed", nargs="*", default=[], help="input symbols held but never traded nor appraised (e.g. a "
+                    "coin): they count in the whole portfolio's weights and limits; the return figures leave them out")
+    ap.add_argument("--tag", default="", help="a label for another person's portfolio: its own advice file and "
+                    "ticker map (<date>_<tag>_advice.json, tickers_<tag>.json)")
     a = ap.parse_args()
 
     if not horizon.LOCAL_SETTINGS.is_file():
@@ -813,13 +827,22 @@ def main() -> None:
             '{"tax_pct": <tax on dividends and gains>, "wht_credit_max": <withholding credited>} (gitignored).'
         )
     today = datetime.now()
+    global TICKERS
+    if a.tag:
+        TICKERS = OUT / f"tickers_{a.tag}.json"
     rows, cash = read_input(Path(a.input))
-    total = sum(r["weight"] for r in rows) + cash
+    keep = {s.upper() for s in a.fixed}
+    fixed = sum(r["weight"] for r in rows if r["symbol"].upper() in keep)
+    rows = [r for r in rows if r["symbol"].upper() not in keep]
+    total = sum(r["weight"] for r in rows) + cash + fixed
     if abs(total - 100) > 1.0:
         print(f"Note: weights sum to {total:.1f}%; they are rescaled to 100.")
         for r in rows:
             r["weight"] *= 100 / total
         cash *= 100 / total
+        fixed *= 100 / total
+    if fixed:
+        print(f"Held fixed (never traded; out of the return figures): {', '.join(sorted(keep))}, {fixed:.1f}% of the portfolio")
     hist = history_rows()
     cache, unresolved = resolve_all(rows, known_tickers())
     OUT.mkdir(parents=True, exist_ok=True)
@@ -837,15 +860,15 @@ def main() -> None:
     meta = sector_country()
     results = {}
     for key, uni in (("full", universe), ("held", [])):
-        res = decide(holdings, cash, uni, meta)
+        res = decide(holdings, cash, uni, meta, fixed=fixed)
         res["concentration"] = concentration(res["weights_after"])
         res["concentration_before"] = concentration({h["ticker"]: h["weight"] for h in holdings})
-        res["robustness"] = robustness(holdings, cash, uni, meta, res)
+        res["robustness"] = robustness(holdings, cash, uni, meta, res, fixed=fixed)
         results[key] = res
     print_report(results, holdings, universe)
 
     stamp = today.strftime("%Y-%m-%d")
-    record = {"run_at": today.isoformat(timespec="seconds"), "input": str(a.input), "cash": cash,
+    record = {"run_at": today.isoformat(timespec="seconds"), "input": str(a.input), "cash": cash, "fixed": fixed, "tag": a.tag,
               "settings": {"tax": horizon.TAX_PCT, "wht_credit_max": horizon.WHT_CREDIT_MAX,
                            "switch_bar": SWITCH_BAR_PTS, "max_weight": MAX_WEIGHT, "min_weight": MIN_WEIGHT,
                            "tie_band": TIE_BAND_PTS, "flat_bar": FLAT_BAR_PTS, "port_p10_tol": PORT_P10_TOL, "trade_cost": TRADE_COST_PCT,
@@ -855,7 +878,7 @@ def main() -> None:
               "holdings": [_no_draws(h) for h in holdings], "universe": [_no_draws(u) for u in universe],
               "results": {k: {**r, "actions": {t: list(v) for t, v in r["actions"].items()}}
                           for k, r in results.items()}}  # fmt: skip
-    path = OUT / f"{stamp}_advice.json"
+    path = OUT / f"{stamp}{'_' + a.tag if a.tag else ''}_advice.json"
     path.write_text(json.dumps(_finite(record), indent=1, default=str), encoding="utf-8")
     print(f"\nSaved {path.relative_to(ROOT)}")
     if not a.no_ledger:
@@ -863,7 +886,7 @@ def main() -> None:
                        "waiting": r["waiting"],
                        "tax": r["tax"], "costs": r["costs"], "robustness": r["robustness"],
                        "before": r["before"], "after": r["after"]} for k, r in results.items()}  # fmt: skip
-        with open(OUT / "ledger.jsonl", "a", encoding="utf-8") as f:
+        with open(OUT / (f"ledger_{a.tag}.jsonl" if a.tag else "ledger.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps(_finite({"run_at": record["run_at"], "settings": record["settings"],
                                         "options": options,
                                         "hold_p50": {h["ticker"]: h["hold"]["p50"] for h in holdings}}),

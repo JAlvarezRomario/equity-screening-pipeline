@@ -269,3 +269,16 @@ def test_portfolio_p10_tolerance(monkeypatch):
     assert advise.decide([a] + base, 0.0, uni)["actions"]["A"][0] == "HOLD"
     monkeypatch.setattr(advise, "PORT_P10_TOL", 5.0)  # a drop within the tolerance is noise, not a reason to hold
     assert advise.decide([a] + base, 0.0, uni)["actions"]["A"][0] == "SELL (switch)"
+
+
+def test_a_fixed_position_counts_in_the_whole_portfolio():
+    # 15% held fixed (a coin): the other weights are shares of the whole, so 11.8% is under the 12% limit, and a buy
+    # is capped at 12% of the whole portfolio, not of the traded part
+    hs = [_h("BIG", 11.8, 6), _h("BAD", 10, 1, impaired=["business"])] + [_h(f"H{i}", 7.88, 6) for i in range(8)]
+    res = advise.decide(hs, 0.0, [_u("N", 12)], fixed=15.0)
+    assert res["actions"]["BIG"] == ("HOLD", "no rule fired")
+    tot = sum(res["weights_after"].values()) + res["fixed"]
+    assert res["weights_after"]["N"] <= 12.0 * tot / 100 + 1e-6
+    without = advise.decide(hs, 0.0, [_u("N", 12)])
+    assert res["before"]["weighted_p50"] == pytest.approx(6 - 5 * 10 / 85, abs=0.5)  # the traded part's own return
+    assert without["before"]["weighted_p50"] < res["before"]["weighted_p50"]  # without it, 15% counted as nothing

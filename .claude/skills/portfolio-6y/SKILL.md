@@ -100,7 +100,12 @@ are the portfolio's own and give credit for spreading the money only as far as t
 ## Steps
 1. **Input.** Write the pasted table to `output/analyses/portfolio/<YYYY-MM-DD>_input.csv` with the columns
    `name,ticker,weight_pct,gain_pct` (percent numbers without the sign; one row `CASH,CASH,<w>,0`). Weights that do
-   not sum to 100 are rescaled; say so.
+   not sum to 100 are rescaled; say so. **The pasted table is the whole portfolio** (user, Dec 14, 2026): every
+   weight, size limit and sector or country cap is a share of all of it. When the names and the symbols disagree,
+   the company name decides. A position that cannot be traded or appraised (a coin the owner keeps) stays in the
+   table and is named with `--fixed SYM`: it is never traded and the return figures leave it out. For another
+   person's portfolio pass `--tag NAME`: its own input, advice, ledger and ticker map (`<date>_NAME_...`,
+   `ledger_NAME.jsonl`, `tickers_NAME.json`), so it never overwrites the user's own.
 2. **Run** `uv run python .claude/skills/portfolio-6y/scripts/advise.py output/analyses/portfolio/<date>_input.csv`
    (live prices; `--offline` uses the reveals' stored prices; `--live-top N` how many buyable names are priced live).
    - It resolves the user's symbols to pipeline tickers (`tickers.json` beside the input; the name decides between
