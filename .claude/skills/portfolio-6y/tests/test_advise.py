@@ -401,7 +401,7 @@ def test_a_fixed_position_counts_in_the_whole_portfolio():
 
 
 def test_glance_table_one_column_per_option():
-    holdings = [{"ticker": "AAA", "weight": 60.0}, {"ticker": "BBB", "weight": 40.0}]
+    holdings = [{"ticker": "AAA", "name": "Aaa Corp", "weight": 60.0}, {"ticker": "BBB", "weight": 40.0}]
     universe = [{"ticker": "NEW", "name": "New Co", "verdict": "WATCH"}]
     res = {"net": {"BBB": -10.0, "AAA": 4.0, "NEW": 6.0}, "weights_after": {"AAA": 64.0, "BBB": 30.0, "NEW": 6.0},
            "tax": 0.5, "costs": 0.2, "before": {"p50": 4.7, "p10": 2.0}, "after": {"p50": 5.8, "p10": 2.9}}  # fmt: skip
@@ -409,8 +409,8 @@ def test_glance_table_one_column_per_option():
     assert out[0] == "| | A, full universe | B, add to existing |"
     row = {line.split(" | ")[0][2:]: line[:-2].split(" | ")[1:] for line in out[2:]}
     assert row["Sell"][0] == "BBB 10.0%"
-    assert row["Buy"][0] == "NEW 6.0% (new, WATCH), AAA +4.0% (to 64.0%)"
-    assert row["New names to research"][0] == "NEW (New Co)"
+    assert row["Buy"][0] == "New Co (NEW) 6.0% (new, WATCH), Aaa Corp (AAA) +4.0% (to 64.0%)"
+    assert row["New names to research"][0] == "NEW"
     assert row["Buy"][1] == "nothing" and row["New names to research"][1] == "none"
     assert row["P10, bad case (1 in 10)"][0] == "2.0% -> **2.9%**"
     assert row["Largest after"][0].startswith("AAA 64.0%")

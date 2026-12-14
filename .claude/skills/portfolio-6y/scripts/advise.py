@@ -875,11 +875,16 @@ GLANCE_HEADS = {"full": "A, full universe", "held": "B, add to existing", "deris
 
 def glance_table(results: dict[str, dict], holdings: list[dict], universe: list[dict]) -> list[str]:
     """The options side by side, one column each, for the top of the memo and the chat (user, Dec 14, 2026: "something
-    I can read at a glance"). Rows: sells, buys (a held name "to X%", a new one with its 15y verdict), new names to
-    research, tax + fees, the portfolio's P50 and P10 before -> after, the largest position after. Figures only from
+    I can read at a glance"). Rows: sells, buys (company name and ticker; a held name "to X%", a new one with its 15y
+    verdict; user, Dec 14, 2026), new names to research (tickers), tax + fees, the portfolio's P50 and P10 before -> after, the largest position after. Figures only from
     `results`, never recomputed in prose."""
     by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
     held = {h["ticker"] for h in holdings}
+
+    def label(t: str) -> str:
+        name = "Index fund" if t == INDEX else (by.get(t, {}).get("name") or "").strip()
+        return f"{name} ({t})" if name else t
+
     rows: dict[str, list[str]] = {k: [] for k in ("Sell", "Buy", "New names to research", "Tax + fees",
                                                   "P50, middle case", "P10, bad case (1 in 10)", "Largest after")}  # fmt: skip
     for res in results.values():
@@ -892,12 +897,12 @@ def glance_table(results: dict[str, dict], holdings: list[dict], universe: list[
             if v <= 0:
                 continue
             if t in held:
-                buys.append(f"{t} +{v:.1f}% (to {after.get(t, v):.1f}%)")
+                buys.append(f"{label(t)} +{v:.1f}% (to {after.get(t, v):.1f}%)")
             else:
                 verdict = by.get(t, {}).get("verdict") or ""
-                buys.append(f"{t} {v:.1f}% (new{', ' + verdict if verdict and t != INDEX else ''})")
+                buys.append(f"{label(t)} {v:.1f}% (new{', ' + verdict if verdict and t != INDEX else ''})")
                 if t != INDEX:
-                    new.append(f"{t} ({by.get(t, {}).get('name', '')})".replace(" ()", ""))
+                    new.append(t)
         b, a = res["before"], res["after"]
         top = max((x for x in after.items() if x[0] != INDEX), key=lambda x: x[1], default=None)
         rows["Sell"].append(", ".join(sells) or "nothing")
