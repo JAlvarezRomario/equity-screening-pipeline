@@ -22,10 +22,18 @@ Rules, in order (`references/playbook.md` gives their sources):
    the tax and trading cost paid today (P50), its bear (P10) is no worse, with no multiple moving it still gains
    `FLAT_BAR_PTS`, and the portfolio's own simulated P10 is no worse after it (names drawn together on shared
    factors, `horizon.Shocks`: a switch that concentrates the risk is refused).
+The index fund (Dec 14, 2026): option A always holds `INDEX` among the buyable names (`horizon.index_view`: the
+15-year skill's index, taxed as a fund), with no size, sector or country limit. A single name, held or new, takes new
+money only when its new-money P50 beats the index fund's by `INDEX_MARGIN_PTS`; otherwise the money goes to the fund,
+and a holding may be switched into it under rule 6. A WATCH name is one the 15-year skill says does not beat the index
+by its bar at today's price, so the fund is the default it must beat. A holding of an index fund is mapped to `INDEX`
+in `tickers.json`.
 At most `MAX_SELLS` sales and `MAX_BUYS` buys per review. A buy never takes a sector or country above its cap;
-holdings already above are reported, not sold. Two options are run: A on the full universe, B adding only to
-existing positions. Net buys below
-`MIN_TRADE_PCT` are folded into the largest buy. `robustness()` reruns the rules on noisy figures (report only).
+holdings already above are reported, not sold. Three options are run: A on the full universe, B adding only to
+existing positions, C "derisk" (user, Dec 14, 2026): the same outperform candidates, without the index fund, chosen
+to raise the portfolio's own simulated P10 most with its P50 never lower (`decide(objective="derisk")`). Net buys below
+`MIN_TRADE_PCT` are folded into the largest buy. `robustness()` reruns the rules of A and B on noisy figures (report
+only). `derisk_table()` shows what `MIN_WEIGHT` of new money in each name does to the portfolio's P10 and P50.
 
 Writes `output/analyses/portfolio/<date>_advice.json` and appends the run to `ledger.jsonl` beside it (never edited);
 with `--tag NAME` (another person's portfolio), `<date>_NAME_advice.json`, `ledger_NAME.jsonl` and `tickers_NAME.json`.
@@ -76,6 +84,12 @@ NOISE_PTS = 1.5  # appraisal noise, sd of a shift to each name's figures, for th
 NOISE_DRAWS = 200
 FRAGILE = 0.7  # a sale that fires in fewer draws than this is fragile
 BUYABLE = ("OUTPERFORM CANDIDATE", "WATCH")
+INDEX = "INDEX"  # the index fund (Dec 14, 2026): the default a single name must beat with new money
+INDEX_MARGIN_PTS = FLAT_BAR_PTS  # new-money P50 points a single name must add over the index fund
+# Option C, derisk (user, Dec 14, 2026): buys from the same outperform candidates, chosen to raise the portfolio's own
+# simulated P10 most, never leaving its P50 lower.
+DERISK_STEP = 1.0  # %: the round size in which the derisk option places money
+DERISK_BAR_PTS = 0.5  # portfolio P10 points a derisk switch must add (twice the ~0.2-point noise of the difference)
 LIVE_TOP = 25  # buy-universe names priced live, chosen on the stored price first
 EPS = 1e-9
 
@@ -179,7 +193,8 @@ def load(ticker: str) -> tuple[dict, dict] | None:
     a, r = WORK / f"{ticker}_appraisal.json", WORK / f"{ticker}_reveal.json"
     if not (a.is_file() and r.is_file()):
         return None
-    return json.loads(a.read_text(encoding="utf-8")), json.loads(r.read_text(encoding="utf-8"))
+    app, rev = json.loads(a.read_text(encoding="utf-8")), json.loads(r.read_text(encoding="utf-8"))
+    return {**app, "retained": rev.get("retained_terms")}, rev  # the engine's retained cash, as the reveal set it
 
 
 def price_of(ticker: str, rev: dict, offline: bool) -> tuple[float, str]:
@@ -270,7 +285,7 @@ def allocate(amount: float, targets: list[dict], room: dict[str, float], held: d
     open_ = list(targets)
 
     def capacity(x: str, keys) -> float:
-        lim = min(room.get(x, 0.0), MAX_WEIGHT * scale - held.get(x, 0.0)) - out.get(x, 0.0)
+        lim = (room.get(x, 0.0) if x == INDEX else min(room.get(x, 0.0), MAX_WEIGHT * scale - held.get(x, 0.0))) - out.get(x, 0.0)
         return min([lim] + [cap * scale - gw.get((f, g), 0.0) for f, g, cap in keys])
 
     while left > EPS and open_:
@@ -302,14 +317,63 @@ def allocate(amount: float, targets: list[dict], room: dict[str, float], held: d
             x = t["ticker"]
             if x not in chosen and x not in out and free <= 0:
                 continue
-            take = min(room.get(x, 0.0), MAX_WEIGHT * scale - held.get(x, 0.0)) - out.get(x, 0.0)
-            take = min(take, left)
+            cap = room.get(x, 0.0) if x == INDEX else min(room.get(x, 0.0), MAX_WEIGHT * scale - held.get(x, 0.0))
+            take = min(cap - out.get(x, 0.0), left)
             if take > EPS and held.get(x, 0.0) > EPS:
                 if x not in chosen and x not in out:
                     free -= 1
                 out[x] = out.get(x, 0.0) + take
                 left -= take
     return list(out.items()), max(left, 0.0)
+
+
+def allocate_derisk(amount: float, targets: list[dict], room: dict[str, float], held: dict[str, float],
+                    meta: dict[str, dict] | None, chosen: set[str] | None, max_names: int | None, fixed: float,
+                    wealth, base: float, floor_p50: float) -> tuple[list[tuple], float, object]:  # fmt: skip
+    """Option C's placement: `amount` (held as cash in `wealth`, the portfolio's wealth draws) goes in rounds of
+    `DERISK_STEP` (a new name's first round `MIN_WEIGHT`) to the name whose round raises the portfolio's simulated P10
+    most per point placed, among the rounds that keep its P50 at or above `floor_p50` (when none does, the round that
+    lowers it least). Limits as `allocate`: room, `MAX_WEIGHT`, the sector and country caps, at most `max_names`
+    names beside `chosen`. Returns ([(ticker, amount)], what could not be placed, the wealth draws after)."""
+    meta = meta or {}
+    chosen = set(chosen or ())
+    free = math.inf if max_names is None else max(max_names - len(chosen), 0)
+    gw = group_weights(held, meta)
+    scale = (sum(held.values()) + amount + fixed) / 100
+    cg = horizon.cash_growth()
+    gro = {t["ticker"]: horizon.growth(t["draws_new"]) for t in targets}
+    out: dict[str, float] = {}
+    left, m = amount, wealth
+    while left > EPS:
+        now = horizon.wealth_q(m, base)
+        best = None
+        for t in targets:
+            x = t["ticker"]
+            if x not in chosen and x not in out and free <= 0:
+                continue
+            keys = group_keys(meta.get(x, {}))
+            cap = min([min(room.get(x, 0.0), MAX_WEIGHT * scale - held.get(x, 0.0)) - out.get(x, 0.0)]
+                      + [c * scale - gw.get((f, g), 0.0) for f, g, c in keys])  # fmt: skip
+            new = held.get(x, 0.0) + out.get(x, 0.0) <= EPS
+            take = min(cap, left, max(DERISK_STEP, MIN_WEIGHT) if new else DERISK_STEP)
+            if take <= EPS or (new and take < MIN_WEIGHT - EPS):
+                continue
+            mm = m + take * (gro[x] - cg)
+            q = horizon.wealth_q(mm, base)
+            ok = q["p50"] >= floor_p50 - EPS
+            score = (ok, (q["p10"] - now["p10"]) / take if ok else q["p50"])
+            if best is None or score > best[0]:
+                best = (score, x, take, mm, keys)
+        if best is None:
+            break
+        _, x, take, m, keys = best
+        if x not in chosen and x not in out:
+            free -= 1
+        out[x] = out.get(x, 0.0) + take
+        left -= take
+        for f, g, _ in keys:
+            gw[(f, g)] = gw.get((f, g), 0.0) + take
+    return list(out.items()), max(left, 0.0), m
 
 
 def rank(names: list[dict]) -> list[dict]:
@@ -337,13 +401,19 @@ def decide(
     meta: dict[str, dict] | None = None,
     bar: float | None = None,
     fixed: float = 0.0,
+    objective: str = "return",
 ) -> dict:
     """Apply the rules. `holdings`: dicts with ticker, weight, gain, hold/new (P10/P50/P90), impaired, stale.
     `universe`: buyable names not held, with new (P10/P50/P90); empty = only add to holdings (option B).
     `bar`: the switch bar (default SWITCH_BAR_PTS). At most MAX_SELLS sales (impaired first, then trims, then the
     switches worth most: weight x edge) and MAX_BUYS names bought. Returns actions, trades, net orders, the weights
     after, tax and trading costs. The money to buy with is net of the trading cost of both sides (`pool`), so the
-    weights after sum to 100 less tax and costs."""
+    weights after sum to 100 less tax and costs.
+    `objective` "derisk" (option C): rules 1-4 as above; rule 5 places the money with `allocate_derisk` (the largest
+    rise of the portfolio's simulated P10, its P50 kept at or above keep-as-is); rule 6 sells a whole holding only when
+    moving its money that way raises the portfolio's P10 by `DERISK_BAR_PTS` after tax and fees, its P50 no lower.
+    Never into the index fund: the picks come from the outperform candidates. Without draws (synthetic figures) the
+    option falls back to the return rules, and says so (`derisk_fallback`)."""
     bar = SWITCH_BAR_PTS if bar is None else bar
     c = TRADE_COST_PCT / 100
     by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
@@ -377,7 +447,7 @@ def decide(
 
     for h in sorted(holdings, key=lambda h: -w[h["ticker"]]):
         t = h["ticker"]
-        if t not in frozen and w[t] > MAX_WEIGHT + EPS:
+        if t not in frozen and t != INDEX and w[t] > MAX_WEIGHT + EPS:
             if n_sells < MAX_SELLS:
                 sell(t, w[t] - MAX_WEIGHT, "3 size limit", f"above {MAX_WEIGHT:g}%")
                 actions[t] = ("TRIM", "3 size limit")
@@ -388,8 +458,9 @@ def decide(
     live = [h for h in holdings if h["ticker"] not in frozen and w[h["ticker"]] > EPS]
     tot = sum(w[h["ticker"]] for h in live) or 1.0
     port_p50 = sum(w[h["ticker"]] * h["hold"]["p50"] for h in live) / tot
-    room = {h["ticker"]: max(0.0, MAX_WEIGHT - w[h["ticker"]]) for h in live} | {
-        u["ticker"]: MAX_WEIGHT for u in universe
+    limit = {INDEX: 100.0}  # the index fund is already spread: no size limit
+    room = {h["ticker"]: max(0.0, limit.get(h["ticker"], MAX_WEIGHT) - w[h["ticker"]]) for h in live} | {
+        u["ticker"]: limit.get(u["ticker"], MAX_WEIGHT) for u in universe
     }
     buys: dict[str, float] = {}
 
@@ -404,8 +475,12 @@ def decide(
         if w[h["ticker"]] < MIN_WEIGHT - EPS:
             actions.setdefault(h["ticker"], ("HOLD (small)", "4 minimum size"))
 
+    index_p50 = by[INDEX]["new"]["p50"] if INDEX in by else -math.inf
+
     def targets(exclude: set[str]) -> list[dict]:
-        return rank([by[t] for t in room if t not in exclude and room[t] > EPS])
+        """Where money may go: names with room, a single name only when it beats the index fund by INDEX_MARGIN_PTS."""
+        ok = [by[t] for t in room if t not in exclude and room[t] > EPS]
+        return rank([x for x in ok if x["ticker"] == INDEX or x["new"]["p50"] >= index_p50 + INDEX_MARGIN_PTS])
 
     sold = set(frozen)
 
@@ -423,8 +498,68 @@ def decide(
         for t, a in plan:
             buy(t, a, rule, why)
 
+    base = 100 - fixed
+    keep = _wealth_rate({h["ticker"]: h["weight"] for h in holdings}, {}, by, cash, base=base)
+
+    def wealth_now() -> object:
+        """The portfolio's wealth draws as it stands in this review: kept shares, buys, the pool as cash."""
+        return _wealth(w, buys, by, pool)
+
+    def targets_d(exclude: set[str]) -> list[dict]:
+        """Where option C may put money: the outperform candidates and holdings with room, never the index fund."""
+        return [by[t] for t in room if t not in exclude and t != INDEX and room[t] > EPS]
+
+    def place_derisk(amount: float, rule: str, why: str, exclude: set[str], floor: float) -> None:
+        held = {t: w.get(t, 0.0) + buys.get(t, 0.0) for t in by}
+        tg = targets_d(exclude)
+        if not tg:
+            return
+        plan, left, _ = allocate_derisk(amount, tg, room, held, meta, set(buys), MAX_BUYS, fixed, wealth_now(),
+                                        base, floor)  # fmt: skip
+        if left > EPS:  # the chosen names are at their limits: the one with the best bear case takes the rest
+            got = [x for x, _ in plan] + list(buys)
+            pick = [by[x] for x in got if x != INDEX] or [x for x in tg if held.get(x["ticker"], 0.0) > EPS] or tg
+            plan.append((max(pick, key=lambda x: x["new"]["p10"])["ticker"], left))
+        for t, a in plan:
+            buy(t, a, rule, why)
+
+    derisk = (
+        objective == "derisk"
+        and wealth_now() is not None
+        and all(x.get("draws_new") is not None for x in targets_d(set()))
+    )
     if pool > EPS:
-        place(pool, "5 fully invested", "cash and proceeds to the best 6-year after-tax P50", sold)
+        if derisk:
+            place_derisk(pool, "5 fully invested (derisk)", "cash and proceeds to the largest rise of the portfolio's "
+                         "simulated P10, its P50 no lower than keep as is", sold, keep["p50"])  # fmt: skip
+        else:
+            place(pool, "5 fully invested", "cash and proceeds to the best 6-year after-tax P50", sold)
+
+    def derisk_switches() -> list[tuple]:
+        """Option C's switches that clear `DERISK_BAR_PTS`, the largest rise of the portfolio's P10 first:
+        (rise, holding, plan, (p10, p50) before, (p10, p50) after)."""
+        out = []
+        m_now = wealth_now()
+        q_now = horizon.wealth_q(m_now, base)
+        for h in live:
+            t = h["ticker"]
+            if t in sold or t in buys or w[t] <= EPS or h.get("draws_hold") is None:
+                continue
+            tg = targets_d(sold | {t})
+            if not tg:
+                continue
+            amount = (w[t] - horizon.tax_on_sale(w[t], h["gain"]) - w[t] * c) * (1 - c)
+            m_wo = m_now - w[t] * horizon.growth(h["draws_hold"]) + amount * horizon.cash_growth()
+            held = {x: w.get(x, 0.0) + buys.get(x, 0.0) for x in by} | {t: 0.0}
+            plan, left, m_after = allocate_derisk(amount, tg, room, held, meta, set(buys), MAX_BUYS, fixed, m_wo,
+                                                  base, q_now["p50"])  # fmt: skip
+            if left > EPS or not plan:
+                continue
+            q = horizon.wealth_q(m_after, base)
+            rise = q["p10"] - q_now["p10"]
+            if rise >= DERISK_BAR_PTS and q["p50"] >= q_now["p50"] - EPS:
+                out.append((rise, h, plan, (q_now["p10"], q_now["p50"]), (q["p10"], q["p50"])))
+        return sorted(out, key=lambda x: -x[0])
 
     def port_p10(kept: dict[str, float], bought: dict[str, float]) -> float | None:
         q = _portfolio_q(kept, bought, by, pool, 100 - fixed)
@@ -479,8 +614,24 @@ def decide(
                 f"P10 {h['hold']['p10']:.1f}% -> {p10:.1f}%; with no rerating {flat:+.1f} pts{pp}; into "
                 f"{', '.join(names)}")  # fmt: skip
 
+    # 6, option C: derisk switches, the largest rise of the portfolio's P10 first, while the sale limit allows
+    while derisk and n_sells < MAX_SELLS:
+        cands = derisk_switches()
+        if not cands:
+            break
+        rise, h, plan, (p10a, p50a), (p10b, p50b) = cands[0]
+        t = h["ticker"]
+        names = ", ".join(x for x, _ in sorted(plan, key=lambda p: -p[1]))
+        sell(t, w[t], "6 derisk", f"portfolio P10 {p10a:.1f}% -> {p10b:.1f}% (+{rise:.1f} pts), P50 {p50a:.1f}% -> "
+                                  f"{p50b:.1f}%, after tax and fees; into {names}")  # fmt: skip
+        actions[t] = ("SELL (derisk)", "6 derisk")
+        n_sells += 1
+        sold.add(t)
+        room.pop(t, None)
+        place_derisk(pool, "6 derisk", f"proceeds of {t}", sold, p50a)
+
     # 6. switches: the one worth most, one at a time, while one clears the bar and the sale limit allows
-    while n_sells < MAX_SELLS:
+    while not derisk and n_sells < MAX_SELLS:
         cands = switches(set(buys))
         if not cands:
             break
@@ -494,7 +645,7 @@ def decide(
         place(pool, "6 superior opportunity", f"proceeds of {t}", sold)
     # what the sale limit holds back: switches that clear the bar on their own (fresh buys), for the next review
     waiting = []
-    for _, adv, h, plan, p50, p10, flat, port in switches(set(), fresh=True):
+    for _, adv, h, plan, p50, p10, flat, port in [] if derisk else switches(set(), fresh=True):
         actions[h["ticker"]] = ("SWITCH next review", "6; order limit")
         waiting.append({"ticker": h["ticker"], "weight": w[h["ticker"]], "adv": adv,
                         "why": why_of(adv, h, plan, p50, p10, flat, port)})  # fmt: skip
@@ -528,9 +679,26 @@ def decide(
             "waiting": waiting,
             "cash_left": max(pool, 0.0),
             "portfolio_p50_hold": port_p50,
-            "fixed": fixed,
-            "before": _wealth_rate({h["ticker"]: h["weight"] for h in holdings}, {}, by, cash, base=100 - fixed),
-            "after": _wealth_rate(w, buys, by, 0.0, pool, base=100 - fixed)}  # fmt: skip
+            "fixed": fixed, "objective": objective, "derisk_fallback": objective == "derisk" and not derisk,
+            "before": keep,
+            "after": _wealth_rate(w, buys, by, 0.0, pool, base=base)}  # fmt: skip
+
+
+def _wealth(kept: dict, buys: dict, by: dict, cash: float = 0.0):
+    """The portfolio's wealth draws after 6 years (`horizon.wealth_draws`): kept shares on their hold draws, buys on
+    their new-money draws, `cash` at the cash rate. None when a name has no draws."""
+    parts, n = [], None
+    for src, field in ((kept, "draws_hold"), (buys, "draws_new")):
+        for t, v in src.items():
+            d = by[t].get(field)
+            if d is None:
+                if v > EPS:
+                    return None
+                continue
+            n = len(d)
+            if v > EPS:
+                parts.append((v, d))
+    return horizon.wealth_draws(parts, cash, n=n)
 
 
 def _portfolio_q(kept: dict, buys: dict, by: dict, cash: float = 0.0, base: float = 100.0) -> dict | None:
@@ -591,6 +759,8 @@ def robustness(
         hs, us = [dict(x) for x in holdings], [dict(x) for x in universe]  # each moved field is replaced, not edited
         for x in hs + us:
             e = rng.gauss(0, sd)
+            if x["ticker"] == INDEX:  # not an appraisal: no appraisal noise (the draw is still taken, so others keep theirs)
+                continue
             for f in ("hold", "new", "rerating", "new_rerating"):
                 if x.get(f):
                     x[f] = {k: v + e for k, v in x[f].items()}
@@ -610,6 +780,49 @@ def robustness(
             "fragile": [t for t, v in fires.items() if v < FRAGILE],
             "noise_only": {t: n / draws for t, n in count.items() if t not in sells and n / draws >= 0.25},
             "bars": bars}  # fmt: skip
+
+
+def derisk_table(holdings: list[dict], cash: float, universe: list[dict], meta: dict[str, dict] | None,
+                 fixed: float = 0.0) -> dict:  # fmt: skip
+    """What each place for new money does to the whole portfolio: `MIN_WEIGHT` of the portfolio put into it as new
+    money, the rest of the traded part scaled down to make room (a change of mix only: no tax, no fees). For every
+    buyable name (the index fund as a reference) and every holding that is neither impaired nor stale. Returns the
+    portfolio's simulated P10 / P50 as it stands and one row per name, the largest rise of P10 first; empty rows
+    without draws."""
+    meta = meta or {}
+    by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
+    base = 100 - fixed
+    m = _wealth({h["ticker"]: h["weight"] for h in holdings}, {}, by, cash)
+    if m is None:
+        return {"p10": None, "p50": None, "rows": []}
+    q0 = horizon.wealth_q(m, base)
+    names = list(universe) + [h for h in holdings if not h.get("impaired") and not h.get("stale")]
+    rows = []
+    for x in names:
+        if x.get("draws_new") is None:
+            continue
+        q = horizon.wealth_q(m * (base - MIN_WEIGHT) / base + MIN_WEIGHT * horizon.growth(x["draws_new"]), base)
+        mt = meta.get(x["ticker"], {})
+        rows.append({"ticker": x["ticker"], "name": x.get("symbol") or x.get("name", ""),
+                     "held": x["ticker"] in {h["ticker"] for h in holdings}, "verdict": x.get("verdict"),
+                     "sector": mt.get("sector"), "country": country_group(mt["country"]) if mt.get("country") else None,
+                     "new_p10": x["new"]["p10"], "new_p50": x["new"]["p50"],
+                     "d_p10": q["p10"] - q0["p10"], "d_p50": q["p50"] - q0["p50"]})  # fmt: skip
+    return {"p10": q0["p10"], "p50": q0["p50"], "rows": sorted(rows, key=lambda r: -r["d_p10"])}
+
+
+def print_derisk_table(t: dict, top: int = 15) -> None:
+    if not t["rows"]:
+        return
+    print(f"\n## Derisk table: {MIN_WEIGHT:g}% of the portfolio into each name as new money (mix only, no tax or "
+          f"fees); the portfolio now P10 {t['p10']:.1f}% / P50 {t['p50']:.1f}% (simulated, names correlated)")  # fmt: skip
+    print("| Ticker | Name | Held | 15y verdict | Sector | Country | New P10 / P50 | Portfolio P10 change | "
+          "Portfolio P50 change |")  # fmt: skip
+    print("|---|---|---|---|---|---|---|---|---|")
+    for r in t["rows"][:top]:
+        print(f"| {r['ticker']} | {r['name']} | {'yes' if r['held'] else ''} | {r['verdict']} | {r['sector'] or ''} | "
+              f"{r['country'] or ''} | {_f(r['new_p10'])} / {_f(r['new_p50'])} | {r['d_p10']:+.2f} | "
+              f"{r['d_p50']:+.2f} |")  # fmt: skip
 
 
 # ---------------------------------------------------------------- report
@@ -650,10 +863,15 @@ def _f(x: float) -> str:
     return "n/a" if x is None or not math.isfinite(x) else f"{x:.1f}"
 
 
-OPTIONS = {"full": "Option A: buys from the full universe", "held": "Option B: only add to existing positions"}
+OPTIONS = {
+    "full": "Option A: buys from the full universe",
+    "held": "Option B: only add to existing positions",
+    "derisk": "Option C: derisk, the outperform candidates that raise the portfolio's bad case (P10) most",
+}
 
 
-def print_report(results: dict[str, dict], holdings: list[dict], universe: list[dict]) -> None:
+def print_report(results: dict[str, dict], holdings: list[dict], universe: list[dict],
+                 table: dict | None = None) -> None:  # fmt: skip
     by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
     print("\n## Holdings (6-year after-tax IRR %, USD; hold = keep the shares, tax on the gain paid in year 6)")
     print("| Symbol | Ticker | Weight | Gain | 15y verdict | Lens | Hold P10/P50/P90 | New money P50 | Rerating base "
@@ -673,12 +891,20 @@ def print_report(results: dict[str, dict], holdings: list[dict], universe: list[
     for u in sorted(universe, key=lambda u: -u["new"]["p50"])[:12]:
         print(f"| {u['ticker']} | {u['name']} | {u['verdict']} | {_f(u['new']['p10'])} / {_f(u['new']['p50'])} / "
               f"{_f(u['new']['p90'])} | {u['price_to_max']} | {u['price_src']} |")  # fmt: skip
+    if table:
+        print_derisk_table(table)
     for key, res in results.items():
         print_option(OPTIONS.get(key, key), res, by)
 
 
 def print_option(title: str, res: dict, by: dict) -> None:
     print(f"\n# {title} (at most {MAX_SELLS} sales and {MAX_BUYS} buys; fee {TRADE_COST_PCT:g}% a side)")
+    if res.get("derisk_fallback"):
+        print("NOTE: a name has no simulation draws, so this option fell back to the return rules (option A's).")
+    elif res.get("objective") == "derisk":
+        print(f"Chosen on the portfolio's simulated P10 (its P50 never lower; a switch must add {DERISK_BAR_PTS:g} "
+              "P10 pts after tax and fees); no appraisal-noise robustness check, since the choice rests on the "
+              "simulation, not on the names' P50s.")  # fmt: skip
     print("\n## Trades")
     for t in res["trades"]:
         name = by[t["ticker"]].get("symbol") or by[t["ticker"]].get("name", "")
@@ -698,7 +924,8 @@ def print_option(title: str, res: dict, by: dict) -> None:
         if abs(v) > 0.005:
             print(f"- {'SELL' if v < 0 else 'BUY'} {t}: {abs(v):.2f}%")
     tot_after = sum(res["weights_after"].values()) + res.get("fixed", 0.0) or 1.0
-    over = {t: v / tot_after * 100 for t, v in res["weights_after"].items() if v / tot_after * 100 > MAX_WEIGHT + 0.05}
+    over = {t: v / tot_after * 100 for t, v in res["weights_after"].items()
+            if t != INDEX and v / tot_after * 100 > MAX_WEIGHT + 0.05}
     for t, v in over.items():
         print(f"  WARN {t} ends at {v:.1f}%, above the {MAX_WEIGHT:g}% limit"
               + (": the 2 buys could not take all the money within it" if t in res["net"] and res["net"][t] > 0
@@ -753,8 +980,26 @@ def _factors(ticker: str, currency: str | None) -> dict:
     }
 
 
+def build_index(shocks: horizon.Shocks | None = None, gain: float = 0.0) -> dict:
+    """The index fund as a name (`horizon.index_view`, price 1.0): not an appraisal, so no winner's-curse shift, no
+    impairment and never stale."""
+    view = horizon.index_view()
+    x = horizon.assess(view, 1.0, gain, shocks=shocks, key=INDEX, currency="USD", market=True)
+    g = x["lenses"][x["governing"]]
+    sp = json.loads(horizon.SP500.read_text(encoding="utf-8"))
+    return {"ticker": INDEX, "name": "Index fund (the 15-year skill's S&P 500, taxed as a fund)",
+            "verdict": "INDEX", "price": 1.0, "price_src": f"sp500.json {sp.get('as_of')}", "price_to_max": None,
+            "lens": x["governing"], "shrink_pts": 0.0, "gain": gain,
+            "draws_hold": x["draws_hold"], "draws_new": x["draws_new"], "hold": x["hold"], "new": x["new"],
+            "hold_raw": x["hold"], "new_raw": x["new"], "hold_cases": g["hold_cases"], "rerating": g["base_rerating"],
+            "new_rerating": g["new_rerating"], "entry_multiple": g["entry_multiple"], "impaired": [], "gate_notes": {},
+            "appraised_days_ago": 0, "stale": False, "pending": None, "memo": None}  # fmt: skip
+
+
 def build_holding(row: dict, ticker: str, hist: dict, offline: bool, today: datetime, stale: set[str],
                   shocks: horizon.Shocks | None = None) -> dict:  # fmt: skip
+    if ticker == INDEX:
+        return {**build_index(shocks, row["gain"]), **row, "ticker": INDEX}
     loaded = load(ticker)
     if loaded is None:
         sys.exit(f"{row['symbol']} -> {ticker}: no outperform-15y appraisal and reveal; appraise it first.")
@@ -857,15 +1102,20 @@ def main() -> None:
     shocks = horizon.Shocks(horizon.SIM_N, seed=0)  # one set of shared factors for every name in the run
     holdings = [build_holding(r, cache[r["symbol"]], hist, a.offline, today, stale, shocks) for r in rows]
     universe = build_universe({h["ticker"] for h in holdings}, hist, a.offline, today, a.live_top, shocks)
+    if INDEX not in {h["ticker"] for h in holdings}:
+        universe.append(build_index(shocks))  # option A's default: what a single name must beat
     meta = sector_country()
     results = {}
-    for key, uni in (("full", universe), ("held", [])):
-        res = decide(holdings, cash, uni, meta, fixed=fixed)
+    names = [u for u in universe if u["ticker"] != INDEX]  # option C picks from the outperform candidates only
+    for key, uni, objective in (("full", universe, "return"), ("held", [], "return"), ("derisk", names, "derisk")):
+        res = decide(holdings, cash, uni, meta, fixed=fixed, objective=objective)
         res["concentration"] = concentration(res["weights_after"])
         res["concentration_before"] = concentration({h["ticker"]: h["weight"] for h in holdings})
-        res["robustness"] = robustness(holdings, cash, uni, meta, res, fixed=fixed)
+        # option C rests on the simulation, not on the names' P50s: the appraisal-noise check does not apply
+        res["robustness"] = robustness(holdings, cash, uni, meta, res, fixed=fixed) if objective == "return" else None
         results[key] = res
-    print_report(results, holdings, universe)
+    table = derisk_table(holdings, cash, universe, meta, fixed)
+    print_report(results, holdings, universe, table)
 
     stamp = today.strftime("%Y-%m-%d")
     record = {"run_at": today.isoformat(timespec="seconds"), "input": str(a.input), "cash": cash, "fixed": fixed, "tag": a.tag,
@@ -873,9 +1123,12 @@ def main() -> None:
                            "switch_bar": SWITCH_BAR_PTS, "max_weight": MAX_WEIGHT, "min_weight": MIN_WEIGHT,
                            "tie_band": TIE_BAND_PTS, "flat_bar": FLAT_BAR_PTS, "port_p10_tol": PORT_P10_TOL, "trade_cost": TRADE_COST_PCT,
                            "min_trade": MIN_TRADE_PCT, "sector_cap": SECTOR_CAP, "country_cap": COUNTRY_CAP,
-                           "max_sells": MAX_SELLS, "max_buys": MAX_BUYS,
+                           "max_sells": MAX_SELLS, "max_buys": MAX_BUYS, "index_margin": INDEX_MARGIN_PTS,
+                           "fund_tax": horizon.FUND_TAX_PCT, "fund_ter": horizon.FUND_TER_PCT,
+                           "derisk_step": DERISK_STEP, "derisk_bar": DERISK_BAR_PTS,
                            "years": horizon.YEARS, "offline": a.offline},
               "holdings": [_no_draws(h) for h in holdings], "universe": [_no_draws(u) for u in universe],
+              "derisk_table": table,
               "results": {k: {**r, "actions": {t: list(v) for t, v in r["actions"].items()}}
                           for k, r in results.items()}}  # fmt: skip
     path = OUT / f"{stamp}{'_' + a.tag if a.tag else ''}_advice.json"

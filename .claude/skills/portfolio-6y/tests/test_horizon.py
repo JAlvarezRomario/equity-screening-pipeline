@@ -38,6 +38,17 @@ def test_15_years_untaxed_reproduces_the_engine():
     assert divs[-1] + sale == pytest.approx(engine[-1])
 
 
+def test_retained_cash_as_the_engine_and_in_the_year6_sale():
+    case = {"g1_5": 2.0, "g6_10": 2.0, "g11_15": 2.0, "payout": 0.3, "buyback": 0.1, "exit_multiple": 11.0}
+    kept = {"roic_pct": 20.0, "keep": 0.5}
+    divs, sale = horizon.flows_h(case, 1.0, 0.5, 9.0, years=15, retained=kept)
+    engine = returns.flows(case, 1.0, 0.5, 0.0, 9.0, kept)
+    assert divs[-1] + sale == pytest.approx(engine[-1])
+    _, bare = horizon.flows_h(case, 1.0, 0.5, 9.0)
+    _, with_cash = horizon.flows_h(case, 1.0, 0.5, 9.0, retained=kept)
+    assert with_cash > bare
+
+
 def test_year6_multiple_on_the_engines_path():
     entry, exit_ = 20.0, 12.0
     assert horizon.year_multiple(entry, exit_) == pytest.approx(entry * (exit_ / entry) ** (6 / 15))
@@ -191,3 +202,18 @@ def test_ruin_recovers_the_engines_cash():
     assets = horizon.irr_draws(_spread_app(p_ruin_15y=0.5, ruin_recovery=0.0, ruin_recovery_ps_usd=12.0), 15.0,
                                shocks=sh, key="X")  # fmt: skip
     assert assets.mean() > bare.mean()  # the liquidation value per share is recovered (returns.ruin_cash)
+
+
+def test_wealth_draws_match_portfolio_q():
+    import numpy as np
+
+    rng = np.random.default_rng(3)
+    parts = [(30.0, 8 + 10 * rng.standard_normal(3000)), (60.0, 5 + 4 * rng.standard_normal(3000))]
+    m = horizon.wealth_draws(parts, cash=10.0)
+    assert horizon.wealth_q(m, 100.0) == pytest.approx(horizon.portfolio_q(parts, cash=10.0))
+    # one part added by a vector add equals summing it with the rest
+    extra = 4 + 3 * rng.standard_normal(3000)
+    added = horizon.wealth_q(m + 5.0 * (horizon.growth(extra) - horizon.cash_growth()), 100.0)
+    assert added == pytest.approx(horizon.portfolio_q(parts + [(5.0, extra)], cash=5.0))
+    assert horizon.wealth_draws([], cash=10.0) is None
+    assert horizon.wealth_draws([], cash=10.0, n=5) == pytest.approx(np.full(5, 10.0 * horizon.cash_growth()))

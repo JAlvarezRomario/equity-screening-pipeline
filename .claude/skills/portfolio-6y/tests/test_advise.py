@@ -271,6 +271,122 @@ def test_portfolio_p10_tolerance(monkeypatch):
     assert advise.decide([a] + base, 0.0, uni)["actions"]["A"][0] == "SELL (switch)"
 
 
+def _index(p50):
+    return {**_u(advise.INDEX, p50), "name": "index fund"}
+
+
+def test_watch_names_below_the_index_leave_the_money_to_it():
+    hs = [_h(f"H{i}", 10, 4) for i in range(9)]
+    res = advise.decide(hs, 10.0, [_u("W1", 6), _u("W2", 6 + advise.INDEX_MARGIN_PTS - 0.1), _index(6)])
+    assert set(res["net"]) == {advise.INDEX}  # neither single name beats the fund by the margin
+    assert res["cash_left"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_name_that_beats_the_index_by_the_margin_takes_the_money():
+    hs = [_h(f"H{i}", 10, 4) for i in range(9)]
+    res = advise.decide(hs, 10.0, [_u("C", 6 + advise.INDEX_MARGIN_PTS + 0.5), _index(6)])
+    assert "C" in res["net"] and advise.INDEX not in res["net"]
+
+
+def test_the_index_has_no_size_limit_and_is_never_trimmed():
+    hs = [_h(advise.INDEX, 40, 6)] + [_h(f"H{i}", 10, 6) for i in range(6)]
+    res = advise.decide(hs, 0.0, [])
+    assert res["actions"][advise.INDEX][0] == "HOLD"
+    big = advise.decide([_h(f"H{i}", 10, 1) for i in range(5)], 50.0, [_index(6)])
+    assert big["weights_after"][advise.INDEX] > advise.MAX_WEIGHT  # all the cash, above the single-name limit
+
+
+def test_index_view_runs_the_15y_index_as_a_fund():
+    view = advise.horizon.index_view()
+    assert view["fund"] and view["ticker"] == "INDEX"
+    sp = advise.horizon.returns
+    base, _ = sp.sp500_case(advise.json.loads(advise.horizon.SP500.read_text(encoding="utf-8")), "base")
+    assert view["cases"]["base"]["g1_5"] == pytest.approx(base["g1_5"] - advise.horizon.FUND_TER_PCT)
+    kept, gain_tax = advise.horizon.taxes(view)
+    assert gain_tax == advise.horizon.FUND_TAX_PCT
+    assert kept == pytest.approx((1 - view["wht_pct"] / 100) * (1 - advise.horizon.FUND_TAX_PCT / 100))
+
+
+def _alike():
+    """Nine holdings riding on one factor, a candidate on the same factor (X, the better P50) and one apart (Y)."""
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    f = rng.standard_normal(3000)
+    hs = [_drawn(f"H{i}", 10, 8 + 10 * f) for i in range(9)]
+    x = _drawn("X", 0, 14 + 16 * f)  # more return, and more of the same risk
+    y = _drawn("Y", 0, 9 + 6 * rng.standard_normal(3000))
+    idx = _drawn(advise.INDEX, 0, 9 + 2 * rng.standard_normal(3000))  # a steadier place still: never C's pick
+    return hs, x, y, idx
+
+
+def test_derisk_buys_what_falls_apart_from_the_rest():
+    hs, x, y, idx = _alike()
+    a = advise.decide(hs, 10.0, [x, y])
+    c = advise.decide(hs, 10.0, [x, y, idx], objective="derisk")
+    assert a["net"].get("X", 0) > 0 and "Y" not in a["net"]  # return first: the better P50
+    assert c["net"].get("Y", 0) > 0 and "X" not in c["net"] and advise.INDEX not in c["net"]
+    assert not c["derisk_fallback"] and c["objective"] == "derisk"
+    assert c["after"]["p10"] > a["after"]["p10"]
+    assert c["after"]["p50"] >= c["before"]["p50"]  # never below keep as is
+    assert c["cash_left"] == pytest.approx(0.0, abs=1e-9)
+    assert c["waiting"] == []
+
+
+def test_derisk_keeps_the_p50_floor():
+    import numpy as np
+
+    rng = np.random.default_rng(1)
+    f = rng.standard_normal(3000)
+    h = advise.horizon
+    m = 90 * h.growth(8 + 10 * f) + 10 * h.cash_growth()
+    safe, risky = _drawn("SAFE", 0, 4 + 0.5 * rng.standard_normal(3000)), _drawn("RISKY", 0, 10 + 15 * f)
+    room = {"SAFE": 12.0, "RISKY": 12.0}
+
+    def plan(floor):
+        p, left, _ = advise.allocate_derisk(
+            10.0, [safe, risky], room, {"H": 90.0}, None, set(), 2, 0.0, m, 100.0, floor
+        )
+        assert left == pytest.approx(0.0, abs=1e-9)
+        return dict(p)
+
+    free = plan(-np.inf)
+    assert free.get("SAFE", 0) > free.get("RISKY", 0)  # the bad case first
+    bound = plan(np.inf)  # no round keeps the P50: the one that lowers it least
+    assert bound.get("RISKY", 0) > bound.get("SAFE", 0)
+
+
+def test_derisk_switch_needs_its_bar(monkeypatch):
+    import numpy as np
+
+    rng = np.random.default_rng(2)
+    f = rng.standard_normal(3000)
+    a = _drawn("A", 10, 6 + 10 * f)
+    hs = [a] + [_drawn(f"H{i}", 10, 8 + 10 * f) for i in range(9)]
+    y = _drawn("Y", 0, 10 + 6 * rng.standard_normal(3000))
+    res = advise.decide(hs, 0.0, [y], objective="derisk")
+    assert res["actions"]["A"][0] == "SELL (derisk)"  # the weakest of the alike, into the one apart
+    assert sum(1 for t in res["trades"] if t["side"] == "sell") <= advise.MAX_SELLS
+    assert res["after"]["p10"] >= res["before"]["p10"] + advise.DERISK_BAR_PTS - 0.05
+    monkeypatch.setattr(advise, "DERISK_BAR_PTS", 50.0)
+    assert advise.decide(hs, 0.0, [y], objective="derisk")["actions"]["A"][0] == "HOLD"
+
+
+def test_derisk_falls_back_without_draws():
+    hs = [_h(f"H{i}", 10, 6) for i in range(9)]
+    res = advise.decide(hs, 10.0, [_u("N", 8)], objective="derisk")
+    assert res["derisk_fallback"] and res["net"].get("N", 0) > 0
+
+
+def test_derisk_table_ranks_the_name_apart_first():
+    hs, x, y, idx = _alike()
+    t = advise.derisk_table(hs, 10.0, [x, y, idx], None)
+    order = [r["ticker"] for r in t["rows"]]
+    assert order.index("Y") < order.index("X")
+    assert [r["d_p10"] for r in t["rows"]] == sorted((r["d_p10"] for r in t["rows"]), reverse=True)
+    assert {r["ticker"] for r in t["rows"]} >= {"X", "Y", advise.INDEX, "H0"}  # holdings too: a top-up is a choice
+
+
 def test_a_fixed_position_counts_in_the_whole_portfolio():
     # 15% held fixed (a coin): the other weights are shares of the whole, so 11.8% is under the 12% limit, and a buy
     # is capped at 12% of the whole portfolio, not of the traded part

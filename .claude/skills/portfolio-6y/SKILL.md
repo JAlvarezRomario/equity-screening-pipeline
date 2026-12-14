@@ -12,7 +12,9 @@ Read it before the first run of a session.
 
 ## Settings (user, Dec 13, 2026)
 - **Tax: the user's own rates, in `settings.local.json`** in this folder (gitignored, never committed):
-  `{"tax_pct": <on dividends and realised gains>, "wht_credit_max": <foreign withholding credited>}`. Foreign
+  `{"tax_pct": <on dividends and realised gains>, "wht_credit_max": <foreign withholding credited>,
+  "fund_tax_pct": <on an index fund's distributions and gains>, "fund_ter_pct": <its yearly cost>}` (the last two
+  optional). Foreign
   withholding is statutory, with no reclaim; the part above the credit is lost. Realised losses offset other stock
   gains. Any yearly allowance is ignored. `advise.py` refuses to run without the file; never write the rates into
   this skill's tracked files, the memo excepted (it is gitignored).
@@ -27,14 +29,42 @@ Read it before the first run of a session.
 - **At most 2 sales and 2 buys per review** (Dec 13, 2026). Trims count as sales. Sales go in this order: impaired
   (the worst hold P50 first; any beyond the limit shows as "SELL next review"), trims, then the switches worth most
   (edge x weight moved). Buys: at most 2 names bought or added to, top-ups included.
-- **Two options every run**: **A** buys from the full universe (holdings and buyable names); **B** only adds to
-  existing positions. Both are printed, saved and logged; the user chooses.
+- **Three options every run**: **A** buys from the full universe (holdings and buyable names); **B** only adds to
+  existing positions; **C, derisk** (user, Dec 14, 2026) buys from the same outperform candidates as A (never the
+  index fund) the names that lower the risk of the **portfolio as a whole**. All are printed, saved and logged; the
+  user chooses.
+- **Option C, derisk** (Dec 14, 2026): the measure is the portfolio's own simulated 6-year after-tax **P10** (names
+  drawn together on the shared factors below), and the portfolio's P50 is never lower. Rules 1–4 are as in A. Rule 5
+  places the money in rounds of **1%** (`DERISK_STEP`; a new name's first round 2%), each to the name that raises the
+  portfolio's P10 most per point placed, as long as the P50 stays at or above keep as is. The limits are A's (12% a
+  name, 2 buys, the sector and country caps). Rule 6 sells a whole holding only when moving its money that way
+  raises the portfolio's P10 by **0.5 points** (`DERISK_BAR_PTS`) after tax and fees, with its P50 no lower. Nothing
+  waits for the next review, and there is no appraisal-noise check: the choice rests on the simulation, not on the
+  names' P50s. Without draws it falls back to A's rules and prints a note. A name on the same factors as the rest
+  with a far higher return can still raise the P10, because the measure is the bad case, not the spread.
+- **Derisk table** (every run): for every buyable name, the index fund (a reference only) and every holding that is
+  neither impaired nor stale, the change in the portfolio's P10 and P50 if 2% of the portfolio went into it as new
+  money (a change of mix only: no tax or fees). The largest rise of P10 comes first.
 - Buyable names within **1 point** of the best new-money P50 cannot be told apart by the appraisals: among them the
   better P10 (bear case) is chosen first.
 - Position limits **12% max, 2% min**. A buy never takes a sector above 25% or a country above 35% (China and Hong
   Kong count as one); holdings already above these are reported, not sold.
 - Buy universe: **only names already revealed by outperform-15y** (OUTPERFORM CANDIDATE, WATCH), with a moat grade,
-  not split-suspected, appraised within 12 months. No new appraisal is paid for by this skill.
+  not split-suspected, appraised within 12 months, **plus the index fund** (`INDEX`). No new appraisal is paid for by
+  this skill.
+- **The index fund is the default** (Dec 14, 2026, from a review of the four parts: a WATCH name is one the 15-year
+  skill says does not beat the index by its bar at today's price, yet new money could go to it, and the plainest
+  alternative was never weighed). `INDEX` is the 15-year skill's own index model (`sp500.json`, its exits on the same
+  rule as the stocks'), held through a fund: the US withholding inside the fund is lost, its distributions and gain are
+  taxed at the private `fund_tax_pct` (the rate after any partial exemption funds get; the share rate when not given)
+  and its yearly cost `fund_ter_pct` (0.2 when not given) comes off the growth. In option A a single name, held or
+  new, takes new money only when its new-money P50 beats the fund's by **1.5 points** (`INDEX_MARGIN_PTS`); otherwise
+  the money goes to the fund, and a holding may be switched into it under rule 6. The fund has no size, sector or
+  country limit and no appraisal noise. A holding of an index fund is mapped to `INDEX` in `tickers.json`. Option B
+  (only add to holdings) does not get it unless it is held.
+- **Retained cash** (Dec 14, 2026): the engine now keeps owner earnings that are neither paid, nor bought back, nor
+  needed for growth, credited at the surplus-cash share (`retained_terms` in each reveal); the year-6 sale includes
+  what has piled up by then.
 
 The constants live at the top of `scripts/advise.py` and `scripts/horizon.py`; change them only on the user's word
 and update this section.
@@ -61,7 +91,8 @@ and update this section.
 3. **Size limit -> trim** to 12% (Marks: trim on a risk limit, not because the price rose).
 4. **Below 2% -> flagged** "HOLD (small)". It is added to only when it is one of the best places for new money
    (rules 5 and 6), since a top-up would use one of the 2 buys.
-5. **Fully invested**: cash and proceeds go to the best after-tax 6-year P50 (new money), at most 2 names, each up to
+5. **Fully invested**: cash and proceeds go to the best after-tax 6-year P50 (new money; option A: a single name
+   only when it beats the index fund by 1.5 points, else the fund), at most 2 names, each up to
    12%, a new name at least 2%, within the sector and country caps. If the 2 names cannot take it all within the
    limits, the better one takes the rest above them (the memo says so).
 6. **Superior opportunity -> switch** (Fisher's reason 3): sold only when the bar above is cleared on P50, P10, the
@@ -124,7 +155,7 @@ are the portfolio's own and give credit for spreading the money only as far as t
    List every **fragile** sale under "Held back — optional" with what keeping it costs (its edge); the user decides.
 4. **Like for like** (user, Dec 14, 2026): run
    `uv run python .claude/skills/portfolio-6y/scripts/compare.py output/analyses/portfolio/<date>_advice.json`. It
-   prints keep / A / B / sell all into the index fund / the index fund with fresh money on one basis, nominal and real,
+   prints keep / A / B / C / sell all into the index fund / the index fund with fresh money on one basis, nominal and real,
    per year and as a 6-year total. Copy its table into the memo and the chat; never compute these figures in prose.
 5. **Memo**: write `output/analyses/portfolio/<date>_advice.md` from the template below, then give the orders and a
    3–5 line summary in the chat, with the like-for-like table.
@@ -135,7 +166,7 @@ are the portfolio's own and give credit for spreading the money only as far as t
   the middle, 1 in 10 better. Say this once, at the top of every memo and every chat answer that shows figures, and
   give the real figure (`compare.py`) beside the nominal one whenever a figure is quoted.
 - Put side by side only figures on the same basis:
-  - the portfolio's rows (keep, A, B) against **"sell all, buy the index fund"**: both carry today's old gains;
+  - the portfolio's rows (keep, A, B, C) against **"sell all, buy the index fund"**: both carry today's old gains;
   - a single name's **new-money** figure against the **index fund, fresh money**: both are new money;
   - a holding's **hold** figure (old gain taxed in year 6) against its **switch** figure (old gain taxed today), as
     rule 6 does; never a hold figure against a new-money figure.
@@ -159,18 +190,20 @@ are the portfolio's own and give credit for spreading the money only as far as t
 # Portfolio review, <date>: 6-year after-tax plan
 **Option A, full universe** (net, portfolio %): SELL ... / BUY ... ; tax <x%>, fees <y%>; portfolio after-tax 6y P50 <before> -> <after> (P10 <b> -> <a>; simulated, names correlated).
 **Option B, add to existing only**: the same line.
-**Which one:** one sentence on what separates them (return, risk, concentration, new names to research).
+**Option C, derisk**: the same line.
+**Which one:** one sentence on what separates them (return against the portfolio's bad case, concentration, new names to research).
 **Prices:** <live / stored, dates>. **Tickers:** <symbol -> pipeline ticker, ...>
 
 ## How to read the figures (the basis, in two lines: yearly, 6 years, nominal USD, after tax and fees; P10/P50/P90)
-## Like for like (compare.py's table: keep / A / B / sell all into the index / index fresh money; nominal, real, 6-year total; one line on what it shows)
+## Like for like (compare.py's table: keep / A / B / C / sell all into the index / index fresh money; nominal, real, 6-year total; one line on what it shows)
 
 ## Orders and the rule behind each, per option (one line each: the rule, the figures that fired it; what waits for the next review)
 ## Holdings (the script's table: weight, gain, 15y verdict, hold P10/P50/P90, rerating bounds, action)
 ## Impairment and drawdown diagnostic (step 3: per name, temporary drop or impairment, the evidence, the searches)
 ## Held back (any proposed trade not advised, and why)
 ## What the switches rest on (where the edge comes from: growth, payout or rerating; the no-rerating figure; the winner's-curse correction)
-## Robustness (how often each sale fires under noise; the plan at bars of 4 and 5 points)
+## Robustness (how often each sale fires under noise; the plan at bars of 4 and 5 points; options A and B)
+## Derisk table (the script's table: the names that most raise the portfolio's P10, and what each costs in P50)
 ## Diversification (sector and country before and after; caps hit)
 ## Tax (per sale; losses realised and where they offset)
 ## Re-check (holdings to re-appraise; the watch signals of the largest positions; next review date)

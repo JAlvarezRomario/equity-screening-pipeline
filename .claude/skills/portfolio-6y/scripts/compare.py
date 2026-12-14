@@ -8,7 +8,7 @@ next `horizon.YEARS` years on today's value of the whole portfolio, after the us
 of one simulation on the run's shared factors (`horizon.Shocks(seed=0)`, as `advise.py` draws them). Rows:
 
 - Keep as is: the portfolio untouched (cash earning `horizon.CASH_RATE_PCT` before tax).
-- Option A, Option B: after the run's orders.
+- Option A, Option B, Option C (derisk): after the run's orders.
 - Sell all, buy the index fund: every holding sold today (tax on its gain, a loss credited; the fee on the sale and on
   the buy), cash pays the buy fee only, all of it into the index fund. This is the one row that answers "would the
   index fund have done better with this money?", since the old gains are taxed in it as they would really be.
@@ -64,10 +64,14 @@ def rows(advice: dict) -> dict[str, dict]:
     """The table's rows, P10/P50/P90 nominal % a year, from a saved advice record."""
     idx = np.asarray(advise.build_index(horizon.Shocks(horizon.SIM_N, seed=0))["draws_new"], dtype=float)
     inv = sell_all_investable(advice["holdings"], advice["cash"], advice["settings"]["trade_cost"], horizon.TAX_PCT)
-    return {
+    out = {
         "Keep as is": advice["results"]["full"]["before"],
         "Option A (full universe)": advice["results"]["full"]["after"],
         "Option B (add to holdings only)": advice["results"]["held"]["after"],
+    }
+    if "derisk" in advice["results"]:  # advice saved before Dec 14, 2026 has no option C
+        out["Option C (derisk)"] = advice["results"]["derisk"]["after"]
+    return out | {
         "Sell all, buy the index fund": quantiles(irr_from_wealth(inv * (1 + idx / 100) ** horizon.YEARS)),
         "Index fund, fresh money (compare with single names only)": quantiles(idx),
     }

@@ -24,6 +24,12 @@ locked reveals must stay reproducible); this module only cuts its stream at year
   reinvested at its own return; and a loss is credited at the tax rate in every draw, even where the whole portfolio
   loses (German losses carry forward: the credit comes, but later).
 
+The index fund (Dec 14, 2026): `index_view` is the S&P 500 as the 15-year skill models it (`sp500.json`, through
+`returns.sp500_case`), held through a fund: the US withholding inside the fund is lost (not creditable), the fund's
+distributions and the gain are taxed at `FUND_TAX_PCT` (the investor's own rate on funds, which may differ from the
+rate on shares), and its ongoing cost `FUND_TER_PCT` comes off the growth. It draws its business on the world factor
+alone and its exit on the market factor alone: it is the market the names are measured against.
+
 The two rates are the investor's own and private: they are read from `settings.local.json` in the skill's folder
 (gitignored; `{"tax_pct": ..., "wht_credit_max": ...}`). Without it the placeholders below apply, and `advise.py`
 refuses to run.
@@ -56,6 +62,11 @@ def _local() -> dict:
 
 TAX_PCT = float(_local().get("tax_pct", 25.0))  # % on dividends and realised gains (placeholder without the file)
 WHT_CREDIT_MAX = float(_local().get("wht_credit_max", 15.0))  # % of foreign withholding credited; the excess is lost
+# The index fund's tax and cost (Dec 14, 2026; private, `settings.local.json`): the rate on a fund's distributions and
+# gains after any partial exemption the investor's law gives funds (the share rate when not given), and its yearly cost.
+FUND_TAX_PCT = float(_local().get("fund_tax_pct", TAX_PCT))
+FUND_TER_PCT = float(_local().get("fund_ter_pct", 0.2))
+SP500 = ENGINE.parent / "sp500.json"
 YEARS = 6
 MODES = ("drift", "entry", "exit")
 SIM_N = 3000
@@ -129,6 +140,27 @@ def dividend_kept(wht_pct: float, tax_pct: float = TAX_PCT, credit_max: float = 
     return 1.0 - wht / 100 - max(0.0, tax_pct - min(wht, credit_max)) / 100
 
 
+def index_view(sp: dict | None = None) -> dict:
+    """The index fund as a lens view the functions here take (price 1.0): the 15-year skill's index scenarios
+    (`returns.sp500_case`), growth less the fund's cost, the US withholding inside the fund, taxed as a fund."""
+    sp = sp if sp is not None else json.loads(SP500.read_text(encoding="utf-8"))
+    cases, eps0 = {}, None
+    for k in returns.CASES:
+        c, eps0 = returns.sp500_case(sp, k)
+        cases[k] = {**c, **{g: c[g] - FUND_TER_PCT for g in ("g1_5", "g6_10", "g11_15")}}
+    return {"ticker": "INDEX", "oe_ps0_usd": eps0, "cases": cases, "fx_drift_pct": 0.0,
+            "wht_pct": float(sp.get("wht_pct", 15.0)), "fund": True, "primary_lens": "earnings"}  # fmt: skip
+
+
+def taxes(view: dict) -> tuple[float, float]:
+    """(share of a gross dividend kept, tax % on a realised gain) for a view: a fund's (withholding inside it lost,
+    then `FUND_TAX_PCT`), else a share's (`dividend_kept`, `TAX_PCT`)."""
+    wht = float(view.get("wht_pct", 0.0) or 0.0)
+    if view.get("fund"):
+        return (1 - wht / 100) * (1 - FUND_TAX_PCT / 100), FUND_TAX_PCT
+    return dividend_kept(wht), TAX_PCT
+
+
 def ruin_h(p_ruin_15y: float, years: int = YEARS) -> float:
     """The chance of ruin within `years`, from the appraisal's 15-year figure at a constant yearly hazard."""
     p = min(max(p_ruin_15y, 0.0), 0.999)
@@ -145,19 +177,26 @@ def year_multiple(entry: float, exit_multiple: float, years: int = YEARS, mode: 
 
 
 def flows_h(
-    case: dict, oe0: float, fx_drift_pct: float, paid: float, years: int = YEARS, mode: str = "drift"
+    case: dict, oe0: float, fx_drift_pct: float, paid: float, years: int = YEARS, mode: str = "drift",
+    retained: dict | None = None,
 ) -> tuple[list[float], float]:
-    """(gross dividends per share in years 1..`years`, the sale value per share in year `years`), USD."""
-    oe, shares, divs = oe0, 1.0, []
+    """(gross dividends per share in years 1..`years`, the sale value per share in year `years`), USD. With `retained`
+    (the reveal's terms, `returns.flows`), the cash piled up by then is in the sale at the same share kept."""
+    oe, shares, divs, cash = oe0, 1.0, [], 0.0
     b = case.get("buyback") or 0.0
     entry = paid / oe0 if paid and oe0 > 0 else 0.0
     path = returns.multiple_path(entry, case["exit_multiple"])
-    for t, g in enumerate(returns.growth_path(case)[:years]):
+    roic, keep, bb_record = returns.retained_terms(retained)
+    gs = returns.growth_path(case)
+    cash_rate = returns.CASH_YIELD_PCT * (1 - returns.CASH_TAX) / 100
+    for t, g in enumerate(gs[:years]):
         oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)
         divs.append(case["payout"] * oe / shares)
+        if keep > 0:
+            cash = cash * (1 + cash_rate) * (1 + fx_drift_pct / 100) + oe * returns.retained_share(case, gs[min(t + 1, len(gs) - 1)], roic, bb_record)
         if b > 0 and entry > 0:
             shares *= 1 - min(b / path[t], returns.MAX_RETIRE)
-    return divs, year_multiple(entry, case["exit_multiple"], years, mode) * oe / shares
+    return divs, (year_multiple(entry, case["exit_multiple"], years, mode) * oe + keep * cash) / shares
 
 
 def after_tax_irr(
@@ -189,36 +228,40 @@ def case_irr_h(view: dict, name: str, price: float, gain_pct: float = 0.0, years
     case = view["cases"][name]
     oe0 = case.get("oe_ps0_usd", view["oe_ps0_usd"])
     paid, surplus = _view_price(view, price)
-    divs, sale = flows_h(case, oe0, view.get("fx_drift_pct", 0.0), paid, years, mode)
+    divs, sale = flows_h(case, oe0, view.get("fx_drift_pct", 0.0), paid, years, mode, view.get("retained"))
     basis = price / (1 + gain_pct / 100)
-    return after_tax_irr(paid, divs, sale, dividend_kept(view.get("wht_pct", 0.0)), basis, surplus)
+    kept, gain_tax = taxes(view)
+    return after_tax_irr(paid, divs, sale, kept, basis, surplus, gain_tax)
 
 
 def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | None = None, key: str = "",
               sector: str | None = None, country: str | None = None, currency: str | None = None,
-              years: int = YEARS, min_exit: float = 1.0) -> np.ndarray:  # fmt: skip
+              years: int = YEARS, min_exit: float = 1.0, market: bool = False) -> np.ndarray:  # fmt: skip
     """The after-tax IRRs, %, over `years`, one per draw of `shocks`, drawn as `returns.simulate` draws the stock: one
     z for all of a case's assumptions, the exit on the market factor too, the FX drift on its own z, ruin at a uniform
     year. Here the business z is built on the shared factors (world; `sector`, `country` when known), the FX z is
     `currency`'s, and ruin falls where a copula on the world factor puts it: each still standard normal (ruin still at
     the appraisal's odds), so the name's own figures move only as far as ruin now falls in its worse draws. The
-    recovery in a ruin is the engine's `returns.ruin_cash`. `key` names the name's own draws (its ticker)."""
+    recovery in a ruin is the engine's `returns.ruin_cash`. `key` names the name's own draws (its ticker). `market`
+    (the index fund): the business is the world factor itself and the exit the market factor itself."""
     shocks = shocks or Shocks()
     c = view["cases"]
     cases = returns.CASES
     oe0s = [c[k].get("oe_ps0_usd", view["oe_ps0_usd"]) for k in cases]
     paid, surplus = _view_price(view, price)
     basis = price / (1 + gain_pct / 100)
-    kept = dividend_kept(view.get("wht_pct", 0.0))
+    kept, gain_tax = taxes(view)
     drift, drift_sd = view.get("fx_drift_pct", 0.0), returns._fx_sd(view)
     p_ruin = ruin_h(returns.ruin(view)[0], years)
     left = returns.ruin_cash(view, paid)
     keys = returns.CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in cases) else ())
-    w = math.sqrt(1 - returns.EXIT_RHO**2)
+    x_rho = 1.0 if market else returns.EXIT_RHO
+    w = math.sqrt(1 - x_rho**2)
     zs = shocks.sector(sector) if sector else None
     zc = shocks.country(country) if country else None
     b, d = (SECTOR_RHO if zs else 0.0), (COUNTRY_RHO if zc else 0.0)
-    e_w = math.sqrt(max(1 - WORLD_RHO**2 - b**2 - d**2, 0.0))
+    a = 1.0 if market else WORLD_RHO
+    e_w = math.sqrt(max(1 - a**2 - b**2 - d**2, 0.0))
     zf = shocks.fx(currency) if currency else None
     r_w = math.sqrt(1 - RUIN_RHO**2)
     rng = shocks.own(key)
@@ -226,23 +269,23 @@ def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | 
     for i in range(shocks.n):
         # the name's own draws, all taken every time so the stream never depends on a branch
         e, f, zr, uy = rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1), rng.random()
-        z1 = WORLD_RHO * shocks.world[i] + (b * zs[i] if zs else 0.0) + (d * zc[i] if zc else 0.0) + e_w * e
+        z1 = a * shocks.world[i] + (b * zs[i] if zs else 0.0) + (d * zc[i] if zc else 0.0) + e_w * e
         s = {k: returns._draw(*(c[x].get(k, 0.0) for x in cases), z1) for k in keys}
         s["exit_multiple"] = max(returns._draw(*(c[x]["exit_multiple"] for x in cases),
-                                               returns.EXIT_RHO * shocks.mkt[i] + w * z1), min_exit)  # fmt: skip
+                                               x_rho * shocks.mkt[i] + w * z1), min_exit)  # fmt: skip
         s["payout"] = min(max(s["payout"], 0.0), 1.0)
         if "buyback" in s:
             s["buyback"] = min(max(s["buyback"], 0.0), 1.0 - s["payout"])
         oe0 = max(returns._draw(*oe0s, z1), 1e-9)
         fx = drift + drift_sd * (zf[i] if zf else f) if drift_sd > 0 else drift
-        divs, sale = flows_h(s, oe0, fx, paid, years)
+        divs, sale = flows_h(s, oe0, fx, paid, years, retained=view.get("retained"))
         if p_ruin > 0 and _phi(RUIN_RHO * shocks.world[i] + r_w * zr) < p_ruin:
             # ruin in a uniform year: dividends until then, the recovery (a taxed loss) that year, nothing after
             year = min(int(uy * years), years - 1)
-            cash = [d * kept for d in divs[:year]] + [left - TAX_PCT / 100 * (left + surplus - basis)]
+            cash = [d * kept for d in divs[:year]] + [left - gain_tax / 100 * (left + surplus - basis)]
             out[i] = returns.irr(paid, cash + [0.0] * (years - len(cash)))
             continue
-        out[i] = after_tax_irr(paid, divs, sale, kept, basis, surplus)
+        out[i] = after_tax_irr(paid, divs, sale, kept, basis, surplus, gain_tax)
     return out
 
 
@@ -264,17 +307,43 @@ def portfolio_q(parts: list[tuple[float, np.ndarray]], cash: float = 0.0, base: 
     """The portfolio's own P10 / P50 / P90 after-tax IRR over `years`, %: in each draw the wealth of every part
     (weight, its IRR draws) is summed, as `_wealth_rate` sums the medians, plus cash at its after-tax rate, on today's
     value `base`. None when a part has no finite draws to sum (the caller falls back to the weighted figures)."""
+    m = wealth_draws(parts, cash, years, cash_rate_pct)
+    return None if m is None else wealth_q(m, base, years)
+
+
+def growth(d: np.ndarray, years: int = YEARS) -> np.ndarray:
+    """Wealth per unit invested after `years`, per draw, from a name's IRR draws (%)."""
+    return (1 + np.minimum(d, 1e6) / 100) ** years
+
+
+def cash_growth(years: int = YEARS, cash_rate_pct: float = CASH_RATE_PCT) -> float:
+    """Wealth per unit of cash after `years`, at the cash rate after tax."""
+    return (1 + cash_rate_pct * (1 - TAX_PCT / 100) / 100) ** years
+
+
+def wealth_draws(parts: list[tuple[float, np.ndarray]], cash: float = 0.0, years: int = YEARS,
+                 cash_rate_pct: float = CASH_RATE_PCT, n: int | None = None) -> np.ndarray | None:  # fmt: skip
+    """The portfolio's wealth after `years` in each draw: every part (weight, its IRR draws) plus cash. A caller can
+    then add or remove one part with a vector add (`growth`), without summing all the parts again. None when a part
+    has no finite draws, or when no part is invested and `n` (the number of draws) is not given."""
     parts = [(wt, d) for wt, d in parts if wt > 0]
-    if not parts:
+    if not parts and n is None:
         return None
-    n = len(parts[0][1])
-    m = np.full(n, cash * (1 + cash_rate_pct * (1 - TAX_PCT / 100) / 100) ** years)
+    n = len(parts[0][1]) if parts else n
+    m = np.full(n, cash * cash_growth(years, cash_rate_pct))
     for wt, d in parts:
         if len(d) != n or np.isnan(d).any():
             return None
-        m += wt * (1 + np.minimum(d, 1e6) / 100) ** years
-    r = (np.maximum(m / base, 0.0) ** (1 / years) - 1) * 100
-    return quantiles(r)
+        m += wt * growth(d, years)
+    return m
+
+
+def wealth_q(m: np.ndarray, base: float = 100.0, years: int = YEARS) -> dict:
+    """P10 / P50 / P90 of the IRR, %, that the wealth draws `m` give on today's value `base` (the order statistics of
+    `quantiles`, sorted in numpy: the derisk option calls this many times)."""
+    s = np.sort((np.maximum(m / base, 0.0) ** (1 / years) - 1) * 100)
+    n = len(s)
+    return {"p10": float(s[n // 10]), "p50": float(s[n // 2]), "p90": float(s[9 * n // 10])}
 
 
 def switch_irr(
@@ -299,7 +368,7 @@ def tax_on_sale(weight_pct: float, gain_pct: float, tax_pct: float = TAX_PCT) ->
 
 def assess(app: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, seed: int = 0,
            shocks: Shocks | None = None, key: str = "", sector: str | None = None,
-           country: str | None = None, currency: str | None = None) -> dict:  # fmt: skip
+           country: str | None = None, currency: str | None = None, market: bool = False) -> dict:  # fmt: skip
     """The holding's 6-year after-tax figures on each governing lens, and which lens governs (the lower P50, as the
     15-year skill takes the lower result). Each lens: case IRRs for the holder (`hold`, at `gain_pct`) and for new
     money (`new`), the simulated P10/P50/P90 of both, and the base case's rerating bounds. The governing lens's IRR
@@ -313,7 +382,7 @@ def assess(app: dict, price: float, gain_pct: float = 0.0, years: int = YEARS, s
             continue
         min_exit = 0.2 if name == "nav" else 1.0
         sim = functools.partial(irr_draws, view, price, shocks=shocks, key=key, sector=sector, country=country, currency=currency,
-                                years=years, min_exit=min_exit)  # fmt: skip
+                                years=years, min_exit=min_exit, market=market)  # fmt: skip
         draws[name] = {"hold": sim(gain_pct), "new": sim(0.0)}
         lenses[name] = {
             "hold_cases": {k: case_irr_h(view, k, price, gain_pct, years) for k in returns.CASES},
