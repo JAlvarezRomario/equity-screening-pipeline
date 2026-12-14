@@ -870,9 +870,55 @@ OPTIONS = {
 }
 
 
+GLANCE_HEADS = {"full": "A, full universe", "held": "B, add to existing", "derisk": "C, derisk"}
+
+
+def glance_table(results: dict[str, dict], holdings: list[dict], universe: list[dict]) -> list[str]:
+    """The options side by side, one column each, for the top of the memo and the chat (user, Dec 14, 2026: "something
+    I can read at a glance"). Rows: sells, buys (a held name "to X%", a new one with its 15y verdict), new names to
+    research, tax + fees, the portfolio's P50 and P10 before -> after, the largest position after. Figures only from
+    `results`, never recomputed in prose."""
+    by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
+    held = {h["ticker"] for h in holdings}
+    rows: dict[str, list[str]] = {k: [] for k in ("Sell", "Buy", "New names to research", "Tax + fees",
+                                                  "P50, middle case", "P10, bad case (1 in 10)", "Largest after")}  # fmt: skip
+    for res in results.values():
+        tot = sum(res["weights_after"].values()) + res.get("fixed", 0.0) or 1.0
+        after = {t: v / tot * 100 for t, v in res["weights_after"].items()}
+        net = [(t, v) for t, v in res["net"].items() if abs(v) > 0.005]
+        sells = [f"{t} {-v:.1f}%" for t, v in sorted(net, key=lambda x: x[1]) if v < 0]
+        buys, new = [], []
+        for t, v in sorted(net, key=lambda x: -x[1]):
+            if v <= 0:
+                continue
+            if t in held:
+                buys.append(f"{t} +{v:.1f}% (to {after.get(t, v):.1f}%)")
+            else:
+                verdict = by.get(t, {}).get("verdict") or ""
+                buys.append(f"{t} {v:.1f}% (new{', ' + verdict if verdict and t != INDEX else ''})")
+                if t != INDEX:
+                    new.append(f"{t} ({by.get(t, {}).get('name', '')})".replace(" ()", ""))
+        b, a = res["before"], res["after"]
+        top = max((x for x in after.items() if x[0] != INDEX), key=lambda x: x[1], default=None)
+        rows["Sell"].append(", ".join(sells) or "nothing")
+        rows["Buy"].append(", ".join(buys) or "nothing")
+        rows["New names to research"].append(", ".join(new) or "none")
+        rows["Tax + fees"].append(f"{res['tax']:.2f}% + {res['costs']:.2f}%")
+        rows["P50, middle case"].append(f"{b['p50']:.1f}% -> **{a['p50']:.1f}%**")
+        rows["P10, bad case (1 in 10)"].append(f"{b['p10']:.1f}% -> **{a['p10']:.1f}%**")
+        rows["Largest after"].append(f"{top[0]} {top[1]:.1f}%" if top else "n/a")
+    heads = [GLANCE_HEADS.get(k, k) for k in results]
+    out = ["| | " + " | ".join(heads) + " |", "|---|" + "---|" * len(heads)]
+    out += [f"| {k} | " + " | ".join(v) + " |" for k, v in rows.items()]
+    return out
+
+
 def print_report(results: dict[str, dict], holdings: list[dict], universe: list[dict],
                  table: dict | None = None) -> None:  # fmt: skip
     by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
+    print("\n## At a glance (portfolio %; yearly return over 6 years, nominal USD, after tax and fees; "
+          "simulated, names correlated)")  # fmt: skip
+    print("\n".join(glance_table(results, holdings, universe)))
     print("\n## Holdings (6-year after-tax IRR %, USD; hold = keep the shares, tax on the gain paid in year 6)")
     print("| Symbol | Ticker | Weight | Gain | 15y verdict | Lens | Hold P10/P50/P90 | New money P50 | Rerating base "
           "(drift/none/full) | " + " | ".join(f"Action {k}" for k in results) + " |")  # fmt: skip

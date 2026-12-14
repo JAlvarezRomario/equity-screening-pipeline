@@ -157,8 +157,8 @@ are the portfolio's own and give credit for spreading the money only as far as t
    `uv run python .claude/skills/portfolio-6y/scripts/compare.py output/analyses/portfolio/<date>_advice.json`. It
    prints keep / A / B / C / sell all into the index fund / the index fund with fresh money on one basis, nominal and real,
    per year and as a 6-year total. Copy its table into the memo and the chat; never compute these figures in prose.
-5. **Memo**: write `output/analyses/portfolio/<date>_advice.md` from the template below, then give the orders and a
-   3–5 line summary in the chat, with the like-for-like table.
+5. **Memo**: write `output/analyses/portfolio/<date>_advice.md` from the template below, then in the chat give the
+   basis line, the "At a glance" table, the "Which one" bullets and the like-for-like table, in that order.
 
 ### Explaining the figures (user, Dec 14, 2026: "compare always apples with apples")
 - Every return figure is the **yearly** return over **6 years**, **nominal USD**, **after the user's tax** (dividends
@@ -188,11 +188,11 @@ are the portfolio's own and give credit for spreading the money only as far as t
 ## Memo template
 ```
 # Portfolio review, <date>: 6-year after-tax plan
-**Option A, full universe** (net, portfolio %): SELL ... / BUY ... ; tax <x%>, fees <y%>; portfolio after-tax 6y P50 <before> -> <after> (P10 <b> -> <a>; simulated, names correlated).
-**Option B, add to existing only**: the same line.
-**Option C, derisk**: the same line.
-**Which one:** one sentence on what separates them (return against the portfolio's bad case, concentration, new names to research).
-**Prices:** <live / stored, dates>. **Tickers:** <symbol -> pipeline ticker, ...>
+*Yearly return over 6 years, nominal USD, after your tax and the trades' fees; P50 the middle case, P10 the bad case (1 in 10). Prices live, <dates>.*
+
+## At a glance (advise.py's "At a glance" table, copied as printed: one column per option)
+
+**Which one:** at most three short bullets, one per option, each starting with its letter: what it buys you and what it costs (bad case, concentration, new names to research). No figures that are not in the table.
 
 ## How to read the figures (the basis, in two lines: yearly, 6 years, nominal USD, after tax and fees; P10/P50/P90)
 ## Like for like (compare.py's table: keep / A / B / C / sell all into the index / index fresh money; nominal, real, 6-year total; one line on what it shows)
@@ -207,7 +207,10 @@ are the portfolio's own and give credit for spreading the money only as far as t
 ## Diversification (sector and country before and after; caps hit)
 ## Tax (per sale; losses realised and where they offset)
 ## Re-check (holdings to re-appraise; the watch signals of the largest positions; next review date)
+## Sources (prices: live / stored, dates; tickers: a two-column table, symbol | pipeline ticker, only the ones that differ)
 ```
+Readable at a glance (user, Dec 14, 2026): the top of the memo and the chat answer is a table and short bullets,
+never a paragraph of figures; the ticker resolution goes at the end, never in the summary.
 Partial sales (trims) may realise the oldest lots first (FIFO, where the tax law says so): the average gain used is
 an approximation.
 State plainly that the figures come from appraisals, not forecasts of prices, and that a sound decision can still

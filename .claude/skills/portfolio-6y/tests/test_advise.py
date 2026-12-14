@@ -398,3 +398,19 @@ def test_a_fixed_position_counts_in_the_whole_portfolio():
     without = advise.decide(hs, 0.0, [_u("N", 12)])
     assert res["before"]["weighted_p50"] == pytest.approx(6 - 5 * 10 / 85, abs=0.5)  # the traded part's own return
     assert without["before"]["weighted_p50"] < res["before"]["weighted_p50"]  # without it, 15% counted as nothing
+
+
+def test_glance_table_one_column_per_option():
+    holdings = [{"ticker": "AAA", "weight": 60.0}, {"ticker": "BBB", "weight": 40.0}]
+    universe = [{"ticker": "NEW", "name": "New Co", "verdict": "WATCH"}]
+    res = {"net": {"BBB": -10.0, "AAA": 4.0, "NEW": 6.0}, "weights_after": {"AAA": 64.0, "BBB": 30.0, "NEW": 6.0},
+           "tax": 0.5, "costs": 0.2, "before": {"p50": 4.7, "p10": 2.0}, "after": {"p50": 5.8, "p10": 2.9}}  # fmt: skip
+    out = advise.glance_table({"full": res, "held": {**res, "net": {}}}, holdings, universe)
+    assert out[0] == "| | A, full universe | B, add to existing |"
+    row = {line.split(" | ")[0][2:]: line[:-2].split(" | ")[1:] for line in out[2:]}
+    assert row["Sell"][0] == "BBB 10.0%"
+    assert row["Buy"][0] == "NEW 6.0% (new, WATCH), AAA +4.0% (to 64.0%)"
+    assert row["New names to research"][0] == "NEW (New Co)"
+    assert row["Buy"][1] == "nothing" and row["New names to research"][1] == "none"
+    assert row["P10, bad case (1 in 10)"][0] == "2.0% -> **2.9%**"
+    assert row["Largest after"][0].startswith("AAA 64.0%")
