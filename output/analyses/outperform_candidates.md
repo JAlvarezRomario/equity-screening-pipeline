@@ -5,38 +5,38 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **Blind record** says whether the verdict stands on the first blind appraisal or came after the price was seen (an appraisal edited after its reveal, or a gate recomputed under a later rule): only the first kind is a blind result. **P(≥bar), shrunk** corrects for the winner's curse: the top of many noisy appraisals is where the noise ran most in their favour (`ledger.shrink`); the list is ordered by it. **Headroom** is how far the price may rise before the maximum buy price; **Bear − floor** how far the bear IRR clears its floor; the exit column shows whether the base case still clears the bar with the exit multiple cut by a quarter.
 
 - **Blind:** 7 of 25 OUTPERFORM CANDIDATEs stand on their first blind appraisal (3998.HK, 0590.HK, TECOM.AE, 4002.SR, 3030.SR, 4345.T, CSU.TO).
-- **Odds:** shrunk P(≥bar) runs 42–60% across the 25; 10 above even odds.
+- **Odds:** shrunk P(≥bar) runs 42–60% across the 25; 9 above even odds.
 
 - **Where:** China / Hong Kong 11, Japan 4, Singapore 2, United Kingdom 2, Saudi Arabia 2, Malaysia 1, Netherlands 1, United Arab Emirates 1, Canada 1. **China / Hong Kong holds more than 35% of them: an error in judging that country is shared by all of them, so they are fewer independent chances than they look.**
 
 ## Summary
 | Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap | Div. yield (trailing 12m) | WHT (HQ) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar | P(≥bar), shrunk |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [H02.SI](#h02si) | Haw Par | OUTPERFORM | re-appraised on the pipeline's new research | Singapore | $2.2bn | n/a | 3.2% | 0% (Singapore) | $9.4 / $12.33 | +31% | +2.92 pts | 11.0% / 10.0% (holds) | 60% |
+| [H02.SI](#h02si) | Haw Par | OUTPERFORM | re-appraised on the pipeline's new research | Singapore | $2.2bn | n/a | 3.2% | 0% (Singapore) | $9.396 / $12.33 | +31% | +2.92 pts | 11.0% / 10.0% (holds) | 60% |
 | [3306.HK](#3306hk) | JNBY | OUTPERFORM | edited after reveal | Cayman Islands | $1.4bn | +13% | 7.1% | 10% (China) | $2.663 / $3.368 | +26% | +2.51 pts | 13.3% / 10.6% (holds) | 59% |
 | [3998.HK](#3998hk) | BOSIDENG | OUTPERFORM | first appraisal | ? | $6.8bn | +28% | 6.7% | 0% (Hong Kong) | $0.5885 / $0.8615 | +46% | +4.56 pts | 14.4% / 10.6% (holds) | 58% |
 | [1082.KL](#1082kl) | HLFG | OUTPERFORM | re-appraised on the pipeline's new research | Malaysia | $4.6bn | n/a | 4.4% | 0% (Malaysia) | $4.066 / $5.137 | +26% | +2.58 pts | 11.9% / 11.2% (holds) | 57% |
-| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.4bn | n/a | 0.4% | 15% (Netherlands) | $77.94 / $84.29 | +8% | +0.57 pts | 9.6% / 10.0% (fails) | 56% |
+| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.4bn | n/a | 0.4% | 15% (Netherlands) | $77.91 / $84.29 | +8% | +0.57 pts | 9.6% / 10.0% (fails) | 56% |
 | [1882.HK](#1882hk) | HAITIAN INT'L | OUTPERFORM | edited after reveal | Cayman Islands | $3.5bn | +38% | 4.8% | 0% (Hong Kong) | $2.235 / $2.693 | +20% | +2.04 pts | 12.1% / 10.6% (holds) | 54% |
-| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.3% | 0% (United Kingdom) | $10.79 / $13.39 | +24% | +3.46 pts | 11.8% / 10.4% (holds) | 54% |
+| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.3% | 0% (United Kingdom) | $10.77 / $13.39 | +24% | +3.48 pts | 11.8% / 10.4% (holds) | 54% |
 | [0837.HK](#0837hk) | CARPENTER TAN | OUTPERFORM | edited after reveal | Cayman Islands | $152m | +14% | 8.8% | 0% (Hong Kong) | $0.6382 / $0.7487 | +17% | +2.58 pts | 11.4% / 10.6% (holds) | 53% |
 | [0900.HK](#0900hk) | AEON CREDIT | OUTPERFORM | re-appraised on the pipeline's new research | Hong Kong | $454m | n/a | 6.8% | 0% (Hong Kong) | $1.082 / $1.269 | +17% | +1.71 pts | 11.0% / 10.4% (holds) | 50% |
-| [2869.HK](#2869hk) | GREENTOWN SER | OUTPERFORM | edited after reveal | Cayman Islands | $1.7bn | +44% | 5.2% | 10% (China) | $0.5496 / $0.643 | +17% | +1.98 pts | 11.4% / 10.6% (holds) | 50% |
+| [2869.HK](#2869hk) | GREENTOWN SER | OUTPERFORM | edited after reveal | Cayman Islands | $1.7bn | +44% | 5.2% | 10% (China) | $0.5495 / $0.643 | +17% | +1.98 pts | 11.4% / 10.6% (holds) | 50% |
 | [3983.T](#3983t) | ORO CO LTD | OUTPERFORM | edited after reveal | Japan | $159m | +32% | 4.5% | 15.3% (Japan) | $10.54 / $11.26 | +7% | +0.70 pts | 10.3% / 10.6% (fails) | 50% |
 | [2161.HK](#2161hk) | JBM HEALTHCARE | OUTPERFORM | edited after reveal | Cayman Islands | $164m | -19% | 13.5% | 0% (Hong Kong) | $0.2004 / $0.2183 | +9% | +1.50 pts | 10.2% / 10.4% (fails) | 48% |
 | [6061.T](#6061t) | UNIVERSAL ENGEISHA CO LTD | OUTPERFORM | edited after reveal | ? | $124m | +25% | 0.6% | 15.3% (Japan) | $13.43 / $14.57 | +8% | +0.95 pts | 9.7% / 10.6% (fails) | 48% |
-| [0590.HK](#0590hk) | LUK FOOK HOLD | OUTPERFORM | first appraisal | ? | $1.4bn | -21% | 6.1% | 0% (Hong Kong) | $2.346 / $2.498 | +6% | +0.87 pts | 9.9% / 10.4% (fails) | 48% |
+| [0590.HK](#0590hk) | LUK FOOK HOLD | OUTPERFORM | first appraisal | ? | $1.4bn | -21% | 6.1% | 0% (Hong Kong) | $2.346 / $2.498 | +6% | +0.87 pts | 9.9% / 10.4% (fails) | 47% |
 | [2020.HK](#2020hk) | ANTA SPORTS | OUTPERFORM | re-appraised on a filing the appraisal missed | Cayman Islands | $29.2bn | +9% | 3.2% | 10% (China) | $10.52 / $10.79 | +3% | +0.23 pts | 9.7% / 10.6% (fails) | 46% |
-| [TECOM.AE](#tecomae) | TECOM GROUP PJSC AED0.1 | OUTPERFORM | first appraisal | ? | $4.6bn | -32% | 5.2% | 0% (United Arab Emirates) | $0.9312 / $0.9384 | +0.8% | +0.61 pts | 9.1% / 10.3% (fails) | 46% |
+| [TECOM.AE](#tecomae) | TECOM GROUP PJSC AED0.1 | OUTPERFORM | first appraisal | ? | $4.6bn | -32% | 5.2% | 0% (United Arab Emirates) | $0.9312 / $0.9384 | +0.8% | +0.61 pts | 9.1% / 10.3% (fails) | 45% |
 | [4002.SR](#4002sr) | Mouwasat Medical Services Co. | OUTPERFORM | first appraisal | ? | $3.2bn | -8% | 3.7% | 5% (Saudi Arabia) | $15.22 / $15.65 | +3% | +2.07 pts | 9.3% / 10.4% (fails) | 45% |
 | [3030.SR](#3030sr) | Saudi Cement Co. | OUTPERFORM | first appraisal | ? | $1.0bn | -8% | 11.4% | 5% (Saudi Arabia) | $6.402 / $6.666 | +4% | +1.97 pts | 9.9% / 10.4% (fails) | 45% |
-| [4345.T](#4345t) | CTS CO LTD | OUTPERFORM | first appraisal | Japan | $198m | +12% | 3.4% | 15.3% (Japan) | $4.791 / $4.945 | +3% | +0.38 pts | 9.3% / 10.6% (fails) | 44% |
-| [U14.SI](#u14si) | UOL | OUTPERFORM | re-appraised on the pipeline's new research | ? | $4.5bn | -56% | 3.6% | 0% (Singapore) | $5.311 / $5.49 | +3% | +1.34 pts | 8.6% / 10.0% (fails) | 44% |
-| [CSU.TO](#csuto) | CONSTELLATION SOFTWARE INC. | OUTPERFORM | first appraisal | ? | $46.6bn | -6% | 0.2% | 25% (Canada) | $2,037 / $2,075 | +2% | +0.25 pts | 8.6% / 10.0% (fails) | 44% |
-| [8066.T](#8066t) | MITANI CORP | OUTPERFORM | re-gated | ? | $1.4bn | +51% | 3.7% | 15.3% (Japan) | $16.56 / $17.11 | +3% | +1.23 pts | 9.5% / 10.6% (fails) | 44% |
-| [MAB1.L](#mab1l) | MORTGAGE ADVICE BUREAU (HOLDING | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $279m | n/a | 5.9% | 0% (United Kingdom) | $4.798 / $5.201 | +8% | +2.27 pts | 10.1% / 10.4% (fails) | 44% |
-| [0752.HK](#0752hk) | PICO FAR EAST | OUTPERFORM | re-appraised on the pipeline's new research | ? | $327m | +55% | 7.3% | 0% (Hong Kong) | $0.2585 / $0.2718 | +5% | +0.95 pts | 9.8% / 10.4% (fails) | 44% |
-| [0151.HK](#0151hk) | WANT WANT CHINA | OUTPERFORM | re-appraised on a filing the appraisal missed | ? | $3.8bn | +33% | 6.8% | 0% (Hong Kong) | $0.3178 / $0.3308 | +4% | +0.64 pts | 9.6% / 10.6% (fails) | 42% |
+| [4345.T](#4345t) | CTS CO LTD | OUTPERFORM | first appraisal | Japan | $198m | +12% | 3.4% | 15.3% (Japan) | $4.793 / $4.945 | +3% | +0.37 pts | 9.3% / 10.6% (fails) | 44% |
+| [U14.SI](#u14si) | UOL | OUTPERFORM | re-appraised on the pipeline's new research | ? | $4.5bn | -56% | 3.6% | 0% (Singapore) | $5.31 / $5.49 | +3% | +1.35 pts | 8.6% / 10.0% (fails) | 44% |
+| [CSU.TO](#csuto) | CONSTELLATION SOFTWARE INC. | OUTPERFORM | first appraisal | ? | $46.6bn | -6% | 0.2% | 25% (Canada) | $2,033 / $2,075 | +2% | +0.27 pts | 8.6% / 10.0% (fails) | 44% |
+| [MAB1.L](#mab1l) | MORTGAGE ADVICE BUREAU (HOLDING | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $279m | n/a | 5.9% | 0% (United Kingdom) | $4.791 / $5.201 | +9% | +2.29 pts | 10.1% / 10.4% (fails) | 43% |
+| [0752.HK](#0752hk) | PICO FAR EAST | OUTPERFORM | re-appraised on the pipeline's new research | ? | $327m | +55% | 7.3% | 0% (Hong Kong) | $0.2585 / $0.2718 | +5% | +0.95 pts | 9.8% / 10.4% (fails) | 43% |
+| [8066.T](#8066t) | MITANI CORP | OUTPERFORM | re-gated | ? | $1.4bn | +51% | 3.7% | 15.3% (Japan) | $16.56 / $17.11 | +3% | +1.23 pts | 9.5% / 10.6% (fails) | 43% |
+| [0151.HK](#0151hk) | WANT WANT CHINA | OUTPERFORM | re-appraised on a filing the appraisal missed | ? | $3.8bn | +33% | 6.8% | 0% (Hong Kong) | $0.3179 / $0.3308 | +4% | +0.64 pts | 9.6% / 10.6% (fails) | 42% |
 
 ## Theses
 
@@ -44,7 +44,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **Haw Par** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **12.57%** (bar 10.00%; +7.58 pts/yr vs S&P 4.99%), Bear IRR **6.92%** (floor 4.00%), P(≥bar) **67%** (shrunk 60%). Price **$9.4** vs Max Buy **$12.33** (0.76x).
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **12.57%** (bar 10.00%; +7.58 pts/yr vs S&P 4.99%), Bear IRR **6.92%** (floor 4.00%), P(≥bar) **67%** (shrunk 60%). Price **$9.396** vs Max Buy **$12.33** (0.76x).
 - **Exit multiple × 0.75:** base IRR 11.02%: the verdict holds on a lower exit.
 - **Thesis:** Haw Par is a Wee-family holding of UOB and UOL shares plus the Tiger Balm brand, nearly all in cash and listed equities; NAV grows with Singapore banking and the dividend is reliable, but the family will never release the NAV, so the return is NAV growth plus dividends at a lasting discount.
 - **Lens & anchor (`nav`):** Re-appraised on the pipeline's new research (Dec 12, 2026), after the first reveal: not blind to the price. NAV lens governs and is unchanged: the research added no NAV fact (the book check passed before and still does). (more in the memo)
@@ -134,7 +134,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **EXOR** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-14):** Base IRR **11.60%** (bar 10.00%; +6.61 pts/yr vs S&P 4.99%), Bear IRR **4.57%** (floor 4.00%), P(≥bar) **60%** (shrunk 56%). Price **$77.94** vs Max Buy **$84.29** (0.92x).
+- **Returns & Valuation (as of 2026-12-14):** Base IRR **11.61%** (bar 10.00%; +6.62 pts/yr vs S&P 4.99%), Bear IRR **4.57%** (floor 4.00%), P(≥bar) **60%** (shrunk 56%). Price **$77.91** vs Max Buy **$84.29** (0.92x).
 - **Exit multiple × 0.75:** base IRR 9.58%: the verdict does not hold on a lower exit.
 - **Thesis:** Exor is a lean, family-controlled European holding company (4.7% LTV, ~EUR 4B dry powder) whose NAV is anchored by Ferrari's generational luxury compounding alongside Philips, CNH Industrial, and Lingotto/healthcare stakes. Despite structural headwinds at Stellantis and Agnelli super-voting control keeping regular dividends minimal, disciplined portfolio rotation and aggressive share buybacks at steep discounts to NAV support durable ~7-8% nominal EUR NAV/sh compounding.
 - **Lens & anchor (`nav`):** Primary lens is nav: Exor is an IFRS 10 investment-entity holding company whose earnings check failed on accounting and whose look-through owner earnings ($2,500m) are an unverified AI estimate, whereas NAV is directly anchored in mark-to-market IFRS 10 book value ($34,612m / EUR 32,009m as of Jun 30, 2026) and four… (more in the memo)
@@ -174,8 +174,8 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **DUNELM GROUP PLC ORD 1P** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-14):** Base IRR **12.90%** (bar 10.42%; +7.91 pts/yr vs S&P 4.99%), Bear IRR **7.88%** (floor 4.42%), P(≥bar) **64%** (shrunk 54%). Price **$10.79** vs Max Buy **$13.39** (0.81x).
-- **Exit multiple × 0.75:** base IRR 11.82%: the verdict holds on a lower exit.
+- **Returns & Valuation (as of 2026-12-14):** Base IRR **12.92%** (bar 10.42%; +7.93 pts/yr vs S&P 4.99%), Bear IRR **7.90%** (floor 4.42%), P(≥bar) **64%** (shrunk 54%). Price **$10.77** vs Max Buy **$13.39** (0.80x).
+- **Exit multiple × 0.75:** base IRR 11.83%: the verdict holds on a lower exit.
 - **Thesis:** Dunelm is a high-return UK homewares leader that pays out nearly all of its cash; a slow grower whose return rests on the dividend and the exit multiple.
 - **Lens & anchor (`earnings`):** Re-appraised on the pipeline's new research (grade 3.5/4.0 and an earnings check that passes: normal OE $185m, margin 12.0%), after the first reveal: not blind to the price. Fresh anonymous numbers (the agent saw the new grade and check, never the price) are kept unchanged: start 97 ($0.934) between the record… (more in the memo)
 - **Gate (forensic):** Beneish -3.49, accruals -13.1%, FCF conversion 0.93x, net debt / EBIT 0.4x (lease-adjusted), Altman Z 2.7, cover 16x. Clean.
@@ -240,7 +240,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **GREENTOWN SER** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **12.69%** (bar 10.55%; +7.70 pts/yr vs S&P 4.99%), Bear IRR **6.53%** (floor 4.55%), P(≥bar) **64%** (shrunk 50%). Price **$0.5496** vs Max Buy **$0.643** (0.85x).
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **12.69%** (bar 10.55%; +7.70 pts/yr vs S&P 4.99%), Bear IRR **6.53%** (floor 4.55%), P(≥bar) **64%** (shrunk 50%). Price **$0.5495** vs Max Buy **$0.643** (0.85x).
 - **Exit multiple × 0.75:** base IRR 11.44%: the verdict holds on a lower exit.
 - **Thesis:** Greentown Service is China's premier independent, asset-light residential property manager, protected by high HOA switching costs, Yangtze River Delta scale density, and a net-cash fortress insulated from developer parent looting. Despite thin operating margins and limited pricing power under municipal fee caps, steady third-party GFA wins, AI-assisted labor efficiency, and disciplined cash returns (dividends plus buybacks) can compound owner earnings per share modestly while returning substantial cash to minority holders.
 - **Lens & anchor (`earnings`):** Primary lens: earnings. Greentown Service is an asset-light operating business (74% core property management in 1H26, Parent_Share 0.91, earnings check pass; book check failed due to $996m receivables and $334m investments). (more in the memo)
@@ -260,7 +260,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **ORO CO LTD** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.74%** (bar 10.55%; +6.75 pts/yr vs S&P 4.99%), Bear IRR **5.25%** (floor 4.55%), P(≥bar) **57%** (shrunk 50%). Price **$10.54** vs Max Buy **$11.26** (0.94x).
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.73%** (bar 10.55%; +6.74 pts/yr vs S&P 4.99%), Bear IRR **5.25%** (floor 4.55%), P(≥bar) **57%** (shrunk 50%). Price **$10.54** vs Max Buy **$11.26** (0.94x).
 - **Exit multiple × 0.75:** base IRR 10.27%: the verdict does not hold on a lower exit.
 - **Thesis:** oRo Co., Ltd. is a debt-free, founder-led Japanese vertical SaaS specialist whose flagship project-accounting ERP (ZAC) generates >40% segment margins, 23% normalised ROIC, and clean cash conversion (~1.07x FCF/NI) with zero stock-based dilution. After years of balance-sheet cash hoarding, management pivoted in 2025-2026 to active buybacks (-6.3% shares) and higher dividends (~50% payout) while expanding ZAC into Vietnam. Whether it beats the S&P 500 + 4% over 15 years depends on entry price compensating for GenAI disruption to its smaller marketing agency arm and long-term per-seat headcount and demographic ceilings in Japan.
 - **Lens & anchor (`earnings`):** Primary lens is earnings (100% parent-owned operating software/services business). Starting owner earnings set at $0.8277/share ($12.5M / 15.10M shares), the earnings check's normal year at a 30.5% operating margin—matching 9M FY2026's 30.4% cumulative operating margin (¥2.1B EBIT on ¥6.9B revenue, +13.4% YoY) and… (more in the memo)
@@ -320,7 +320,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **LUK FOOK HOLD** — OUTPERFORM CANDIDATE · first appraisal · appraised 2026-12-13
 
 - **Moat & Management grades:** Moat **3/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.08%** (bar 10.42%; +6.09 pts/yr vs S&P 4.99%), Bear IRR **5.29%** (floor 4.42%), P(≥bar) **54%** (shrunk 48%). Price **$2.346** vs Max Buy **$2.498** (0.94x).
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.08%** (bar 10.42%; +6.09 pts/yr vs S&P 4.99%), Bear IRR **5.29%** (floor 4.42%), P(≥bar) **54%** (shrunk 47%). Price **$2.346** vs Max Buy **$2.498** (0.94x).
 - **Exit multiple × 0.75:** base IRR 9.90%: the verdict does not hold on a lower exit.
 - **Thesis:** The payout and a normal-margin start earn the return: a founder-controlled gold jeweller pays out over half its normal owner earnings while its licensed Mainland network grows slowly; the gold-price windfall is not counted.
 - **Lens & anchor (`both`):** Both lenses, as the dossier asks (the earnings check failed on accounting); the lower decides. Earnings: start $0.25 (index 85 of the record, below the anonymous 90): the earnings check's normal year ($145m, 11.5% margin, $0.247) is the right base because owner earnings add back gold-inventory inflation; the record's… (more in the memo)
@@ -332,7 +332,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
   - Mainland consumption and Hong Kong tourism weaken.
   - Lab-grown diamonds keep eroding gem-set sales.
   - Ruin 5% over 15 years (recovery 30%): gold loans hedge inventory; prior 7% lowered because the debt is matched by liquid gold.
-- **Last check between reports:** to 2026-03-31 (2026-12-14): since-record: half-year to Sep 30, 2026 not found (one unconfirmed summary: H1 EPS HK$1.13 vs 1.05); FY to Mar 2026 dividend HK$1.57, payout 45%; no capital action found. Interim stays due until the half-year is read.
+- **Last check between reports:** to 2026-09-30 (2026-12-14): interim: H1 to Sep 30, 2026 (results Nov 26) revenue +19.8%, attributable profit HK$712m (+15%), EPS HK$1.21; interim dividend HK$0.55 unchanged, payout 45%. Gross margin 24.3% (-10.4 pts, mix to weight-priced gold); operating margin 10.9% incl. about HK$290m gold-hedging gains (about 7.3% without): one half against the 11.5% normal, not a two-year breach; re-test at the FY to Mar 2027 report. Below the 20% rule; no cut; no capital action found. Nothing breaks.
 - **What would break it (re-check each report, annual and interim):**
   - Operating margin against the 11.5% normal.
   - Operating cash flow / net income over two years.
@@ -370,7 +370,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **TECOM GROUP PJSC AED0.1** — OUTPERFORM CANDIDATE · first appraisal · appraised 2026-12-11
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-14):** Base IRR **10.36%** (bar 10.29%; +5.37 pts/yr vs S&P 4.99%), Bear IRR **4.90%** (floor 4.29%), P(≥bar) **50%** (shrunk 46%). Price **$0.9312** vs Max Buy **$0.9384** (0.99x).
+- **Returns & Valuation (as of 2026-12-14):** Base IRR **10.36%** (bar 10.29%; +5.37 pts/yr vs S&P 4.99%), Bear IRR **4.90%** (floor 4.29%), P(≥bar) **50%** (shrunk 45%). Price **$0.9312** vs Max Buy **$0.9384** (0.99x).
 - **Exit multiple × 0.75:** base IRR 9.06%: the verdict does not hold on a lower exit.
 - **Thesis:** TECOM Group operates ten premier Dubai Free Zone business districts (including Dubai Internet City, Media City, d3, and Dubai Industrial City) backed by an irreplaceable historical land bank and regulatory switching costs that tie tenants' trade licenses and employee visas to its properties. While current 97% occupancy and 60.7% operating margins sit at a Dubai cycle peak, through-cycle cash generation, embedded rent escalations, brownfield GLA expansion, and a growing AED 880m/yr tax-free dividend support steady USD-pegged compounding.
 - **Lens & anchor (`both`):** Both lenses govern (lower decides), as suggested by the dossier because the earnings check failed on omitted investment-property capex and TECOM is an asset-heavy landlord. Earnings start $0.077/sh ($385m) adjusts TTM OE ($543m) for ~$75m/yr omitted IP maintenance capex and Dubai cycle normalization. (more in the memo)
@@ -401,7 +401,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
   - Rival hospital capacity and medical wage inflation.
   - Oil-driven Saudi austerity slowing referrals.
   - Family control and succession.
-- **Last check between reports:** to 2026-06-30 (2026-12-14): since-record: H1 2026 net profit SAR412m (+7.4%), revenue +9.6% (Yanbu hospital); Q3 2026 not found; no capital action found. Interim stays due until Q3 is read.
+- **Last check between reports:** to 2026-09-30 (2026-12-14): interim: 9M 2026 net profit SAR600m (+2.9%); Q3 SAR188m (-5.8% on a Q3 2025 one-off; +4.3% without it), revenue +10.2% (Yanbu hospital), operating profit -4% on Yanbu start-up margins. Below the 20% rule; no dividend cut or capital action found (a SAR900m Riyadh hospital is in the capex plan). Nothing breaks.
 - **Pending:** none
 - **Full memo:** [2026-12-12_4002.SR.md](2026-12-12_4002.SR.md)
 
@@ -429,8 +429,8 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **CTS CO LTD** — OUTPERFORM CANDIDATE · first appraisal · appraised 2026-12-10
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.87%** (bar 10.55%; +5.88 pts/yr vs S&P 4.99%), Bear IRR **4.93%** (floor 4.55%), P(≥bar) **49%** (shrunk 44%). Price **$4.791** vs Max Buy **$4.945** (0.97x).
-- **Exit multiple × 0.75:** base IRR 9.31%: the verdict does not hold on a lower exit.
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.86%** (bar 10.55%; +5.87 pts/yr vs S&P 4.99%), Bear IRR **4.92%** (floor 4.55%), P(≥bar) **49%** (shrunk 44%). Price **$4.793** vs Max Buy **$4.945** (0.97x).
+- **Exit multiple × 0.75:** base IRR 9.30%: the verdict does not hold on a lower exit.
 - **Thesis:** CTS Co., Ltd. is a debt-free, 45.5% insider-owned Japanese niche leader providing ICT site infrastructure, cloud cameras, and 3D surveying services to regional civil engineering contractors. Backed by Japan's construction labor shortage and MLIT's i-Construction mandate, it delivers an exceptionally steady 18.9% ROIC and 26% operating margins with 95% FCF conversion and 16 unbroken dividend years. Long-term risks center on potential bundling competition from larger general equipment lessors and domestic public-works budget constraints.
 - **Lens & anchor (`earnings`):** Earnings lens governs: pure operating business (Parent_Share 1.00, clean earnings check). Base starts at $0.34/share (~$14.0m OE on 41.27m shares, matching the earnings check's $0.339/sh normal year and FY26 actual $0.347/sh, as operating margins are steady at 25-26% with peak margin ratio 1.03x). (more in the memo)
 - **Gate (forensic):** Clean accounting: Altman Z 7.58, accruals -4.8%, FCF conversion 0.95x (100% positive FCF years), net cash ($26m cash vs $11m lease obligations, 0x net debt/EBIT), interest coverage 66.1x, 0% SBC, $2m goodwill, earnings check passed (leased fleet payments already deducted in OE).
@@ -448,8 +448,8 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **UOL** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-13
 
 - **Moat & Management grades:** Moat **2.75/5** · Management **3.25/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.29%** (bar 10.00%; +5.30 pts/yr vs S&P 4.99%), Bear IRR **5.34%** (floor 4.00%), P(≥bar) **48%** (shrunk 44%). Price **$5.311** vs Max Buy **$5.49** (0.97x).
-- **Exit multiple × 0.75:** base IRR 8.57%: the verdict does not hold on a lower exit.
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.29%** (bar 10.00%; +5.30 pts/yr vs S&P 4.99%), Bear IRR **5.35%** (floor 4.00%), P(≥bar) **48%** (shrunk 44%). Price **$5.31** vs Max Buy **$5.49** (0.97x).
+- **Exit multiple × 0.75:** base IRR 8.58%: the verdict does not hold on a lower exit.
 - **Thesis:** Return comes from NAV growth near 4% and a small payout, bought, if at all, at a large discount to NAV. The family holding has compounded book steadily.
 - **Lens & anchor (`nav`):** Re-appraisal on the pipeline's new research (earnings check fails as peak earnings: working-capital harvests and minority interests; normal year 220m = 0.26/sh, normal operating margin 22%). NAV primary, unchanged: book check passes (going concern 11.48; bridges: investment property -0.25, development inventory -0.06,… (more in the memo)
 - **Gate (forensic):** Net debt / EBIT 12 is a property balance sheet (investment property and hotels at cost or value); interest cover 4.8x; clean: pass. The new earnings check fails (working-capital harvests, minority interests): a reason to keep NAV primary, not a forensic fail.
@@ -470,8 +470,8 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **CONSTELLATION SOFTWARE INC.** — OUTPERFORM CANDIDATE · first appraisal · appraised 2026-12-10
 
 - **Moat & Management grades:** Moat **4.50/5** · Management **5/5**
-- **Returns & Valuation (as of 2026-12-14):** Base IRR **10.14%** (bar 10.00%; +5.15 pts/yr vs S&P 4.99%), Bear IRR **4.25%** (floor 4.00%), P(≥bar) **47%** (shrunk 44%). Price **$2,037** vs Max Buy **$2,075** (0.98x).
-- **Exit multiple × 0.75:** base IRR 8.57%: the verdict does not hold on a lower exit.
+- **Returns & Valuation (as of 2026-12-14):** Base IRR **10.15%** (bar 10.00%; +5.16 pts/yr vs S&P 4.99%), Bear IRR **4.27%** (floor 4.00%), P(≥bar) **47%** (shrunk 44%). Price **$2,033** vs Max Buy **$2,075** (0.98x).
+- **Exit multiple × 0.75:** base IRR 8.59%: the verdict does not hold on a lower exit.
 - **Thesis:** A decentralised serial acquirer of vertical-market software that reinvests almost all owner earnings at mid-teens returns, without dilution. Owner earnings per share have compounded ~20% a year; the question is how fast that fades with scale and AI.
 - **Lens & anchor (`earnings`):** Earnings lens (operating company; Parent_Share 0.93). Two normal years: the record's $114/share (TTM consolidated FCF $2,416m) and the earnings check's $92 ($1,950m, AI: the common holders' share once Topicus/Lumine minorities are out). (more in the memo)
 - **Gate (forensic):** Beneish -3.02, accruals -11.2% (cash far above earnings), FCF/NI 2.0x, FCF positive every year, SBC 0, net debt/EBIT 1.79x, coverage 8.5x. Altman Z'' 1.77 looks low only because upfront maintenance billing (deferred revenue) inflates liabilities and acquired-intangible amortisation depresses retained earnings. The earnings check passes, with a caution: consolidated owner earnings include the minority holders' share of Topicus and Lumine (~15-20% by its estimate).
@@ -486,32 +486,12 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 - **Pending:** none
 - **Full memo:** [2026-12-10_CSU.TO.md](2026-12-10_CSU.TO.md)
 
-### 8066.T
-**MITANI CORP** — OUTPERFORM CANDIDATE · re-gated · appraised 2026-12-10
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.98%** (bar 10.55%; +5.99 pts/yr vs S&P 4.99%), Bear IRR **5.78%** (floor 4.55%), P(≥bar) **53%** (shrunk 44%). Price **$16.56** vs Max Buy **$17.11** (0.97x).
-- **Exit multiple × 0.75:** base IRR 9.54%: the verdict does not hold on a lower exit.
-- **Thesis:** Mitani Corp combines an entrenched Hokuriku construction-materials logistics oligopoly with sticky niche IT systems and a fortress $900M net-cash balance sheet, returning capital via steady -2%/yr buybacks and rapidly growing dividends. However, shrinking rural Japanese demographics (-0.1% real revenue trend), fuel decarbonization, and post-earthquake peak margins constrain long-term organic compounding.
-- **Lens & anchor (`earnings`):** Operating conglomerate with 89% parent share and passing earnings check; earnings lens governs. Start at $1.38/sh ($115M attributable to common on 83.27m shares), adjusting the earnings check's $1.501/sh ($125M consolidated) for 0.89 Parent_Share to avoid overcounting minority-interest cash flows. (more in the memo)
-- **Gate (forensic):** Altman Z 7.91, accruals -2.1%, median FCF conversion 1.10x (100% positive FCF years), net debt/EBIT 0.00x ($900M cash vs $68M debt; 174.2x interest cover), SBC 0.0%, both earnings check and book check passed.
-- **Gate (business):** Moat 3.50/5, Mgmt 4.00/5. 110-year Hokuriku concrete/materials regional oligopoly plus sticky niche IT software (WinROOF, academic portals) yield 12.8% normal ROIC (13.0% ex-goodwill) despite a massive cash drag. 16 years without a dividend cut (2009 cut -81%, 2020 held), -2.0%/yr 10y share buybacks (-17% since 2018), 0% SBC. Risks: Hokuriku depopulation, fuel decarbonization, and 64.6% insider cash hoarding.
-- **Gate (year10, computed):** earnings: base 1.24x, bear 0.73x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - Post-earthquake Hokuriku reconstruction fading and EBIT margins reverting from 9.5% toward 6.8%-7.5%.
-  - Secular demographic decline in Hokuriku and gradual fossil-fuel decarbonization eroding core concrete and energy volumes.
-  - 64.6% controlling Mitani family continuing to hoard $900M in low-yielding cash or deploying it into a value-destructive acquisition.
-  - AI commoditizing parts of mid-market IT integration or Vietnam CAD/BPO services.
-- **Last check between reports:** to 2026-09-30 (2026-12-14): since-record: H1 revenue +3.2%, net income -1.3%; dividend guidance JPY88 (42+46); a JPY19.2bn buyback reported (one summary, unconfirmed): above 10% of net cash, but cash returned to holders below the appraisal's value, in the direction of its 2.5%/yr buyback, not against it. Argued, not breaking; confirm at the annual report.
-- **Pending:** none
-- **Full memo:** [2026-12-10_8066.T.md](2026-12-10_8066.T.md)
-
 ### MAB1.L
 **MORTGAGE ADVICE BUREAU (HOLDING** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-13
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3/5**
-- **Returns & Valuation (as of 2026-12-14):** Base IRR **11.30%** (bar 10.42%; +6.31 pts/yr vs S&P 4.99%), Bear IRR **6.69%** (floor 4.42%), P(≥bar) **51%** (shrunk 44%). Price **$4.798** vs Max Buy **$5.201** (0.92x).
-- **Exit multiple × 0.75:** base IRR 10.11%: the verdict does not hold on a lower exit.
+- **Returns & Valuation (as of 2026-12-14):** Base IRR **11.31%** (bar 10.42%; +6.32 pts/yr vs S&P 4.99%), Bear IRR **6.71%** (floor 4.42%), P(≥bar) **51%** (shrunk 43%). Price **$4.791** vs Max Buy **$5.201** (0.92x).
+- **Exit multiple × 0.75:** base IRR 10.13%: the verdict does not hold on a lower exit.
 - **Thesis:** MAB is the UK's leading mortgage-advice network, a fee business riding housing transactions; Fluent's drag and disintermediation keep growth modest.
 - **Lens & anchor (`earnings`):** Re-appraised on the pipeline's new research (grade, earnings and book checks; the AI value passes were not made). Earnings lens governs: a fee broker. (more in the memo)
 - **Gate (forensic):** Data_Suspect 'latest annual report is old': the stored TTM ends Dec-2025; the H1-2026 interims (search) show revenue +8.6% and adjusted PBT +2.1%, statutory PBT -36% on acquisition and listing costs. Not a sign that earnings are unreal; SBC (1.3% of revenue) is charged. Pass.
@@ -530,7 +510,7 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 **PICO FAR EAST** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-13
 
 - **Moat & Management grades:** Moat **3/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.96%** (bar 10.42%; +5.97 pts/yr vs S&P 4.99%), Bear IRR **5.37%** (floor 4.42%), P(≥bar) **50%** (shrunk 44%). Price **$0.2585** vs Max Buy **$0.2718** (0.95x).
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.96%** (bar 10.42%; +5.97 pts/yr vs S&P 4.99%), Bear IRR **5.37%** (floor 4.42%), P(≥bar) **50%** (shrunk 43%). Price **$0.2585** vs Max Buy **$0.2718** (0.95x).
 - **Exit multiple × 0.75:** base IRR 9.83%: the verdict does not hold on a lower exit.
 - **Thesis:** The payout and modest growth earn the return together: a net-cash exhibition and events contractor pays out most of its normal owner earnings and grows with nominal demand for physical brand events, world expos and museums.
 - **Lens & anchor (`earnings`):** Re-appraisal on the pipeline's new research (grade and earnings check, made Dec 13 after the first reveal). Earnings lens: an operating contractor, holders own 99%. (more in the memo)
@@ -552,11 +532,31 @@ Every **`OUTPERFORM CANDIDATE`** (25: the gates pass, base IRR ≥ the bar `max(
 - **Pending:** none
 - **Full memo:** [2026-12-13r_0752.HK.md](2026-12-13r_0752.HK.md)
 
+### 8066.T
+**MITANI CORP** — OUTPERFORM CANDIDATE · re-gated · appraised 2026-12-10
+
+- **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.98%** (bar 10.55%; +5.99 pts/yr vs S&P 4.99%), Bear IRR **5.78%** (floor 4.55%), P(≥bar) **53%** (shrunk 43%). Price **$16.56** vs Max Buy **$17.11** (0.97x).
+- **Exit multiple × 0.75:** base IRR 9.54%: the verdict does not hold on a lower exit.
+- **Thesis:** Mitani Corp combines an entrenched Hokuriku construction-materials logistics oligopoly with sticky niche IT systems and a fortress $900M net-cash balance sheet, returning capital via steady -2%/yr buybacks and rapidly growing dividends. However, shrinking rural Japanese demographics (-0.1% real revenue trend), fuel decarbonization, and post-earthquake peak margins constrain long-term organic compounding.
+- **Lens & anchor (`earnings`):** Operating conglomerate with 89% parent share and passing earnings check; earnings lens governs. Start at $1.38/sh ($115M attributable to common on 83.27m shares), adjusting the earnings check's $1.501/sh ($125M consolidated) for 0.89 Parent_Share to avoid overcounting minority-interest cash flows. (more in the memo)
+- **Gate (forensic):** Altman Z 7.91, accruals -2.1%, median FCF conversion 1.10x (100% positive FCF years), net debt/EBIT 0.00x ($900M cash vs $68M debt; 174.2x interest cover), SBC 0.0%, both earnings check and book check passed.
+- **Gate (business):** Moat 3.50/5, Mgmt 4.00/5. 110-year Hokuriku concrete/materials regional oligopoly plus sticky niche IT software (WinROOF, academic portals) yield 12.8% normal ROIC (13.0% ex-goodwill) despite a massive cash drag. 16 years without a dividend cut (2009 cut -81%, 2020 held), -2.0%/yr 10y share buybacks (-17% since 2018), 0% SBC. Risks: Hokuriku depopulation, fuel decarbonization, and 64.6% insider cash hoarding.
+- **Gate (year10, computed):** earnings: base 1.24x, bear 0.73x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Main risks:**
+  - Post-earthquake Hokuriku reconstruction fading and EBIT margins reverting from 9.5% toward 6.8%-7.5%.
+  - Secular demographic decline in Hokuriku and gradual fossil-fuel decarbonization eroding core concrete and energy volumes.
+  - 64.6% controlling Mitani family continuing to hoard $900M in low-yielding cash or deploying it into a value-destructive acquisition.
+  - AI commoditizing parts of mid-market IT integration or Vietnam CAD/BPO services.
+- **Last check between reports:** to 2026-09-30 (2026-12-14): since-record: H1 revenue +3.2%, net income -1.3%; dividend guidance JPY88 (42+46); a JPY19.2bn buyback reported (one summary, unconfirmed): above 10% of net cash, but cash returned to holders below the appraisal's value, in the direction of its 2.5%/yr buyback, not against it. Argued, not breaking; confirm at the annual report.
+- **Pending:** none
+- **Full memo:** [2026-12-10_8066.T.md](2026-12-10_8066.T.md)
+
 ### 0151.HK
 **WANT WANT CHINA** — OUTPERFORM CANDIDATE · re-appraised on a filing the appraisal missed · appraised 2026-12-14
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.97%** (bar 10.55%; +5.98 pts/yr vs S&P 4.99%), Bear IRR **5.19%** (floor 4.55%), P(≥bar) **47%** (shrunk 42%). Price **$0.3178** vs Max Buy **$0.3308** (0.96x).
+- **Returns & Valuation (as of 2026-12-11):** Base IRR **10.97%** (bar 10.55%; +5.98 pts/yr vs S&P 4.99%), Bear IRR **5.19%** (floor 4.55%), P(≥bar) **47%** (shrunk 42%). Price **$0.3179** vs Max Buy **$0.3308** (0.96x).
 - **Exit multiple × 0.75:** base IRR 9.63%: the verdict does not hold on a lower exit.
 - **Thesis:** The payout earns the return, from a lower base: a high-ROIC snack and milk maker whose traditional wholesale channel is giving way to discount chains, so earnings start about 20% below the record's normal and grow near inflation, with half of them paid out.
 - **Lens & anchor (`earnings`):** RE-APPRAISAL on a filing the first appraisal missed (the half-year to Sep 30, 2026, public on Nov 23): not blind to the price, which was seen at the first reveal. Earnings lens. (more in the memo)
