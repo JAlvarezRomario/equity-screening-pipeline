@@ -30,9 +30,13 @@ the bear, base and bull cases give 1.0%, 5.3% and 8.8% before withholding, and 0
   stock's bad decade to match the index's ordinary one. The edge is still demanded where it belongs, in the base
   case, and P(beat) shows how much of the spread clears it. Under the old floor it fixed the maximum buy price in
   110 of 113 reveals, and 13 businesses that cleared the base bar failed only there.
-- The country spread is the sovereign's default spread over the US (`fq.universe.sovereign_spread`, the same spread
-  the site's one yield hurdle adds). Withholding and FX drift are already in the cash flows; the spread prices
-  the remaining risk of owning a company under a weaker state (expropriation, capital controls, a lost decade).
+- The country spread (Dec 14, 2026) is an equity spread: the sovereign's default spread over the US
+  (`fq.universe.sovereign_spread`) x 1.5 (`reveal.EQUITY_TO_DEBT_VOL`, Damodaran's ratio of equity to government-bond
+  volatility: a holder of the shares bears more than a holder of the bonds), for the riskier of the headquarters and
+  the economy the accounts are kept in (`reveal.country_spread`, from `financialCurrency`: a Hong Kong-headquartered
+  company reporting in RMB earns its money in China). Withholding and FX drift are already in the cash flows; the
+  spread prices the remaining risk of owning a company under a weaker state (expropriation, capital controls, a lost
+  decade). The site's yield hurdle keeps the plain default spread of the headquarters.
 - P(beat) is the chance of clearing that bar, not a fixed 4 points.
 - **Like for like** (checked Dec 14, 2026). The stock and the index run through one engine (`returns.flows`, `irr`)
   over the same 15 years, both in nominal USD (the stock's FX drift is inside its cash flows), and both exits come
@@ -94,6 +98,17 @@ gate, not their returns.
   owner earnings. Name large option or convertible overhangs in the risks if the reports mention them.
 - Tiered margins of safety (30, 40 or 50%): replaced by the bear case having to roughly match the index, plus the
   probability of clearing the bar.
+
+## Since the record (Dec 14, 2026)
+The statements behind an appraisal end at a date; the business does not. Owner earnings, the payout and the balance
+sheet are read as of the newest period the pipeline holds, and anything reported or done since (a half-year, a
+dividend cut, an acquisition paid from the net cash) changes the start before any growth is applied. Yahoo is no
+proof of "nothing new": it lags half-year reporters by months, so the report clock (`clock.py`) assumes a period's
+report is out 45 days after it ends and asks for it. A material change (earnings more than 20% below the same period
+a year before, a dividend cut or skipped, a capital action above 10% of equity or net cash) moves the start, the
+payout or the cases, or is argued. The thresholds are where a normal-year start stops being a fair reading of a
+temporary dip without saying why. The same reading, between annual reports, is how an active candidate's watch
+signals are tested (`history.py due`: `interim`).
 
 ## Reading the pipeline's columns (all price-free in the dossier)
 | Dossier line | Column | How to use it |
@@ -258,6 +273,13 @@ and the yield, and the exit sensitivity says how much.
   price is never read. `history.py leak` recomputes it. Hence the anonymous numbers step (SKILL.md 1b): an agent that
   does not know the company writes the start, growth, payout, buyback and exit from indices and ratios. The named
   step moves them only for named evidence, and `returns.py check` prints each move.
+  Dec 14, 2026: the four controls left out most of what the anonymous sheet shows (country, sector, margins, leverage,
+  insiders), which a market prices too, so the figure overstated the leak. `history.py leak` now also prints the
+  correlation with everything the sheet shows held constant (332 appraisals: exit +0.38, growth +0.26; the 156
+  anonymous ones +0.33 / +0.17) and, the leak proper, the named appraisal's moves from its anonymous numbers (+0.11 /
+  +0.17). The name moves the numbers toward the price a little; the anonymous numbers themselves still track it beyond
+  the linear controls, from patterns the sheet carries or from recognition (agents name a guess in about one sheet in
+  ten).
 - **The ledger.** `output/analyses/ledger.jsonl` gets one line per reveal and is never rewritten. Each line holds the
   price, the IRRs, P, the verdict, the appraisal's hash, whether it was edited after a reveal or re-gated, the
   predicted per-share path for five years, and the method version (`ledger.method_version`: a hash of the engine, the
@@ -278,3 +300,13 @@ and the yield, and the exit sensitivity says how much.
 does (50% when management ≥ 3.5, none below, none for lenders and holdings). It is deducted from the price paid, an
 equity bridge: buying at $20 with $5 of surplus cash is buying the operations for $15. The maximum buy price adds it
 back. Owner earnings should then exclude the interest that cash earns.
+
+## Retained cash (Dec 14, 2026)
+Owner earnings go four ways: dividends, buybacks, the reinvestment growth needs, and cash kept. The engine counted the
+first three; what was kept vanished, so a hoarder looked worse than a payer with the same economics. Now the reveal
+sets `retained` (never written by the appraiser): the share of each year's owner earnings beyond payout, buyback and
+g / ROIC (the record's ROIC faded halfway to 10%, as for the exit) piles up at 3% less 25% tax, and the surplus-cash
+share of it (50% with management ≥ 3.5, none below, none for NAV models and lenders) is added at the exit. A case
+without `buyback` folded its buybacks into g, so the record's gross buyback share counts as spent, not kept. Without a
+ROIC on record, or with management below 3.5 or ungraded, nothing changes. The NAV lens never carries it: retained
+earnings are inside NAV already.

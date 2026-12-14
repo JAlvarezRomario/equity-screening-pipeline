@@ -43,6 +43,22 @@ SP_STALE_DAYS = 92
 CROSS = ["Ticker", "On_Lists"]
 MIN_PEERS = 15
 PRICE_JUMP = 0.25  # live against stored price: beyond this, suspect a split or a change of basis
+# Country risk in the bar (Dec 14, 2026). A default spread prices a government's bonds; an equity holder bears more:
+# Damodaran's country equity risk premium is the default spread x the volatility of the country's equities over its
+# government bonds, about 1.5 on his long-run estimate. The country is the riskier of the headquarters (Yahoo's
+# `country`) and the economy the statements are kept in (`financialCurrency`): a Hong Kong-headquartered, RMB-reporting
+# company earns its money in China. Single-country currencies only: EUR, USD and their pegs say nothing of where.
+EQUITY_TO_DEBT_VOL = 1.5
+CURRENCY_COUNTRY = {
+    "CNY": "China", "HKD": "Hong Kong", "INR": "India", "BRL": "Brazil", "TRY": "Turkey", "ZAR": "South Africa",
+    "IDR": "Indonesia", "MXN": "Mexico", "ARS": "Argentina", "EGP": "Egypt", "NGN": "Nigeria", "PKR": "Pakistan",
+    "VND": "Vietnam", "PHP": "Philippines", "THB": "Thailand", "MYR": "Malaysia", "KRW": "South Korea",
+    "TWD": "Taiwan", "JPY": "Japan", "GBP": "United Kingdom", "CLP": "Chile", "COP": "Colombia", "PEN": "Peru",
+    "SAR": "Saudi Arabia", "AED": "United Arab Emirates", "QAR": "Qatar", "KWD": "Kuwait", "PLN": "Poland",
+    "HUF": "Hungary", "CZK": "Czech Republic", "ILS": "Israel", "KZT": "Kazakhstan", "SGD": "Singapore",
+    "AUD": "Australia", "CAD": "Canada", "CHF": "Switzerland", "SEK": "Sweden", "NOK": "Norway", "DKK": "Denmark",
+    "NZD": "New Zealand", "RON": "Romania", "KES": "Kenya", "MAD": "Morocco", "LKR": "Sri Lanka", "BDT": "Bangladesh",
+}  # fmt: skip
 
 
 def _num(v) -> float:
@@ -176,10 +192,41 @@ def _finite(v):
 
 def bar(sp_base: float, sp_bear: float, spread: float) -> tuple[float, float]:
     """The target for the base case and the floor for the bear case, % a year: S&P base + MARGIN (at least
-    MIN_TARGET) and the S&P 500's own bear case (at least MIN_FLOOR), each plus the country's sovereign spread over
-    the US (`fq.universe.sovereign_spread`, the hurdle the Margin of safety list also adds). The bear case is the
+    MIN_TARGET) and the S&P 500's own bear case (at least MIN_FLOOR), each plus the country's equity spread over the
+    US (`country_spread`: the riskier of the headquarters and the reporting economy, default spread x 1.5). The bear case is the
     stock's P10, so it is held to the index's P10, not to its median (user, Dec 11, 2026)."""
     return max(sp_base + MARGIN, MIN_TARGET) + spread, max(sp_bear, MIN_FLOOR) + spread
+
+
+def retained_terms(app: dict, row: pd.Series, grade) -> dict | None:
+    """The engine's `retained` (Dec 14, 2026): the record's faded ROIC (`returns.faded_roic`, the year-15 buyer's), the
+    share of retained cash a holder is credited (`dossier.cash_kept`: the surplus-cash rule) and the record's gross
+    buyback share (for cases that folded buybacks into `g`). None when nothing would be credited: no ROIC on record,
+    or the rule credits none (management below 3.5 or ungraded, a NAV model, a lender)."""
+    import dossier  # same folder
+
+    mgmt = _num(grade.get("Management")) if grade is not None else math.nan
+    keep = dossier.cash_kept(row, 3.0 if math.isnan(mgmt) else mgmt)
+    roic = returns.faded_roic(returns._record(app))
+    if not (keep > 0 and roic > 0):
+        return None
+    bb = dossier.buyback_share(row)
+    return {"roic_pct": round(roic, 2), "keep": keep, "buyback_record": None if math.isnan(bb) else round(bb, 4)}
+
+
+def country_spread(row) -> tuple[float, str | None]:
+    """The equity spread over the US the bar adds, % a year, and the country it comes from: the riskier of the
+    headquarters and the reporting currency's economy, its sovereign default spread (`fq.universe.sovereign_spread`)
+    x `EQUITY_TO_DEBT_VOL`."""
+    from fq.universe import sovereign_spread
+
+    hq = row.get("country") if isinstance(row.get("country"), str) else None
+    options = [(sovereign_spread(hq), hq)]
+    economy = CURRENCY_COUNTRY.get(str(row.get("financialCurrency") or "").upper())
+    if economy:
+        options.append((sovereign_spread(economy), economy))
+    spread, where = max(options, key=lambda x: x[0])
+    return spread * EQUITY_TO_DEBT_VOL, where
 
 
 def regatable(app: dict) -> bool:
@@ -205,6 +252,15 @@ def lock(prev: dict | None, sha: str, reappraise: bool) -> dict:
                      "--reappraise: the reveal will record edited_after_reveal.")  # fmt: skip
         out["edited_after_reveal"] = True
     return out
+
+
+def appraised_anchor(prev: dict | None, sha: str, current_end: str) -> str:
+    """The end of the latest period (`PeriodEnd_TTM`) the appraisal was written on, kept through price refreshes so
+    `history.py due` can tell when a newer annual report has arrived (Dec 13, 2026). A new or changed appraisal takes
+    today's; a refresh keeps the stored one, or, for a reveal made before this field existed, its `path.anchor_end`."""
+    if prev and prev.get("appraisal_sha256") == sha:
+        return prev.get("appraised_anchor_end") or (prev.get("path") or {}).get("anchor_end") or current_end
+    return current_end
 
 
 def year10_checks(app: dict, gov: list[str], regate: bool = False) -> tuple[str, list[str], dict]:
@@ -236,9 +292,9 @@ def main() -> None:
     )
     ap.add_argument("--reappraise", action="store_true",
                     help="Accept an appraisal that changed after its reveal; recorded as edited_after_reveal.")  # fmt: skip
-    ap.add_argument("--reason", choices=["research", "new-report", "user"], default="user",
+    ap.add_argument("--reason", choices=["research", "new-report", "signal", "missed-filing", "user"], default="user",
                     help="Why an appraisal is redone after its reveal (with --reappraise): the pipeline's research "
-                         "arrived (`research.py`), a new annual report, or the user's request. Recorded.")  # fmt: skip
+                         "arrived (`research.py`), a new annual report, a watch signal breached, a filing the appraisal missed (`history.py due`: since-record, interim), or the user's request. Recorded.")  # fmt: skip
     ap.add_argument("--regate", action="store_true",
                     help="For an appraisal written before the durability gate whose Year-10 was written as a fail: "
                          "recompute that gate from the same locked figures under today's rule; recorded as regated.")  # fmt: skip
@@ -249,15 +305,18 @@ def main() -> None:
         sys.exit(f"No appraisal at {path}. Write it from the dossier first: the price stays hidden until then.")
     raw = path.read_bytes()
     app = json.loads(raw)
-    bad = returns.validate(app)
-    if bad:
-        sys.exit("Appraisal not usable:\n- " + "\n- ".join(bad))
     sha = hashlib.sha256(raw).hexdigest()
     rev_path = WORK / f"{t}_reveal.json"
     try:
         prev = json.loads(rev_path.read_text(encoding="utf-8")) if rev_path.exists() else None
     except (OSError, ValueError):
         prev = None
+    # A new or changed appraisal meets today's requirements (`validate_new`: since the record, testable signals); a
+    # locked one re-revealed at a new price or re-gated keeps the rules it was written under.
+    is_new = not prev or prev.get("appraisal_sha256") != sha
+    bad = returns.validate_new(app) if is_new else returns.validate(app)
+    if bad:
+        sys.exit("Appraisal not usable:\n- " + "\n- ".join(bad))
     locked = lock(prev, sha, a.reappraise)
     if locked["edited_after_reveal"]:  # the latest reason a re-appraisal was made; kept through refreshes
         changed = bool(prev) and prev.get("appraisal_sha256") != sha
@@ -269,6 +328,11 @@ def main() -> None:
     if rows.empty:
         sys.exit(f"{t} not in data/ranked_{a.set}.parquet")
     row = rows.iloc[0]
+    import dossier  # same folder; the pipeline's findings
+
+    grade, checks = dossier.findings(t)
+    retained = retained_terms(app, row, grade)
+    app = {**app, "retained": retained}  # computed, never written into the locked appraisal (its hash is above)
     stored_price = _num(row["currentPrice"])
     dates = [pd.to_datetime(row.get(c), errors="coerce") for c in ("Price_At", "Fetched_At")]
     stored_at = max((d for d in dates if pd.notna(d)), default=pd.NaT)
@@ -280,9 +344,7 @@ def main() -> None:
     age = (pd.Timestamp.now() - price_at).days if pd.notna(price_at) else None
 
     sp_irr = {k: returns.sp500_irr(sp, k) for k in returns.CASES}
-    from fq.universe import sovereign_spread
-
-    spread = sovereign_spread(row.get("country"))
+    spread, spread_country = country_spread(row)
     target, floor = bar(sp_irr["base"], sp_irr["bear"], spread)
     edge = target - sp_irr["base"]  # the simulated edge is the bar: 4 points plus the spread (or more at the floor)
     res = {}
@@ -327,6 +389,7 @@ def main() -> None:
     lead = gov[0]
     path = {"lens": lead, "anchor_end": str(row.get("PeriodEnd_TTM")),
             "cases": ledger.predicted_path(returns.lens(app, lead), price)}  # fmt: skip
+    anchor = appraised_anchor(prev, sha, path["anchor_end"])
     regated = bool(a.regate and regatable(app))
     y10, y10_warns, y10_detail = year10_checks(app, gov, regate=regated)
     gates = {**app["gates"], "year10": y10}
@@ -351,9 +414,6 @@ def main() -> None:
     multiples = peer_multiples(row, universe) if universe is not None else {"peers": "none", "p_oe": empty, "p_nav": empty}
     jump = price / stored_price - 1 if price_source == "live" and stored_price > 0 else math.nan
     split_suspected = bool(not math.isnan(jump) and abs(jump) > PRICE_JUMP)
-    import dossier  # same folder; the pipeline's findings, to list what is still pending
-
-    grade, checks = dossier.findings(t)
     ranks = {k: _num(row.get(k)) for k in ("Value_Score", "Value_Rank", "Quality_Rank", "Rank")}
     thematic = [f for f in ("Compounder", "Asset_Play", "Cannibal", "Dislocation") if row.get(f) == True]  # noqa: E712
     book_ratios = {k: _num(row.get(k)) for k in ("BV_to_Price", "NAV_to_Price", "Dividend_Yield")}
@@ -371,19 +431,21 @@ def main() -> None:
     out = {"ticker": t, "set": a.set, "revealed_at": datetime.now().isoformat(timespec="seconds"),
            "appraisal_sha256": sha, **locked, "price_usd": price, "price_at": str(price_at),
            "price_jump_pct": None if math.isnan(jump) else round(jump * 100, 1), "split_suspected": split_suspected,
-           "sovereign_spread_pct": spread, "year10": y10_detail, "year10_overridden": bool(y10_warns),
+           "sovereign_spread_pct": spread, "spread_country": spread_country,
+           "spread_basis": f"equity: default spread x {EQUITY_TO_DEBT_VOL:g}", "year10": y10_detail, "year10_overridden": bool(y10_warns),
            "regated": regated, "year10_written": app["gates"].get("year10"),
            "price_source": price_source, "stored_price_usd": stored_price,
            "currency": row.get("currency"), "market_cap_usd_bn": _num(row.get("Market Cap")),
            "owner_yield_pipeline_pct": _num(row.get("Owner_Yield")),
            "epv_per_share_yield_pct": _num(row.get("EPV_Per_Share_Yield")),
            "excess_cash_ps_usd": round(excess_ps, 4),
-           "surplus_cash_ps_usd_used": returns._surplus(app),
+           "surplus_cash_ps_usd_used": returns._surplus(app), "retained_terms": retained,
            "sp500_irr": sp_irr,
            "primary_lens": returns.primary(app), "lenses": res, "company_irr": co_irr, "p_edge": p_edge,
            "p_beat": p_beat, "target_irr": target, "bear_floor_irr": floor, "max_buy_price_usd": p_max,
            "price_to_max": price / p_max if p_max and not math.isnan(p_max) else None,
            "verdict": verdict, "why": why, "pending": todo, "shrunk": shrunk, "path": path,
+           "appraised_anchor_end": anchor,
            "method_version": ledger.method_version(), "pipeline_cross_check": {**cross, **after}}  # fmt: skip
     out["first_reveal"] = ledger.first_reveal(prev, out)
     out = _finite(out)
@@ -415,6 +477,10 @@ def main() -> None:
     if sp_age > SP_STALE_DAYS:
         print(f"** sp500.json is {sp_age} days old: one web search to refresh it is allowed (see SKILL.md) **")
     print(f"Primary lens: {returns.primary(app)} (governing: {', '.join(gov)})")
+    if retained:
+        print(f"Retained cash: owner earnings not paid, not bought back and not needed for growth (g / {retained['roic_pct']:g}% "
+              f"faded ROIC) pile up at {returns.CASH_YIELD_PCT:g}% less {returns.CASH_TAX:.0%} tax; {retained['keep']:.0%} "
+              "of it is added at the exit (earnings lens)")  # fmt: skip
     for name, r in res.items():
         unit = "owner earnings" if name == "earnings" else "NAV"
         sim = r["simulation"]
@@ -445,7 +511,8 @@ def main() -> None:
             print(f"Shrunk for the winner's curse (k {sh['k']:.2f}, noise {sh['sd_irr']:.1f} pts of IRR): "
                   f"base {sh['base_irr']:.2f}%, P(beat by >= {edge:.3g}) {sh['p_edge']:.0%}")  # fmt: skip
     print(f"\nBar: base >= {target:.2f}% (max(S&P base + {MARGIN:g}, {MIN_TARGET:g}) + country spread {spread:.2f}), "
-          f"bear >= {floor:.2f}% (max(S&P bear, {MIN_FLOOR:g}) + spread)")  # fmt: skip
+          f"bear >= {floor:.2f}% (max(S&P bear, {MIN_FLOOR:g}) + spread); spread: {spread_country or 'US'}'s default "
+          f"spread x {EQUITY_TO_DEBT_VOL:g}")  # fmt: skip
     base_rel, bear_rel = sp_irr["base"] + MARGIN, sp_irr["bear"]
     print(f"Binds: base {'S&P base + ' + f'{MARGIN:g}' if base_rel >= MIN_TARGET else f'the {MIN_TARGET:g}% minimum'} "
           f"(S&P base + {MARGIN:g} = {base_rel:.2f}%); bear {'the S&P bear' if bear_rel >= MIN_FLOOR else f'the {MIN_FLOOR:g}% minimum'} "

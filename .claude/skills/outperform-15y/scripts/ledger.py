@@ -230,12 +230,51 @@ def _partial_corr(y, x, controls) -> float:
     return float(np.corrcoef(ry, rx)[0, 1])
 
 
+# What the anonymous sheet shows (Dec 14, 2026): the leak test controls for all of it, since a market prices these too
+# and an appraiser who reads them well will track the price without any leak. Numbers, then categories.
+SHEET_NUMBERS = ("Quality_Score", "ROIC_Norm", "ROIC_Ex_Goodwill", "Incremental_ROIC", "Per_Share_Compounding",
+                 "Revenue_Per_Share_CAGR", "Share_Reduction_Rate", "Owner_Smoothness", "Owner_Trend", "NetDebt_to_EBIT",
+                 "FCF_Conversion", "Gross_Margin_StdDev", "Book_Per_Share_Compounding", "heldPercentInsiders")  # fmt: skip
+SHEET_GROUPS = ("country", "sector")
+MIN_GROUP = 8  # a country or sector with fewer appraisals joins "other"
+
+
+def _design(d, numbers: list[str], groups: list[str]):
+    """Controls as a matrix: numbers with a missing value at the median (plus a missing indicator where any is
+    missing), groups as indicators (small groups pooled)."""
+    import numpy as np
+    import pandas as pd
+
+    cols = []
+    for c in numbers:
+        x = pd.to_numeric(d[c], errors="coerce")
+        if x.notna().sum() < 10:
+            continue
+        cols.append(x.fillna(x.median()).to_numpy(float))
+        if x.isna().any():
+            cols.append(x.isna().to_numpy(float))
+    for g in groups:
+        v = d[g].fillna("unknown").astype(str)
+        if g == "country":
+            v = v.replace({"Hong Kong": "China", "Macau": "China"})
+        counts = v.value_counts()
+        v = v.where(v.map(counts) >= MIN_GROUP, "other")
+        cols += [(v == k).to_numpy(float) for k in sorted(v.unique())[1:]]  # one level left out
+    return np.column_stack(cols) if cols else np.empty((len(d), 0))
+
+
 def leak(only: str | None = None) -> dict:
     """Do the blind numbers track the hidden price? The partial correlation of the base exit multiple, and of the base
-    growth, with log(price / start) at the reveal, holding constant what the dossier shows (moat, Quality score,
-    ROIC, the recorded per-share growth; for the exit also the growth chosen). Near 0: blind. Well above 0: the price
-    (or the fame that goes with it) reaches the numbers, from the model's memory or from the name. `only`:
-    `anonymous` or `named` appraisals (by the appraisal's `anonymous_numbers`)."""
+    growth, with log(price / start) at the reveal, holding constant what the appraiser could see. Near 0: blind. Well
+    above 0: the price (or the fame that goes with it) reaches the numbers.
+
+    Two sets of controls (Dec 14, 2026). `exit`/`growth`: the original four (moat, Quality score, normal ROIC,
+    recorded per-share growth; for the exit also the growth chosen). `exit_full`/`growth_full`: everything the
+    anonymous sheet shows (`SHEET_NUMBERS`, the grades, country and sector): a market prices those too, so a
+    correlation the four leave unexplained is not by itself a leak. `exit_move`/`growth_move`: the named appraisal's
+    move from its anonymous numbers against the price, with the full controls: the anonymous agent never knew the
+    company, so a move that tracks the price is where the name brought it in. `only`: `anonymous` or `named` (by the
+    appraisal's `anonymous_numbers`)."""
     import numpy as np
     import pandas as pd
 
@@ -254,24 +293,49 @@ def leak(only: str | None = None) -> dict:
             continue
         b = a["cases"]["base"]
         src = a["anonymous_numbers"]["cases"]["base"] if anon and only == "anonymous" else b
-        rows.append({"Ticker": t, "lp": math.log(max(e["price_to_start"], 1e-3)), "exit": src["exit_multiple"],
-                     "g": (src["g1_5"] + src["g6_10"] + src["g11_15"]) / 3})  # fmt: skip
+        row = {"Ticker": t, "lp": math.log(max(e["price_to_start"], 1e-3)), "exit": src["exit_multiple"],
+               "g": (src["g1_5"] + src["g6_10"] + src["g11_15"]) / 3}  # fmt: skip
+        ab = (a.get("anonymous_numbers") or {}).get("cases", {}).get("base") if anon else None
+        try:
+            row["exit_move"] = b["exit_multiple"] - ab["exit_multiple"]
+            row["g_move"] = row["g"] - (ab["g1_5"] + ab["g6_10"] + ab["g11_15"]) / 3 if only != "anonymous" else \
+                (b["g1_5"] + b["g6_10"] + b["g11_15"]) / 3 - row["g"]
+        except (KeyError, TypeError):
+            pass
+        rows.append(row)
+    empty = {"exit": math.nan, "growth": math.nan, "exit_full": math.nan, "growth_full": math.nan,
+             "exit_move": math.nan, "growth_move": math.nan, "n_moves": 0}  # fmt: skip
     if len(rows) < 20:
-        return {"n": len(rows), "exit": math.nan, "growth": math.nan}
+        return {"n": len(rows), **empty}
     d = pd.DataFrame(rows)
-    rk = pd.read_parquet(ROOT / "data" / "ranked_benchmark.parquet",
-                         columns=["Ticker", "Quality_Score", "ROIC_Norm", "Per_Share_Compounding"])  # fmt: skip
-    g = pd.read_parquet(ROOT / "data" / "grades.parquet", columns=["Ticker", "Moat"]).drop_duplicates(
+    import pyarrow.parquet as pq
+
+    path = ROOT / "data" / "ranked_benchmark.parquet"
+    have = set(pq.read_schema(path).names)
+    want = ["Ticker", *SHEET_GROUPS, *(c for c in SHEET_NUMBERS if c in have)]
+    rk = pd.read_parquet(path, columns=[c for c in want if c in have])
+    g = pd.read_parquet(ROOT / "data" / "grades.parquet", columns=["Ticker", "Moat", "Management"]).drop_duplicates(
         "Ticker", keep="last"
     )
     d = d.merge(rk, on="Ticker", how="left").merge(g, on="Ticker", how="left")
-    d["Moat"] = d["Moat"].fillna(d["Moat"].median())
+    for c in ("Moat", "Management"):
+        d[c] = d[c].fillna(d[c].median())
     d = d.dropna(subset=["Quality_Score", "ROIC_Norm", "Per_Share_Compounding", "Moat"])
-    base = d[["Quality_Score", "ROIC_Norm", "Per_Share_Compounding", "Moat"]].to_numpy(float)
-    lp = d["lp"].to_numpy(float)
-    return {"n": len(d),
-            "exit": _partial_corr(d["exit"].to_numpy(float), lp, np.column_stack([base, d["g"].to_numpy(float)])),
-            "growth": _partial_corr(d["g"].to_numpy(float), lp, base)}  # fmt: skip
+    four = d[["Quality_Score", "ROIC_Norm", "Per_Share_Compounding", "Moat"]].to_numpy(float)
+    full = _design(d, [c for c in (*SHEET_NUMBERS, "Moat", "Management") if c in d], [c for c in SHEET_GROUPS if c in d])
+    lp, ex, gr = (d[c].to_numpy(float) for c in ("lp", "exit", "g"))
+    out = {"n": len(d),
+           "exit": _partial_corr(ex, lp, np.column_stack([four, gr])), "growth": _partial_corr(gr, lp, four),
+           "exit_full": _partial_corr(ex, lp, np.column_stack([full, gr])), "growth_full": _partial_corr(gr, lp, full),
+           "exit_move": math.nan, "growth_move": math.nan, "n_moves": 0}  # fmt: skip
+    if "exit_move" in d:
+        m = d["exit_move"].notna().to_numpy()
+        if m.sum() >= 20:
+            fm = _design(d[m], [c for c in (*SHEET_NUMBERS, "Moat", "Management") if c in d],
+                         [c for c in SHEET_GROUPS if c in d])  # fmt: skip
+            out |= {"n_moves": int(m.sum()), "exit_move": _partial_corr(d.loc[m, "exit_move"].to_numpy(float), lp[m], fm),
+                    "growth_move": _partial_corr(d.loc[m, "g_move"].to_numpy(float), lp[m], fm)}  # fmt: skip
+    return out
 
 
 # ---- calibration on fundamentals ----

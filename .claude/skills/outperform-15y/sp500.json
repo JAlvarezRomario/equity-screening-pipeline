@@ -8,10 +8,26 @@
   "wht_pct": 15,
   "wht_note": "US withholding a foreign holder bears inside an Irish UCITS S&P 500 fund (treaty rate); 30% statutory if held directly. One yardstick: keep 15 unless the user changes it.",
   "scenarios": {
-    "bear": {"eps_growth_pct": 5.5, "exit_pe": 16},
-    "base": {"eps_growth_pct": 7.0, "exit_pe": 20},
-    "bull": {"eps_growth_pct": 8.0, "exit_pe": 23}
+    "bear": {
+      "g1_5": 4.0,
+      "g6_10": 3.5,
+      "g11_15": 3.0,
+      "roe_faded_pct": 11.0
+    },
+    "base": {
+      "g1_5": 6.5,
+      "g6_10": 6.0,
+      "g11_15": 5.0,
+      "roe_faded_pct": 15.0
+    },
+    "bull": {
+      "g1_5": 8.5,
+      "g6_10": 7.5,
+      "g11_15": 6.0,
+      "roe_faded_pct": 19.0
+    }
   },
   "sources": "REFERENCES/Price-Blind Value Investing Framework.md: Exent/multpl (Nov 25, 2026 close: level, CAPE, P/E, 10Y), J.P. Morgan (dividend yield, Sep 30, 2026); scenarios = that document's bear/base/bull simulation (15Y TSR 4.36% / 7.21% / 9.10% before withholding).",
-  "refresh": "When as_of is more than 3 months old: one web search for the S&P 500 trailing P/E and dividend yield; update level, trailing_pe, dividend_yield_pct, cape, as_of. Leave the scenarios unless the user asks."
+  "refresh": "When as_of is more than 3 months old: one web search for the S&P 500 trailing P/E and dividend yield; update level, trailing_pe, dividend_yield_pct, cape, as_of. Leave the scenarios unless the user asks; the exits follow from them.",
+  "scenarios_note": "Dec 14, 2026 (user's choice: the index on the stocks' rule). EPS growth per share, nominal, buybacks included, fading toward nominal GDP (about 4.5%) plus net buybacks by years 11-15; the year-15 P/E is not given but derived by returns.sp500_exit = implied_exit (r 9%, the same rule the stocks' exits are checked against) on the index's ROE faded from about 20% toward the 10% median: about 12.5x / 17.5x / 24x. The P10-P90 of the 15-year IRR (about 0.7% / 5.0% / 8.6% after 15% withholding) is about 8 points wide, near the spread of 15-year index returns once the starting valuation is known (about half the unconditional 10-11 points). The earlier scenarios (5.5%/7%/8% for all 15 years, exits 16x/20x/23x, from the framework document) gave 4.1% / 7.0% / 8.9%."
 }

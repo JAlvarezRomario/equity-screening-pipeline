@@ -26,11 +26,69 @@ def test_irr_known_bond():
     assert returns.irr(100, [10.0] * 14 + [110.0]) == pytest.approx(10.0, abs=1e-6)
 
 
-def test_sp500_matches_reference_document():
-    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
-    sp["wht_pct"] = 0
+def test_sp500_older_form_matches_reference_document():
+    # the framework document's scenarios: one growth for 15 years and a given exit P/E (the form before Dec 14, 2026)
+    sp = {"trailing_pe": 24.5, "dividend_yield_pct": 1.4, "wht_pct": 0,
+          "scenarios": {"bear": {"eps_growth_pct": 5.5, "exit_pe": 16}, "base": {"eps_growth_pct": 7.0, "exit_pe": 20},
+                        "bull": {"eps_growth_pct": 8.0, "exit_pe": 23}}}  # fmt: skip
     got = [returns.sp500_irr(sp, k) for k in returns.CASES]
     assert got == pytest.approx([4.36, 7.21, 9.10], abs=0.05)
+
+
+def test_sp500_exit_follows_the_stocks_rule():
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    for k in returns.CASES:
+        s = sp["scenarios"][k]
+        case, _ = returns.sp500_case(sp, k)
+        assert "exit_pe" not in s  # derived, never written
+        assert case["exit_multiple"] == pytest.approx(returns.implied_exit({"g11_15": s["g11_15"]}, s["roe_faded_pct"]))
+        assert (case["g1_5"], case["g6_10"], case["g11_15"]) == (s["g1_5"], s["g6_10"], s["g11_15"])
+    irrs = [returns.sp500_irr(sp, k) for k in returns.CASES]
+    assert irrs == sorted(irrs) and irrs[2] - irrs[0] > 6  # about the conditional spread of 15-year index returns
+
+
+def _hoarder(**over):
+    # pays 30%, grows 2%, ROIC 20%: needs 10% of owner earnings, so 60% piles up as cash
+    case = {"g1_5": 2.0, "g6_10": 2.0, "g11_15": 2.0, "payout": 0.3, "buyback": 0.0, "exit_multiple": 11.0}
+    return _app(cases={k: dict(case) for k in returns.CASES}, **over)
+
+
+def test_retained_cash_reaches_the_exit_at_the_share_kept():
+    app = _hoarder()
+    plain = returns.case_irr(app, "base", 10.0)
+    assert returns.case_irr({**app, "retained": None}, "base", 10.0) == plain  # no terms: unchanged
+    assert returns.case_irr({**app, "retained": {"roic_pct": 20.0, "keep": 0.0}}, "base", 10.0) == plain
+    half = returns.case_irr({**app, "retained": {"roic_pct": 20.0, "keep": 0.5}}, "base", 10.0)
+    full = returns.case_irr({**app, "retained": {"roic_pct": 20.0, "keep": 1.0}}, "base", 10.0)
+    assert plain < half < full
+    # the pile is exactly the identity's remainder: 60% of each year's owner earnings, compounding at the cash yield
+    oe, cash, r = 1.0, 0.0, returns.CASH_YIELD_PCT * (1 - returns.CASH_TAX) / 100
+    for _ in range(15):
+        oe *= 1.02
+        cash = cash * (1 + r) + oe * (1 - 0.3 - 0.02 / 0.2)
+    got = returns.flows(app["cases"]["base"], 1.0, retained={"roic_pct": 20.0, "keep": 1.0})
+    assert got[-1] == pytest.approx(0.3 * oe + 11.0 * oe + cash)
+
+
+def test_retained_cash_none_when_growth_or_payout_uses_it_all():
+    app = _hoarder()
+    c = {**app["cases"]["base"], "payout": 0.9}  # 90% paid + 10% needed: nothing left
+    assert returns.retained_share(c, 2.0, 20.0) == 0.0
+    assert returns.retained_share({**c, "payout": 0.3}, 20.0, 20.0) == 0.0  # growth needs it all
+
+
+def test_folded_buybacks_are_not_counted_twice():
+    # a case without `buyback` folded it into g; the record's spend is then not retained cash
+    c = {"g1_5": 2.0, "g6_10": 2.0, "g11_15": 2.0, "payout": 0.3, "exit_multiple": 11.0}
+    assert returns.retained_share(c, 2.0, 20.0, buyback_record=0.4) == pytest.approx(0.2)
+    assert returns.retained_share({**c, "buyback": 0.1}, 2.0, 20.0, buyback_record=0.4) == pytest.approx(0.5)
+
+
+def test_nav_lens_never_carries_retained_cash():
+    app = {**_app(), "retained": {"roic_pct": 20.0, "keep": 0.5},
+           "nav": {"nav_ps0_usd": 10.0, "cases": {k: {"g1_5": 5, "g6_10": 5, "g11_15": 5, "payout": 0.02,
+                                                      "exit_multiple": 1.0} for k in returns.CASES}}}  # fmt: skip
+    assert returns.lens(app, "nav")["retained"] is None
 
 
 def test_fx_drift_and_withholding_signs():
@@ -283,3 +341,13 @@ def test_anonymous_drift_lines():
     lines = returns.anonymous_drift(app)
     assert any("exit 10 -> 15x" in x for x in lines) and any("start index 100 -> 100" in x for x in lines)
     assert returns.anonymous_drift(_app()) == []
+
+
+def test_growth_written_as_fractions_is_refused():
+    slip = {"g1_5": 0.05, "g6_10": 0.04, "g11_15": 0.03, "payout": 0.5, "exit_multiple": 12.0}
+    bad = returns.validate(_app(cases={k: dict(slip) for k in returns.CASES}))
+    assert any("fractions" in b for b in bad)
+    flat = {**slip, "g1_5": 0.0, "g6_10": 0.0, "g11_15": 0.0}
+    assert not returns.validate(_app(cases={k: dict(flat) for k in returns.CASES}))  # a flat business is fine
+    slow = {**slip, "g1_5": 0.5, "g6_10": 0.5, "g11_15": 0.5}
+    assert not returns.validate(_app(cases={k: dict(slow) for k in returns.CASES}))  # half a percent is a judgement

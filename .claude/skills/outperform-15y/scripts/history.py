@@ -12,6 +12,13 @@ Commands (run from project root):
         fail written before the durability gate: that gate is recomputed from the same locked figures. A name
         re-gated before is always re-revealed with --regate, so a refresh keeps it re-gated.
 
+    uv run python .claude/skills/outperform-15y/scripts/history.py due
+        Read-only: the names the re-appraisal policy (SKILL.md, "Re-price or re-appraise") says need work, with
+        the reason (new-report, overdue, method, since-record, interim) and each name's watch signals.
+
+    uv run python .claude/skills/outperform-15y/scripts/history.py checked T --period YYYY-MM-DD --note "..."
+        Record a check between reports (since-record, interim) that found nothing breaking; it clears the due entry.
+
     uv run python .claude/skills/outperform-15y/scripts/history.py report --batch T1 T2 ...
         Print the combined ranked markdown table: all tickers from the new batch PLUS all prior
         OUTPERFORM CANDIDATEs (and any prior WATCH promoted to OUTPERFORM CANDIDATE on live price).
@@ -29,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -45,6 +53,7 @@ SUMMARY_MD = ANALYSES / "summary.md"
 OUTPERFORM_MD = ANALYSES / "outperform_candidates.md"
 REVEAL_SCRIPT = Path(__file__).resolve().parent / "reveal.py"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clock  # noqa: E402
 import ledger  # noqa: E402
 
 
@@ -151,13 +160,13 @@ def sync() -> list[dict]:
         orig_verdict = prev.get("original_verdict") or rev.get("original_verdict") or rev.get("verdict")
         analysed_at = prev.get("analysed_at") or written_at[:10] or str(rev.get("revealed_at") or "")[:10]
         pending_list = rev.get("pending") or []
+        if isinstance(pending_list, list):
+            # The AI value passes (`fq value`) left the pipeline on Dec 13, 2026: nothing can fill them.
+            pending_list = [p for p in pending_list if "fq value" not in str(p)]
         pending_str = "; ".join(pending_list) if isinstance(pending_list, list) and pending_list else "none"
 
         rows.append(
             {
-        if isinstance(pending_list, list):
-            # The AI value passes (`fq value`) left the pipeline on Dec 13, 2026: nothing can fill them.
-            pending_list = [p for p in pending_list if "fq value" not in str(p)]
                 "ticker": t,
                 "name": names.get(t, prev.get("name", t)),
                 "analysed_at": analysed_at,
@@ -411,8 +420,15 @@ def _format_candidate_card(
     if risks:
         out.append("- **Main risks:**")
         out.extend(f"  - {item}" for item in risks)
+    since = app.get("since_record")
+    if isinstance(since, dict):
+        out.append(f"- **Since the record (to {since.get('latest_period')}):** results: {since.get('results')}; "
+                   f"dividend declared: {since.get('dividend_declared')}; capital actions: {since.get('capital_actions')}")  # fmt: skip
+    last = (load_checks().get(t) or [None])[-1]
+    if last:
+        out.append(f"- **Last check between reports:** to {last['period']} ({last['checked_at']}): {last['note']}")
     if signals:
-        out.append("- **What would break it (re-check each annual report):**")
+        out.append("- **What would break it (re-check each report, annual and interim):**")
         out.extend(f"  - {item}" for item in signals)
     out.append(f"- **Pending:** {r['pending']}")
     out.append(f"- **Full memo:** [{memo}]({memo})\n")
@@ -505,7 +521,7 @@ def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation:
     """One line per name: who it is, what it pays a foreign holder, and how much room the verdict has (headroom to the
     maximum buy price, the bear case over its floor, the base IRR on a lower exit). The thesis is on the card."""
     hdr = ("| Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap "
-           "| Div. yield | WHT (HQ) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar "
+           "| Div. yield (trailing 12m) | WHT (HQ) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar "
            "| P(≥bar), shrunk |")  # fmt: skip
     lines = [hdr, "|" + "---|" * 14]
     for r in rows:
@@ -555,12 +571,43 @@ def _headline(chosen: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+CONCENTRATION_MAX = 35.0  # %, the share of the candidates one country group may hold before it is flagged (portfolio-6y's cap)
+
+
+def _concentration(chosen: list[dict], facts: dict[str, dict]) -> str:
+    """One line on where the OUTPERFORM CANDIDATEs come from (Dec 14, 2026): a country group (China and Hong Kong as
+    one) holding more than `CONCENTRATION_MAX`% of them is flagged. The winner's-curse shrinkage treats each name's
+    error as its own; a misjudged country is shared by every name in it, so the candidates' count overstates how many
+    independent chances they are."""
+    oc = [r for r in chosen if r["verdict"] == "OUTPERFORM CANDIDATE"]
+    if not oc:
+        return ""
+    groups: dict[str, int] = {}
+    for r in oc:
+        c = (facts.get(r["ticker"]) or {}).get("country") or "unknown"
+        c = "China / Hong Kong" if c in ("China", "Hong Kong", "Macau") else c
+        groups[c] = groups.get(c, 0) + 1
+    shown = ", ".join(f"{k} {v}" for k, v in sorted(groups.items(), key=lambda x: -x[1]))
+    over = [k for k, v in groups.items() if v / len(oc) * 100 > CONCENTRATION_MAX and k != "unknown"]
+    flag = (f" **{', '.join(over)} hold{'s' if len(over) == 1 else ''} more than {CONCENTRATION_MAX:g}% of them: an error "
+            "in judging that country is shared by all of them, so they are fewer independent chances than they look.**"
+            if over else "")  # fmt: skip
+    return f"- **Where:** {shown}.{flag}\n"
+
+
+REAPPRAISE_LABELS = {
+    "research": "re-appraised on the pipeline's new research",
+    "new-report": "re-appraised on new report",
+    "signal": "re-appraised on a breached watch signal",
+    "missed-filing": "re-appraised on a filing the appraisal missed",
+}
+
+
 def _record_label(r: dict) -> str:
     """How the verdict was reached: on the first blind appraisal, or after an edit or a re-gate."""
     if r.get("edited_after_reveal"):
-        if r.get("reappraise_reason") == "research":
-            return "re-appraised on the pipeline's new research"
-        return "edited after reveal"
+        label = REAPPRAISE_LABELS.get(r.get("reappraise_reason"))
+        return label or "edited after reveal"
     if r.get("regated"):
         return "re-gated"
     return "first appraisal"
@@ -592,6 +639,9 @@ def _write_outperform_md(rows: list[dict]) -> None:
     ]
     if chosen:
         parts.append(_headline(chosen))
+        line = _concentration(chosen, facts)
+        if line:
+            parts.append(line)
     parts.append("## Summary")
     if chosen:
         parts.append(_fmt_overview_table(chosen, facts, incorporation))
@@ -640,6 +690,8 @@ def refresh(exclude: set[str], set_name: str | None = None, regate: bool = False
             cwd=ROOT,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},  # a name like Kęty (KTY.WA) failed on the console's code page
         )
         if proc.returncode != 0:
             print(f"WARN: refresh failed for {t}: {proc.stderr.strip()}", file=sys.stderr)
@@ -654,6 +706,126 @@ def refresh(exclude: set[str], set_name: str | None = None, regate: bool = False
     return flips
 
 
+DUE_WATCH_RATIO = 1.5  # a WATCH at most this far above its maximum buy price is re-appraised on a new report
+OVERDUE_DAYS = 456  # about 15 months after the appraised period: an annual report should have arrived
+
+
+CHECKS_JSON = WORK / "interim_checks.json"  # checks between reports that found nothing breaking (`history.py checked`)
+
+
+def load_checks() -> dict[str, list[dict]]:
+    """Ticker -> the checks between reports recorded with `history.py checked`, oldest first."""
+    try:
+        return json.loads(CHECKS_JSON.read_text(encoding="utf-8")) if CHECKS_JSON.exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def record_check(ticker: str, period: str, note: str, today=None) -> dict:
+    """Record that `ticker`'s filings up to `period` were read against its watch signals and the materiality rule and
+    nothing broke (a break is a re-appraisal instead, `reveal.py --reappraise --reason signal|missed-filing`)."""
+    period_ts = pd.to_datetime(period, errors="raise")
+    when = pd.Timestamp(today) if today is not None else pd.Timestamp.today()
+    entry = {"period": f"{period_ts:%Y-%m-%d}", "checked_at": f"{when:%Y-%m-%d}", "note": note.strip()}
+    if not entry["note"]:
+        raise ValueError("a check needs a note: what was read and why no signal broke")
+    checks = load_checks()
+    checks.setdefault(ticker.upper(), []).append(entry)
+    CHECKS_JSON.write_text(json.dumps(checks, indent=1, ensure_ascii=False), encoding="utf-8")
+    return entry
+
+
+def _check_clears(checks: list[dict], written_at) -> tuple[bool, pd.Timestamp]:
+    """Whether a check was recorded after the appraisal was written, and the newest period any check read."""
+    written = pd.to_datetime(str(written_at or "")[:10], errors="coerce")
+    after = any(pd.notna(written) and pd.to_datetime(c.get("checked_at"), errors="coerce") >= written for c in checks)
+    periods = [pd.to_datetime(c.get("period"), errors="coerce") for c in checks]
+    periods = [p for p in periods if pd.notna(p)]
+    return after, (max(periods) if periods else pd.NaT)
+
+
+def due_reasons(
+    rev: dict,
+    y0_end,
+    today=None,
+    version: str | None = None,
+    app: dict | None = None,
+    held: dict | None = None,
+    checks: list[dict] | None = None,
+) -> list[str]:
+    """Why a revealed name needs work under the re-appraisal policy (Dec 13, 2026); empty when none. A price move is
+    never a reason. Only an OUTPERFORM CANDIDATE, or a WATCH whose price is at most `DUE_WATCH_RATIO` times its maximum
+    buy price, is due:
+    - `new-report`: the stored annual report (`PeriodEnd_Y0`) ends after the period the appraisal was written on
+      (`appraised_anchor_end`, else `path.anchor_end`): re-appraise (`reveal.py --reappraise --reason new-report`);
+    - `overdue`: no such report though the appraised period ended more than `OVERDUE_DAYS` ago: fetch it first;
+    - `method`: revealed under another method version: `refresh` re-reveals the locked figures under the current one;
+    - `since-record` (Dec 14, 2026): an OUTPERFORM CANDIDATE whose appraisal has no `since_record` (written before step
+      1c) and no check recorded since: search what was reported and done after its period, once (a WATCH gets it at its
+      next re-appraisal);
+    - `interim`: by the report clock (`clock.py`), a period after the newest one read (the appraisal's
+      `since_record.latest_period`, its `appraised_anchor_end`, or the newest period a check read) has probably been
+      published: read it against the watch signals and the materiality rule.
+    Either of the last two ends in a re-appraisal when something breaks, else in `history.py checked`."""
+    verdict = rev.get("verdict")
+    ratio = rev.get("price_to_max")
+    near = verdict == "WATCH" and isinstance(ratio, (int, float)) and ratio <= DUE_WATCH_RATIO
+    if verdict != "OUTPERFORM CANDIDATE" and not near:
+        return []
+    today = pd.Timestamp(today) if today is not None else pd.Timestamp.today().normalize()
+    anchor = pd.to_datetime(rev.get("appraised_anchor_end") or (rev.get("path") or {}).get("anchor_end"),
+                            errors="coerce")  # fmt: skip
+    y0 = pd.to_datetime(y0_end, errors="coerce")
+    out = []
+    if pd.notna(anchor) and pd.notna(y0) and y0 > anchor:
+        out.append("new-report")
+    elif pd.notna(anchor) and (today - anchor).days > OVERDUE_DAYS:
+        out.append("overdue")
+    if version and rev.get("method_version") and rev.get("method_version") != version:
+        out.append("method")
+    if app is not None:
+        cleared, checked_to = _check_clears(checks or [], app.get("written_at"))
+        since = app.get("since_record") if isinstance(app.get("since_record"), dict) else None
+        if since is None and not cleared and verdict == "OUTPERFORM CANDIDATE":  # a WATCH gets it at its re-appraisal
+            out.append("since-record")
+        read = [pd.to_datetime((since or {}).get("latest_period"), errors="coerce"), anchor, checked_to]
+        read = [d for d in read if pd.notna(d)]
+        if read and pd.notna(clock.probably_out(max(read), clock.cadence_months(held or {}), today)):
+            out.append("interim")
+    return out
+
+
+PERIOD_COLS = ["PeriodEnd_Y0", "PeriodEnd_TTM", "PeriodEnd_Q0", "PeriodEnd_Q1"]
+
+
+def _period_rows() -> dict[tuple[str, str], dict]:
+    """(set, ticker) -> the stored period ends (`PERIOD_COLS`), from every ranked set on disk."""
+    out = {}
+    for set_name in ("test", "portfolio", "custom", "benchmark"):
+        path = ROOT / "data" / f"ranked_{set_name}.parquet"
+        if path.exists():
+            df = pd.read_parquet(path, columns=["Ticker", *PERIOD_COLS]).drop_duplicates("Ticker", keep="last")
+            out.update({(set_name, r["Ticker"]): r for r in df.to_dict("records")})
+    return out
+
+
+def due() -> list[tuple[str, str, list[str], list[str]]]:
+    """Every revealed name that needs work: (ticker, verdict, reasons, watch signals). Reads only."""
+    held, version, out, checks = _period_rows(), ledger.method_version(), [], load_checks()
+    for p in sorted(WORK.glob("*_reveal.json")):
+        try:
+            rev = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        t = rev.get("ticker")
+        row = held.get((rev.get("set") or "benchmark", t)) or {}
+        reasons = due_reasons(rev, row.get("PeriodEnd_Y0"), version=version, app=_appraisal(t), held=row,
+                              checks=checks.get(str(t).upper()))  # fmt: skip
+        if reasons:
+            out.append((t, rev.get("verdict"), reasons, _appraisal(t).get("watch_signals") or []))
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Persistent history & price-only refresh for outperform-15y.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -665,6 +837,13 @@ def main() -> None:
     p_ref.add_argument("--set", default=None, help="Override every ticker's own set (default: each appraisal's set)")
     p_ref.add_argument("--regate", action="store_true",
                        help="Also re-reveal REJECTs held back only by a Year-10 fail written under the old 1.5x rule")  # fmt: skip
+
+    sub.add_parser("due", help="Names due a re-appraisal (new report), a fetch (overdue), a refresh (method) or a "
+                              "check between reports (since-record, interim)")  # fmt: skip
+    p_chk = sub.add_parser("checked", help="Record a check between reports that found nothing breaking")
+    p_chk.add_argument("ticker")
+    p_chk.add_argument("--period", required=True, help="The newest period read (YYYY-MM-DD)")
+    p_chk.add_argument("--note", required=True, help="What was read, and why no watch signal or materiality rule broke")
 
     p_rep = sub.add_parser("report", help="Print combined table: new batch + prior OUTPERFORM CANDIDATEs")
     p_rep.add_argument("--batch", nargs="+", required=True, help="Tickers in the newly analysed batch")
@@ -682,12 +861,26 @@ def main() -> None:
         w = sum(1 for r in rows if r["verdict"] == "WATCH")
         rj = sum(1 for r in rows if r["verdict"] == "REJECT")
         print(f"Synced {len(rows)} tickers -> {HISTORY_JSON} ({oc} OUTPERFORM CANDIDATE, {w} WATCH, {rj} REJECT)")
+        incorp = _load_incorporation()
+        missing = [r["ticker"] for r in _candidate_slots(rows) if r["ticker"].upper() not in incorp]
+        if missing:
+            print(f"Not in incorporation.txt (add from the annual report or HKEXnews): {' '.join(missing)}")
     elif args.cmd == "refresh":
         flips = refresh(set(args.exclude), set_name=args.set, regate=args.regate)
         print(f"Refreshed prior OUTPERFORM CANDIDATE + WATCH tickers. Verdict flips: {len(flips)}")
         for t, old_v, new_v, split in flips:
             note = " (SPLIT SUSPECTED: live price far from the stored one; check per-share figures before acting)"
             print(f"  FLIP: {t}: {old_v} -> {new_v}{note if split else ''}")
+    elif args.cmd == "due":
+        rows = due()
+        print(f"{len(rows)} names due (OUTPERFORM CANDIDATE, or WATCH at price / max buy <= {DUE_WATCH_RATIO:g}):")
+        for t, verdict, reasons, signals in rows:
+            print(f"  {t} ({verdict}): {', '.join(reasons)}")
+            for s_ in signals:
+                print(f"      watch: {s_}")
+    elif args.cmd == "checked":
+        e = record_check(args.ticker, args.period, args.note)
+        print(f"{args.ticker.upper()}: checked to {e['period']} on {e['checked_at']} -> {CHECKS_JSON}")
     elif args.cmd == "report":
         rows = sync()
         batch_set = set(args.batch)
@@ -720,11 +913,16 @@ def main() -> None:
         )
     elif args.cmd == "leak":
         out = ledger.leak(args.only)
-        print(f"Blind numbers against the hidden price (n {out['n']}, {args.only or 'all'} appraisals): partial "
-              f"correlation of the base exit multiple with log(price / start) {out['exit']:+.2f}; of the base growth "
-              f"{out['growth']:+.2f}. Controls: moat, Quality score, normal ROIC, recorded per-share growth (and, for "
-              "the exit, the growth chosen). Near 0 is blind; above about 0.2 the price, or the fame that goes with "
-              "it, reaches the numbers.")  # fmt: skip
+        print(f"Blind numbers against the hidden price (n {out['n']}, {args.only or 'all'} appraisals), partial "
+              "correlation with log(price / start):\n"
+              f"- four controls (moat, Quality score, normal ROIC, recorded per-share growth): exit {out['exit']:+.2f}, "
+              f"growth {out['growth']:+.2f}\n"
+              f"- everything the anonymous sheet shows (its figures, grades, country, sector): exit "
+              f"{out['exit_full']:+.2f}, growth {out['growth_full']:+.2f}\n"
+              f"- the named appraisal's moves from its anonymous numbers (n {out['n_moves']}): exit "
+              f"{out['exit_move']:+.2f}, growth {out['growth_move']:+.2f}\n"
+              "Near 0 is blind. A market prices what the sheet shows, so the first line overstates the leak; the last "
+              "line is the leak the name brings in, since the anonymous agent never knew the company.")  # fmt: skip
     elif args.cmd == "calibrate":
         out = ledger.calibrate()
         if not out["n"]:

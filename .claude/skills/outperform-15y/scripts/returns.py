@@ -29,6 +29,16 @@ draws it, as a jump at a uniform year; the bear, base and bull cases stay condit
 
 Exit (Dec 13, 2026): `check` prints the price / owner earnings that each case's years 11-15 justify (`implied_exit`)
 and warns when the exit chosen is well above it. A warning, like the funding check; the engine is unchanged.
+
+Retained cash (Dec 14, 2026): owner earnings neither paid out, nor spent on buybacks, nor needed for the case's growth
+(g / ROIC of it) used to vanish. The identity OE = dividends + buybacks + reinvestment + change in cash now holds: with
+`retained` (`{"roic_pct", "keep"}`, set by the reveal from the record's faded ROIC and the management grade, never
+written by the appraiser) the rest piles up as cash at `CASH_YIELD_PCT` after `CASH_TAX`, and `keep` of it is added to
+the exit, the haircut surplus cash takes (`intrinsic.SURPLUS_COUNTED` with management >= 3.5, none below it, none for
+NAV models and lenders, whose retained earnings are inside NAV). Without `retained` nothing changes.
+
+The index (Dec 14, 2026): its scenarios give growth per period and a faded ROE, and its exit P/E comes from the same
+`implied_exit` the stocks' exits are checked against, so the two sides are valued on one rule (`sp500.json`).
 """
 
 from __future__ import annotations
@@ -36,7 +46,9 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import sys
+from datetime import date
 from pathlib import Path
 
 YEARS = 15
@@ -70,6 +82,10 @@ EXIT_RATE = 9.0
 ROIC_MEDIAN = 10.0
 ROIC_FADE = 0.5  # share of the spread over the median kept by year 15
 EXIT_TOL = 1.25  # an exit this far above the implied multiple needs a named reason
+# Retained cash (Dec 14, 2026): what idle cash earns, nominal, in the statements' money (the FX drift applies), and the
+# company's tax on it. 3% is about a long-run short rate; the share counted at the exit (`keep`) comes from the reveal.
+CASH_YIELD_PCT = 3.0
+CASH_TAX = 0.25
 
 
 def growth_path(case: dict) -> list[float]:
@@ -84,21 +100,54 @@ def multiple_path(entry: float, exit_multiple: float, years: int = YEARS) -> lis
     return [entry * (exit_multiple / entry) ** (t / years) for t in range(1, years + 1)]
 
 
+def retained_share(case: dict, g_next: float, roic_pct: float, buyback_record: float = 0.0) -> float:
+    """The share of a year's owner earnings that is neither paid out, nor spent on buybacks, nor needed to fund next
+    year's growth (`g_next` / ROIC): it piles up as cash. 0 when the growth needs all of it or more. A case without a
+    `buyback` field folded its buybacks into `g`; their cash is then the record's spend (`buyback_record`), so it is not
+    counted twice, once as growth and again as cash."""
+    need = max(g_next, 0.0) / roic_pct if roic_pct > 0 else 1.0
+    spent = case["buyback"] if _is_num(case.get("buyback")) else buyback_record
+    return max(0.0, 1.0 - case["payout"] - spent - need)
+
+
+def retained_terms(retained: dict | None) -> tuple[float, float, float]:
+    """(ROIC %, share kept at the exit, the record's buyback share) from the reveal's `retained`; (nan, 0, 0) when
+    absent or unusable."""
+    if not isinstance(retained, dict):
+        return math.nan, 0.0, 0.0
+    roic, keep, bb = retained.get("roic_pct"), retained.get("keep"), retained.get("buyback_record")
+    if not (_is_num(roic) and roic > 0 and _is_num(keep) and keep > 0):
+        return math.nan, 0.0, 0.0
+    return float(roic), min(float(keep), 1.0), max(0.0, float(bb)) if _is_num(bb) else 0.0
+
+
 def flows(
-    case: dict, oe_ps0: float, fx_drift_pct: float = 0.0, wht_pct: float = 0.0, price0: float | None = None
+    case: dict,
+    oe_ps0: float,
+    fx_drift_pct: float = 0.0,
+    wht_pct: float = 0.0,
+    price0: float | None = None,
+    retained: dict | None = None,
 ) -> list[float]:
-    """Cash per share received in years 1..15 (USD), the exit in year 15 included. With `buyback` in the case and the
-    price paid (`price0`), each year retires `buyback` / that year's multiple of the shares; owner earnings per
-    remaining share rise by as much."""
-    oe, shares, out = oe_ps0, 1.0, []
+    """Cash per share received in years 1..15 (USD), the exit in year 15 included. With `buyback` in the
+    case and the price paid (`price0`), each year retires `buyback` / that year's multiple of the shares; owner earnings
+    per remaining share rise by as much. With `retained` (see the module's docstring), the owner earnings not paid,
+    not bought back and not needed for growth pile up as cash, and `keep` of it is added to the exit."""
+    oe, shares, out, cash = oe_ps0, 1.0, [], 0.0
     b = case.get("buyback") or 0.0
     path = multiple_path(price0 / oe_ps0, case["exit_multiple"]) if b > 0 and price0 and oe_ps0 > 0 else None
-    for t, g in enumerate(growth_path(case)):
+    roic, keep, bb_record = retained_terms(retained)
+    gs = growth_path(case)
+    cash_rate = CASH_YIELD_PCT * (1 - CASH_TAX) / 100
+    for t, g in enumerate(gs):
         oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)  # per original share, before buybacks
         out.append(case["payout"] * oe / shares * (1 - wht_pct / 100))
+        if keep > 0:  # cash per original share, in dollars: last year's pile earns its yield, this year's adds
+            g_next = gs[t + 1] if t + 1 < len(gs) else g
+            cash = cash * (1 + cash_rate) * (1 + fx_drift_pct / 100) + oe * retained_share(case, g_next, roic, bb_record)
         if path:
             shares *= 1 - min(b / path[t], MAX_RETIRE)
-    out[-1] += case["exit_multiple"] * oe / shares
+    out[-1] += case["exit_multiple"] * oe / shares + keep * cash / shares
     return out
 
 
@@ -151,7 +200,8 @@ def case_irr(app: dict, name: str, price_usd: float) -> float:
     case = app["cases"][name]
     oe0 = case.get("oe_ps0_usd", app["oe_ps0_usd"])
     paid = effective_price(app, price_usd)
-    return irr(paid, flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), paid))
+    return irr(paid, flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), paid,
+                           app.get("retained")))
 
 
 def required_roiic(case: dict) -> float:
@@ -257,12 +307,21 @@ def year10_gate(app: dict, us_inflation_pct: float) -> tuple[str, dict[str, floa
     return "fail", m
 
 
+def sp500_exit(s: dict) -> float:
+    """The index's year-15 P/E in a scenario: `exit_pe` when given (the older form), else the multiple its own years
+    11-15 justify on its faded ROE (`implied_exit`, the rule the stocks' exits are checked against; Dec 14, 2026)."""
+    if _is_num(s.get("exit_pe")):
+        return float(s["exit_pe"])
+    return implied_exit({"g11_15": s["g11_15"]}, s["roe_faded_pct"])
+
+
 def sp500_case(sp: dict, name: str) -> tuple[dict, float]:
-    """The index scenario as an engine case and its price (1 unit, earnings 1 / P/E)."""
+    """The index scenario as an engine case and its price (1 unit, earnings 1 / P/E). Growth per period (`g1_5`,
+    `g6_10`, `g11_15`), or one `eps_growth_pct` for all fifteen years (the older form)."""
     s = sp["scenarios"][name]
     pe, dy = sp["trailing_pe"], sp["dividend_yield_pct"] / 100
-    case = {"g1_5": s["eps_growth_pct"], "g6_10": s["eps_growth_pct"], "g11_15": s["eps_growth_pct"],
-            "payout": dy * pe, "exit_multiple": s["exit_pe"]}  # fmt: skip
+    g = {k: s.get(k, s.get("eps_growth_pct")) for k in ("g1_5", "g6_10", "g11_15")}
+    case = {**g, "payout": dy * pe, "exit_multiple": sp500_exit(s)}
     return case, 1.0 / pe
 
 
@@ -318,7 +377,7 @@ def simulate(
         idx = {k: _draw(*(sp_cases[x][0][k] for x in CASES), z2) for k in CASE_KEYS}
         idx["exit_multiple"] = max(idx["exit_multiple"], 1.0)
         fx = drift + drift_sd * rng.gauss(0, 1) if drift_sd > 0 else drift
-        cash = flows(stock, oe0, fx, app.get("wht_pct", 0.0), paid)
+        cash = flows(stock, oe0, fx, app.get("wht_pct", 0.0), paid, app.get("retained"))
         if p_ruin > 0 and rng.random() < p_ruin:
             year = rng.randrange(YEARS)
             stock_cash = cash[:year] + [recovered]
@@ -395,7 +454,8 @@ def lens(app: dict, name: str) -> dict | None:
         return None
     cases = {k: {**v, **({"oe_ps0_usd": v["nav_ps0_usd"]} if "nav_ps0_usd" in v else {})}
              for k, v in (nav.get("cases") or {}).items()}  # fmt: skip
-    return {**app, "oe_ps0_usd": nav.get("nav_ps0_usd"), "cases": cases, "surplus_cash_ps_usd": 0.0}
+    return {**app, "oe_ps0_usd": nav.get("nav_ps0_usd"), "cases": cases, "surplus_cash_ps_usd": 0.0,
+            "retained": None}  # retained earnings are inside NAV already
 
 
 def primary(app: dict) -> str:
@@ -418,6 +478,9 @@ GROWTH_MIN = -100.0
 WHT_RANGE = (0.0, 60.0)
 FX_DRIFT_MAX = 10.0  # |% a year|
 FX_SD_MAX = 6.0
+# Growth in percent (Dec 14, 2026: a test-retest agent wrote 0.05 for 5%). Every rate of every case below this, and
+# not all zero, is a unit slip, not a judgement.
+FRACTION_GROWTH = 0.2
 
 
 def _validate_lens(view: dict | None, name: str, start: str) -> list[str]:
@@ -445,6 +508,11 @@ def _validate_lens(view: dict | None, name: str, start: str) -> list[str]:
                 bad.append(f"{name} {c}: buyback must be a fraction in 0..1 (share of owner earnings)")
             elif "payout" not in missing and case["payout"] + bb > PAYOUT_MAX[name]:
                 bad.append(f"{name} {c}: payout + buyback above {PAYOUT_MAX[name]}")
+    gs = [case[k] for c in CASES for case in [(view.get("cases") or {}).get(c) or {}]
+          for k in ("g1_5", "g6_10", "g11_15") if _is_num(case.get(k))]  # fmt: skip
+    if gs and any(gs) and max(abs(g) for g in gs) < FRACTION_GROWTH:
+        bad.append(f"{name}: every growth rate is below {FRACTION_GROWTH:g}% a year: written as fractions (0.05 for 5%)? "
+                   "Growth is in percent")  # fmt: skip
     v = view.get("oe_ps0_usd")
     if not _is_num(v) or v <= 0:
         bad.append(f"{start} must be a number above zero (a loss-maker has nothing to compound)")
@@ -487,9 +555,59 @@ def validate(app: dict) -> list[str]:
     return bad
 
 
+# Since the record (Dec 14, 2026): what the company reported and did after the newest period the pipeline holds. Want
+# Want's half-year (profit -40%, no interim dividend) and ANTA's EUR 1.5bn PUMA stake were both public and both missed,
+# because nothing asked for them. Required of every new appraisal; locked ones re-reveal without it.
+SINCE_RECORD_KEYS = ("latest_period", "source", "results", "dividend_declared", "capital_actions", "effect")
+# A watch signal is a test for the next report: a figure and a direction that breaks it, or an event that does.
+SIGNAL_DIRECTION = re.compile(
+    r"(<|>|≤|≥|\b(below|above|under|over|less than|more than|falls?|rises?|drops?|exceeds?)\b)", re.IGNORECASE
+)
+SIGNAL_EVENT = re.compile(r"\b(cut|cuts|skipped|suspended|halved|omitted|negative|impairment|write-?off)\b", re.IGNORECASE)
+
+
+def vague_signals(signals) -> list[str]:
+    """The watch signals that are not testable: neither a figure with a direction (`margin below 18%`) nor an event
+    (`dividend skipped`)."""
+    out = []
+    for sig in signals or []:
+        text = str(sig)
+        if not ((re.search(r"\d", text) and SIGNAL_DIRECTION.search(text)) or SIGNAL_EVENT.search(text)):
+            out.append(text)
+    return out
+
+
+def _is_date(v) -> bool:
+    try:
+        date.fromisoformat(str(v).strip()[:10])
+        return True
+    except ValueError:
+        return False
+
+
+def validate_new(app: dict) -> list[str]:
+    """`validate`, plus what a new appraisal must carry (Dec 14, 2026): the since-the-record findings, and watch
+    signals that can be tested. Used by `check` and by a first reveal or `--reappraise`; never by a price refresh or
+    a re-gate of a locked appraisal, which keep the rules they were written under."""
+    bad = validate(app)
+    since = app.get("since_record")
+    if not isinstance(since, dict):
+        bad.append("since_record missing (SKILL.md step 1c): " + ", ".join(SINCE_RECORD_KEYS))
+    else:
+        bad += [f"since_record: {k} empty" for k in SINCE_RECORD_KEYS if not str(since.get(k) or "").strip()]
+        if str(since.get("latest_period") or "").strip() and not _is_date(since["latest_period"]):
+            bad.append("since_record: latest_period must be a date (YYYY-MM-DD), the newest period read")
+    signals = app.get("watch_signals")
+    if not signals:
+        bad.append("watch_signals missing (2-4 testable signals)")
+    bad += [f"watch signal not testable (needs a figure and a direction such as below/above): {s!r}"
+            for s in vague_signals(signals)]  # fmt: skip
+    return bad
+
+
 def _check(path: str) -> None:
     app = json.loads(Path(path).read_text(encoding="utf-8"))
-    bad = validate(app)
+    bad = validate_new(app)
     if bad:
         print("Appraisal not usable:\n- " + "\n- ".join(bad))
         sys.exit(1)
@@ -593,7 +711,9 @@ def _record(app: dict) -> dict[str, float]:
 def _sp(path: str) -> None:
     sp = json.loads(Path(path).read_text(encoding="utf-8"))
     for name in CASES:
-        print(f"  S&P 500 {name:4}: {sp500_irr(sp, name):.2f}% a year (withholding {sp.get('wht_pct', 0):g}%)")
+        c, _ = sp500_case(sp, name)
+        print(f"  S&P 500 {name:4}: {sp500_irr(sp, name):.2f}% a year (withholding {sp.get('wht_pct', 0):g}%); "
+              f"EPS growth {c['g1_5']:g} / {c['g6_10']:g} / {c['g11_15']:g}%, exit P/E {c['exit_multiple']:.1f}")
 
 
 if __name__ == "__main__":

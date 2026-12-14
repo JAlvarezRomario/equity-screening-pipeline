@@ -26,6 +26,9 @@ from fq.report import dividend_record
 from fq.settings import Settings
 from fq.universe import dividend_wht, financial_currency_overrides, sovereign_spread
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clock  # noqa: E402  same folder: the report clock
+
 ROOT = Path(__file__).resolve().parents[4]
 WORK = ROOT / "output" / "analyses" / ".work"
 PERIODS = ("Y4", "Y3", "Y2", "Y1", "Y0", "TTM")
@@ -448,6 +451,25 @@ def asset_backing(row: pd.Series, shares_m: float) -> dict[str, float]:
     return {"ncav_ps": ncav, "tangible_ps": tb, "recovery_ps": round(rec, 4)}
 
 
+def buyback_share(row: pd.Series) -> float:
+    """Gross buybacks / owner earnings over the annual record (NaN without a positive record). The reveal passes it to
+    the engine, so a case that folded its buybacks into `g` does not count that cash again as retained (Dec 14, 2026)."""
+    rep = [abs(_num(row.get(f"Repurchase Of Capital Stock_{p}"))) for p in ANNUAL]
+    oe = [_num(row.get(f"Owner_Earnings_{p}")) for p in ANNUAL]
+    pairs = [(r, o) for r, o in zip(rep, oe, strict=True) if not (math.isnan(r) or math.isnan(o))]
+    total = sum(o for _, o in pairs)
+    return sum(r for r, _ in pairs) / total if pairs and total > 0 else math.nan
+
+
+def cash_kept(row: pd.Series, mgmt: float) -> float:
+    """The share of surplus or retained cash a holder is credited (the dossier's surplus-cash rule, shared with the
+    reveal's retained cash): `intrinsic.SURPLUS_COUNTED` with management >= `intrinsic.GOOD_MGMT`, none below it, none
+    for NAV models and lenders (their cash is inside NAV, or clients')."""
+    if row.get("Business_Model") in NAV_MODELS or row.get("Business_Model") in intrinsic.LENDERS:
+        return 0.0
+    return intrinsic.SURPLUS_COUNTED if mgmt >= intrinsic.GOOD_MGMT else 0.0
+
+
 def earnings_quality_block(row: pd.Series, shares_m: float) -> list[str]:
     """Audits the IRR framework names (Buffett's letters, the Tyco and Trane cases; Dec 13, 2026), price-free: charges
     booked as unusual year after year, buybacks that only offset dilution, and pension obligations that act as debt."""
@@ -463,13 +485,10 @@ def earnings_quality_block(row: pd.Series, shares_m: float) -> list[str]:
             ps = f" (${avg / shares_m:.4g}/share)" if shares_m > 0 else ""
             out.append(f"  - **Material charges in {len(charges)} of {len(shown)} years**: treat them as operating costs; their "
                        f"average over the record, {avg:,.1f} $m a year{ps}, comes off the start (say so in `lens_notes`)")  # fmt: skip
-    rep = [abs(_num(row.get(f"Repurchase Of Capital Stock_{p}"))) for p in ANNUAL]
-    oe = [_num(row.get(f"Owner_Earnings_{p}")) for p in ANNUAL]
-    pairs = [(r, o) for r, o in zip(rep, oe, strict=True) if not (math.isnan(r) or math.isnan(o))]
     counts = [c for c in (_num(row.get(f"Ordinary Shares Number_{p}")) for p in ANNUAL) if c > 0]
     s_old, s_new = (counts[0], counts[-1]) if len(counts) >= 2 else (math.nan, math.nan)
-    if pairs and sum(o for _, o in pairs) > 0:
-        spent = sum(r for r, _ in pairs) / sum(o for _, o in pairs)
+    spent = buyback_share(row)
+    if not math.isnan(spent):
         change = (s_new / s_old - 1) * 100 if s_old > 0 and s_new > 0 else math.nan
         out.append(f"- Gross buybacks / owner earnings over the record: {spent:.0%}; share count over the record: "
                    f"{_fmt(change, '+.1f', '%')}")  # fmt: skip
@@ -754,15 +773,68 @@ def _date(v) -> pd.Timestamp:
     return d.tz_localize(None) if pd.notna(d) and d.tzinfo else d
 
 
+def report_clock_lines(row: pd.Series, live_quarter=None, today=None) -> tuple[list[str], list[str]]:
+    """The report clock (`clock.py`): the newest period held and, when a later period's report has probably been
+    published without reaching the pipeline or Yahoo, a flag that asks for the search of SKILL.md step 1c."""
+    latest = clock.latest_held(row, live_quarter)
+    if pd.isna(latest):
+        return [], []
+    months = clock.cadence_months(row)
+    out = clock.probably_out(latest, months, today)
+    line = (f"- Newest period held: {latest:%Y-%m-%d} ({'quarterly' if months == 3 else 'half-yearly'} reporting "
+            f"assumed); since the record (step 1c) starts after it")  # fmt: skip
+    if pd.isna(out):
+        return [line], []
+    return [line], [f"the report for the period ended {out:%Y-%m-%d} has probably been published (period end + "
+                    f"{clock.REPORT_LAG_DAYS} days has passed) but is not in the pipeline or on Yahoo: search its results, "
+                    "the dividend declared and the outlook (step 1c), and use it"]  # fmt: skip
+
+
+def wht_residence_flag(ticker: str, hq_country) -> str | None:
+    """Withholding is levied by the payer's tax residence, not its headquarters. When `incorporation.txt` names a
+    country whose statutory rate differs from the HQ's, and no ticker override in `lists/dividend_wht.txt` settles it,
+    the rate is to be confirmed from the latest dividend announcement."""
+    if not math.isnan(dividend_wht(ticker, None)):
+        return None  # an issuer override already settles it
+    incorp = load_incorporation().get(ticker.upper())
+    if not incorp:
+        return None
+    hq_rate, inc_rate = dividend_wht("", hq_country), dividend_wht("", incorp)
+    if hq_rate == inc_rate or (math.isnan(hq_rate) and math.isnan(inc_rate)):
+        return None
+    return (f"withholding: incorporated in {incorp} ({_fmt(inc_rate, '.0f')}%), headquartered in {hq_country} "
+            f"({_fmt(hq_rate, '.0f')}%). The payer's tax residence decides: confirm `wht_pct` from the latest dividend "
+            "announcement and name the source in `lens_notes`")  # fmt: skip
+
+
+INCORPORATION = Path(__file__).resolve().parents[1] / "incorporation.txt"
+
+
+def load_incorporation() -> dict[str, str]:
+    """Ticker -> country of incorporation (the skill's `incorporation.txt`)."""
+    if not INCORPORATION.exists():
+        return {}
+    out = {}
+    for line in INCORPORATION.read_text(encoding="utf-8").splitlines():
+        entry = line.split("#")[0].strip()
+        if entry:
+            ticker, _, country = entry.partition(" ")
+            out[ticker.upper()] = country.strip()
+    return out
+
+
 def freshness_block(row: pd.Series, live: dict | None, grade) -> tuple[list[str], list[str]]:
     """What may have changed since the pipeline's fetch: the live facts against the stored ones. Returns the lines
     and the flags (each a thing to settle with Yahoo's figures or one of the allowed searches before appraising)."""
     lines = ["", "## Data freshness (Yahoo now against the pipeline's stored data; price-free)"]
+    clock_lines, clock_flags = report_clock_lines(row, (live or {}).get("latest_quarter"))
+    clock_lines = [*clock_lines, *[f"- **Flag:** {f}" for f in clock_flags]]
     if live is None:
-        return [*lines, "- Live check skipped (`--offline`)."], []
+        return [*lines, "- Live check skipped (`--offline`).", *clock_lines], clock_flags
     if live.get("error"):
-        return [*lines, f"- Live check unavailable ({live['error'][:80]}); appraise on the stored data and say so."], []
-    flags = []
+        return [*lines, f"- Live check unavailable ({live['error'][:80]}); appraise on the stored data and say so.",
+                *clock_lines], clock_flags  # fmt: skip
+    flags = list(clock_flags)
     fetched, ttm_end, y0_end = (
         _date(row.get("Fetched_At")),
         _date(row.get("PeriodEnd_TTM")),
@@ -796,6 +868,7 @@ def freshness_block(row: pd.Series, live: dict | None, grade) -> tuple[list[str]
     g_end = _date(grade.get("Y0_End")) if grade is not None else pd.NaT
     if pd.notna(g_end) and pd.notna(y0_end) and g_end < y0_end - pd.Timedelta(days=20):
         flags.append(f"the moat and management grade read the annual report to {g_end:%Y-%m-%d}, not the latest")
+    lines += clock_lines[:1]
     lines += [f"- **Flag:** {f}" for f in flags] or ["- Consistent: nothing found that changed since the fetch."]
     if flags:
         lines.append("- Settle the flags first (Yahoo's figures above, then the allowed searches); state in "
@@ -898,6 +971,10 @@ def dossier(
     fresh_lines, fresh_flags = freshness_block(row, live, grade)
     country = row.get("country")
     wht = dividend_wht(ticker, country)
+    wht_flag = wht_residence_flag(ticker, country)
+    fresh_flags = [*fresh_flags, *([wht_flag] if wht_flag else [])]
+    latest = clock.latest_held(row, (live or {}).get("latest_quarter"))
+    out_end = clock.probably_out(latest, clock.cadence_months(row))
     spread = sovereign_spread(country)
     pl, pu = _num(row.get("Inflation_Local")), _num(row.get("Inflation_US"))
     ppp = ((1 + pu / 100) / (1 + pl / 100) - 1) * 100 if not (math.isnan(pl) or math.isnan(pu)) else math.nan
@@ -913,8 +990,7 @@ def dossier(
     name =row.get("shortName") if isinstance(row.get("shortName"), str) else ticker
     excess_m = _num(row.get("Excess_Cash")) / 1e6
     excess_ps = excess_m / shares_m if shares_m > 0 and excess_m > 0 else 0.0
-    no_surplus_model = row.get("Business_Model") in NAV_MODELS or f["lender"]
-    surplus_haircut = 0.0 if no_surplus_model else (intrinsic.SURPLUS_COUNTED if f["mgmt"] >= intrinsic.GOOD_MGMT else 0.0)
+    surplus_haircut = cash_kept(row, f["mgmt"])
     surplus_ps_suggested = round(excess_ps * surplus_haircut, 4) if excess_ps > 0 else 0.0
 
     q_lines = quarterly_block(row)
@@ -942,6 +1018,7 @@ def dossier(
              *outside_lines,
              "", "## Cross-border frictions",
              f"- Statutory dividend withholding: {_fmt(wht, '.0f')}% (lists/dividend_wht.txt; before treaties)",
+             *([f"- **Flag:** {wht_flag}"] if wht_flag else []),
              f"- Sovereign spread over the US: {spread:.2f}% (added to the reveal's bar and bear floor)",
              f"- Suggested FX drift uncertainty (`fx_drift_sd_pct`, sd of the 15-year average drift): {fx_sd:g} points",
              f"- Suggested ruin over 15 years (`p_ruin_15y`, a starting point to judge): {ruin_p:.0%} ({ruin_why})",
@@ -1002,6 +1079,8 @@ def dossier(
                 "primary_lens_suggested": "both" if nav_reasons else "earnings",
                 "pending": todo,
                 "freshness_flags": fresh_flags,
+                "latest_period_held": f"{latest:%Y-%m-%d}" if pd.notna(latest) else None,
+                "next_period_probably_out": f"{out_end:%Y-%m-%d}" if pd.notna(out_end) else None,
                 "peer_growth_p90_pct_real": round(peer_p90, 2) if peer_p90 == peer_p90 else None,
             },
             indent=1,

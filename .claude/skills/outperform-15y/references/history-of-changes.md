@@ -3,6 +3,36 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 14, 2026: since the record, the report clock and checks between reports
+An outside critique of the candidates list, judged claim by claim. Two of its facts were verified on the web and were
+public before the appraisals: Want Want's half-year to Sep 30, 2026 (net profit -40%, no interim dividend), which its
+Dec 13 appraisal never read, and ANTA's EUR 1.5bn purchase of 29% of PUMA, announced in January and closed on Oct 7,
+2026, which its Dec 10 memo never mentions while counting $1.88bn of net cash. The causes were in the method, not in
+those names: the dossier said "Consistent: nothing found that changed" because it trusted Yahoo, which lags
+half-year reporters by months (Want Want, 2161.HK and 3030.SR all printed it with a newer period out); no step asked
+what the company had done with its capital since its last statements; and watch signals were "checked by hand", which
+never happened, some without a threshold. Changed:
+- `clock.py`, the report clock: a period whose end plus 45 days has passed is taken as probably published, from the
+  pipeline's dates and the cadence (quarterly when the pipeline holds quarters, else by halves), whatever Yahoo holds.
+  The dossier flags it and never prints "Consistent" while it is open.
+- Step 1c and the required `since_record` (latest period read, source, results, dividend declared, capital actions,
+  effect), with a materiality rule: earnings down more than 20% on the same period, a dividend cut or skipped, or a
+  capital action above 10% of equity or net cash must move the start, the payout or the cases, or be argued. The
+  first of the 2–3 searches is reserved for it. `returns.validate_new` enforces it, and testable watch signals, for
+  new appraisals only; locked ones re-reveal under the rules they were written under.
+- `history.py due`: `interim` (a period probably out since the appraisal's newest read) and `since-record` (once,
+  for OUTPERFORM CANDIDATEs written before step 1c); a check that finds nothing breaking is recorded with `history.py
+  checked`, a break is a re-appraisal (`--reason signal`, or the new `missed-filing`).
+- The dossier flags withholding when the country of incorporation (`incorporation.txt`) and the headquarters give
+  different statutory rates: the payer's tax residence decides, confirmed from the dividend announcement.
+- The candidates file says the yield is trailing 12 months (it carries specials and old rates) and shows the dividend
+  last declared.
+Not changed, and why: verdicts after a re-appraisal are already labelled everywhere (blindness is disclosed, not a
+gate); the exit x 0.75 line is a sensitivity, and the simulation already draws the exit; the verdict stays on the
+unshrunk figures, since the shrink is relative to the cohort and would make a verdict move with each batch; missing
+pipeline output never blocks a verdict (user, Dec 10, 2026); a Year-10 "near" is the designed judgement. None of
+this was argued from how many names pass.
+
 ## Dec 14, 2026: the index on the stocks' exit rule, and one yardstick in the ledger
 The user's choice: the S&P 500's scenarios give per-share earnings growth by period (4 / 3.5 / 3% bear, 6.5 / 6 / 5%
 base, 8.5 / 7.5 / 6% bull) and a faded ROE (11 / 15 / 19%), and its year-15 P/E comes from `implied_exit`, the rule
@@ -55,6 +85,21 @@ skill's work. Here that meant:
   so it is frozen at its value on the day: 0.156 in log value over 86 pairs from 43 reveals (`ledger.NOISE`;
   `ledger.measured_noise` keeps the measure). The shrinkage, the engine, the bar and the gates are unchanged.
 The method version moves because SKILL.md and method.md changed, not because a number did.
+
+## Dec 13, 2026: when to re-price and when to re-appraise
+The user asked for a policy. The appraisal forecasts the business and the price enters only at the reveal, so a price
+move never reopens one: `history.py refresh` re-prices before each deploy. The user chose these triggers for a re-appraisal:
+- a new annual report, for every OUTPERFORM CANDIDATE and every WATCH at price / max buy ≤ 1.5 (farther names cannot
+  plausibly cross the line on one report);
+- between reports, a breached watch signal;
+- a method change, met by re-revealing the locked figures.
+Quarterly results in line with the thesis are not a trigger, because each redo costs the blind record and trades on
+noise. A re-appraisal may promote, marked "re-appraised on new report"; `calibrate` runs first, so the old forecast is
+scored before it is replaced. Bookkeeping added:
+- `appraised_anchor_end` in each reveal, kept through refreshes;
+- `history.py due`;
+- `--reason signal`.
+The engine, bar and gates are unchanged.
 
 ## Dec 13, 2026: checked against the IRR framework and the risk synthesis
 The user asked whether the skill follows `REFERENCES/THE 15-YEAR INTERNAL RATE OF RETURN (IRR) OUTPERFORMANCE
