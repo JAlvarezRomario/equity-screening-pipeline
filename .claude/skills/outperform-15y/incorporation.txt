@@ -20,3 +20,4 @@ EXO.AS    Netherlands  # Exor N.V., Dutch public company (naamloze vennootschap)
 601077.SS China  # Chongqing Rural Commercial Bank Co., Ltd., PRC joint-stock company (A and H shares)
 4345.T    Japan  # CTS Co., Ltd. (kabushiki kaisha), Nagano
 MAB1.L    United Kingdom  # Mortgage Advice Bureau (Holdings) plc, England and Wales
+0900.HK   Hong Kong  # AEON Credit Service (Asia) Co Ltd, incorporated in Hong Kong with limited liability (annual report)
