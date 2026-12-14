@@ -11,8 +11,9 @@ Stage 1 feeder for `outperform-15y`. Solves the core trade-off between **screeni
 In a 25-company strictly price-blind benchmark run (all high-Quality, Moat/Management ≥ 3.5, passed earnings checks):
 - Only **2 of 25** cleared `OUTPERFORM CANDIDATE` (`2161.HK` at 14.20% base IRR / 71% P(≥4), and `3306.HK` at 12.79% / 64%).
 - **Both** winners had equity-level `EPV_Per_Share_Yield ≥ 10.7%` (P/OE ≤ 9.3x) and `Value_Score ≥ 91`.
-- **Zero** companies with `EPV_Per_Share_Yield < 9%` cleared the `outperform-15y` hurdles (10.96% base IRR and 5.96% bear floor), even #1 Quality (`MEDP`, 3.17% yield → 3.81% IRR) and #2 Quality (`MCK`, 4.60% yield → 6.15% IRR).
-- The **bear floor (5.96% USD IRR)** is the binding constraint: without an entry yield near ≥ 8–10% (or NAV/Price ≥ 0.85x for holdings/financials), multiple compression in the bear case almost always drags bear IRR below 5.96%.
+- **Zero** companies with `EPV_Per_Share_Yield < 9%` cleared the `outperform-15y` hurdles of the time (10.96% base IRR and 5.96% bear floor), even #1 Quality (`MEDP`, 3.17% yield → 3.81% IRR) and #2 Quality (`MCK`, 4.60% yield → 6.15% IRR).
+- The **bear floor of the time (5.96% USD IRR)** was the binding constraint: without an entry yield near ≥ 8–10% (or NAV/Price ≥ 0.85x for holdings/financials), multiple compression in the bear case almost always drags bear IRR below 5.96%.
+- The bar has moved since (Dec 11 and Dec 14, 2026): base ≥ max(S&P base + 4, 10%) + country spread and bear ≥ max(S&P bear, 4%) + spread; at the Dec 14 index inputs both minimums bind (10% and 4%, plus spread). The calibration above still ranks cheapness first; its thresholds were not re-fitted.
 - Equity-level `EPV_Per_Share_Yield` predicts 15-year per-share IRR far better than EV-based `Owner_Yield`, because excess cash does not compound (it only adds a haircut terminal cushion in Year 15).
 - `Revenue_Per_Share_CAGR` must be weighted alongside `Per_Share_Compounding` so mature firms with one-off buybacks or margin rebounds (`2782.T`, `2875.T`, `PNDORA.CO`) do not slip through and fail the Year-10 real USD growth gate.
 

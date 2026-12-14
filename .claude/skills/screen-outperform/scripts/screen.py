@@ -244,7 +244,7 @@ def score_universe(
 
     is_nav_c = cand["Business_Model"].isin(NAV_MODELS) if "Business_Model" in cand else pd.Series(False, index=cand.index)
 
-    # 1. Cheapness score (0..1, weight 0.40) — calibrated to bear-floor (5.96%) & base-bar (10.96%)
+    # 1. Cheapness score (0..1, weight 0.40) — calibrated to the Dec 10 bar: bear floor 5.96%, base 10.96% (today 4% / 10% + spread)
     epv_y = pd.to_numeric(cand.get("EPV_Per_Share_Yield"), errors="coerce").fillna(0.0)
     # Sweet spot: 8% -> 0.0, 18%+ -> 1.0 (HACK.ST 9.1%, 3306.HK 10.7%, 2161.HK 15.3%)
     epv_score = _clip_norm(epv_y, 8.0, 18.0)

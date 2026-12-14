@@ -16,13 +16,17 @@ flows, which is the same identity without the approximation.
 
 ## The bar
 The index's 15-year return is computed from today's starting point (`sp500.json`), not from its past record. At the
-Nov 25, 2026 inputs (P/E 24.5, yield 1.4%) the bear, base and bull cases give 4.3%, 7.2% and 9.1% before
-withholding, and about 4.1%, 7.0% and 8.9% after the 15% a foreign holder bears in a UCITS fund.
+Nov 25, 2026 inputs (P/E 24.5, yield 1.4%), with the Dec 14 scenarios (per-share earnings growth fading from
+4–8.5% to 3–6%; the year-15 P/E from `implied_exit`, the stocks' rule, on a faded ROE: 12.5x, 17.5x and 24.2x),
+the bear, base and bull cases give 1.0%, 5.3% and 8.8% before withholding, and 0.7%, 5.0% and 8.6% after the
+15% a foreign holder bears in a UCITS fund.
 - **Base ≥ max(S&P base + 4, 10%) + country spread; bear ≥ max(S&P bear, 4%) + country spread** (`reveal.bar`).
   It moves with the index and still asks for a wide edge (+4 points a year is about 1.75x the wealth after 15
-  years). The absolute floors bind only if the index is ever priced for a low return.
+  years). The absolute minimums bind when the index is priced for a low return, and at the Dec 14 inputs both do:
+  base ≥ 10% + spread (about 5 points over the index's base) and bear ≥ 4% + spread. The reveal prints which
+  term binds.
 - **The bear case against the index's bear case** (user, Dec 11, 2026). The bear case is the stock's P10, so it is
-  held to the index's P10 (4.1% at the Nov 25 inputs), not to its median less a point (about 6%), which asked the
+  held to the index's P10 (0.7% at the Dec 14 inputs, so the 4% minimum binds), not to its median less a point, which asked the
   stock's bad decade to match the index's ordinary one. The edge is still demanded where it belongs, in the base
   case, and P(beat) shows how much of the spread clears it. Under the old floor it fixed the maximum buy price in
   110 of 113 reveals, and 13 businesses that cleared the base bar failed only there.
@@ -30,6 +34,13 @@ withholding, and about 4.1%, 7.0% and 8.9% after the 15% a foreign holder bears 
   the site's one yield hurdle adds). Withholding and FX drift are already in the cash flows; the spread prices
   the remaining risk of owning a company under a weaker state (expropriation, capital controls, a lost decade).
 - P(beat) is the chance of clearing that bar, not a fixed 4 points.
+- **Like for like** (checked Dec 14, 2026). The stock and the index run through one engine (`returns.flows`, `irr`)
+  over the same 15 years, both in nominal USD (the stock's FX drift is inside its cash flows), and both exits come
+  from one formula. The Year-10 gate is in real USD, but it is a gate on the business, never compared with an IRR.
+  Two differences remain, and both lean against the stock: the index's exit is `implied_exit` itself (1.0x), while
+  the 293 earnings-lens appraisals stored then chose a median 0.72x of it (under 2% of base exits above 1.0x); and a
+  US stock is charged its statutory 30% withholding, the index the 15% a UCITS fund bears (about 0.2 points a year
+  at a 1.4% yield; at 30% the index's base would be 4.7%). Neither moves a verdict while the 10% minimum binds.
 
 ## Kept from the framework
 - Owner earnings per share are the unit, not EPS or EBITDA. The pipeline's `Owner_Earnings` already reflects the

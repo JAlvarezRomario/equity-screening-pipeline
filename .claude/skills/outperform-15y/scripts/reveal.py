@@ -446,6 +446,10 @@ def main() -> None:
                   f"base {sh['base_irr']:.2f}%, P(beat by >= {edge:.3g}) {sh['p_edge']:.0%}")  # fmt: skip
     print(f"\nBar: base >= {target:.2f}% (max(S&P base + {MARGIN:g}, {MIN_TARGET:g}) + country spread {spread:.2f}), "
           f"bear >= {floor:.2f}% (max(S&P bear, {MIN_FLOOR:g}) + spread)")  # fmt: skip
+    base_rel, bear_rel = sp_irr["base"] + MARGIN, sp_irr["bear"]
+    print(f"Binds: base {'S&P base + ' + f'{MARGIN:g}' if base_rel >= MIN_TARGET else f'the {MIN_TARGET:g}% minimum'} "
+          f"(S&P base + {MARGIN:g} = {base_rel:.2f}%); bear {'the S&P bear' if bear_rel >= MIN_FLOOR else f'the {MIN_FLOOR:g}% minimum'} "
+          f"(S&P bear {bear_rel:.2f}%)")  # fmt: skip
     for name, d in y10_detail.items():
         print(f"Year-10 ({name}, computed): base {d['base']:.2f}x, bear {d['bear']:.2f}x real USD: {d['status']}")
     for w in y10_warns:

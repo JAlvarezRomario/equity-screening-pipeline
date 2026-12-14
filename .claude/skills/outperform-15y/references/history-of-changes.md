@@ -3,6 +3,26 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 14, 2026: the index on the stocks' exit rule, and one yardstick in the ledger
+The user's choice: the S&P 500's scenarios give per-share earnings growth by period (4 / 3.5 / 3% bear, 6.5 / 6 / 5%
+base, 8.5 / 7.5 / 6% bull) and a faded ROE (11 / 15 / 19%), and its year-15 P/E comes from `implied_exit`, the rule
+the stocks' exits are checked against (12.5x / 17.5x / 24.2x), instead of the framework document's 5.5–8% for all
+15 years and exits of 16x / 20x / 23x. The index's 15-year IRR after 15% withholding moved from 4.1 / 7.0 / 8.9% to
+0.7 / 5.0 / 8.6%. The bar moved from 10.96% + spread to 10% + spread (the minimum now binds) and the bear floor from
+4.08% to 4% + spread (the minimum binds there too). The reveal now prints which term binds.
+Checked the same day, at the user's request, that stock and index are compared like for like: one engine, 15 years,
+nominal USD, one exit formula. Two differences lean against the stock and stay: the index's exit is `implied_exit`
+itself, while 293 stored earnings-lens appraisals chose a median 0.72x of it; and a US stock bears its statutory 30%
+withholding against the fund's 15% (about 0.2 points a year). `method.md` records both.
+The change left the ledger on two yardsticks: 298 reveals priced against the old index, 40 against the new. That
+also moved the winner's-curse correction during the day for names whose price had not moved (0151.HK, EXO.AS,
+3306.HK, 3983.T): `ledger.cohort_excess` is the median and spread of (base IRR − bar) over the stored non-REJECT
+reveals, and each new reveal entered it with a bar about a point lower (and with retained cash in its IRR, the same
+day's engine change). Not a bug, but a mixed cohort, and one that made a refresh's results depend on its order. The
+OUTPERFORM CANDIDATEs and WATCHes were re-revealed twice with `history.py refresh`: the first pass puts the cohort on
+one yardstick, the second reads it whole. REJECTs keep their old S&P figures; their verdicts rest on the gates and
+they are outside the cohort.
+
 ## Dec 14, 2026: the NAV lens's bear start, after Chongqing Rural Commercial Bank (601077.SS)
 The rule started the bear case at reported book, or at the book check's "if closed" NAV when lower. For a bank at
 12x leverage "if closed" is the run: $0.48 a share against $1.93 of book and $1.56 as a going concern. Two
