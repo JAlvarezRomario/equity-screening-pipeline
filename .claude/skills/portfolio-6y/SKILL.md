@@ -113,7 +113,8 @@ are the portfolio's own and give credit for spreading the money only as far as t
      rerun. Print the resolution in the memo.
    - A holding without an outperform-15y appraisal stops the run: tell the user to appraise it with
      `outperform-15y` first (that skill's own rules and budget apply).
-3. **Diagnose** (playbook §3.3), for every holding that rule 1 sells and every holding with a loss:
+3. **Diagnose** (playbook §3.3), anew in every review (never carried over from an earlier one; see "Every review
+   starts fresh"), for every holding that rule 1 sells and every holding with a loss:
    read its memo (`output/analyses/<memo>`) and the gate notes in the advice JSON; check the moat and pricing power,
    accounting against cash flow and capex, debt against 50% of capital, and the current ratio; make **at most 2 web
    searches per name** for results or events newer than the appraisal (company releases, not prices or analyst
@@ -121,8 +122,37 @@ are the portfolio's own and give credit for spreading the money only as far as t
    the thesis of a held name, rerun with `--stale T` and advise re-appraising it. If the diagnostic finds the
    failed gate was a mistake the newer facts undo, hold the sale back and say why (re-appraisal advised).
    List every **fragile** sale under "Held back — optional" with what keeping it costs (its edge); the user decides.
-4. **Memo**: write `output/analyses/portfolio/<date>_advice.md` from the template below, then give the orders and a
-   3–5 line summary in the chat.
+4. **Like for like** (user, Dec 14, 2026): run
+   `uv run python .claude/skills/portfolio-6y/scripts/compare.py output/analyses/portfolio/<date>_advice.json`. It
+   prints keep / A / B / sell all into the index fund / the index fund with fresh money on one basis, nominal and real,
+   per year and as a 6-year total. Copy its table into the memo and the chat; never compute these figures in prose.
+5. **Memo**: write `output/analyses/portfolio/<date>_advice.md` from the template below, then give the orders and a
+   3–5 line summary in the chat, with the like-for-like table.
+
+### Explaining the figures (user, Dec 14, 2026: "compare always apples with apples")
+- Every return figure is the **yearly** return over **6 years**, **nominal USD**, **after the user's tax** (dividends
+  each year, gains as if sold in year 6) and the trades' tax and fees paid today; P10 / P50 / P90 are 1 in 10 worse,
+  the middle, 1 in 10 better. Say this once, at the top of every memo and every chat answer that shows figures, and
+  give the real figure (`compare.py`) beside the nominal one whenever a figure is quoted.
+- Put side by side only figures on the same basis:
+  - the portfolio's rows (keep, A, B) against **"sell all, buy the index fund"**: both carry today's old gains;
+  - a single name's **new-money** figure against the **index fund, fresh money**: both are new money;
+  - a holding's **hold** figure (old gain taxed in year 6) against its **switch** figure (old gain taxed today), as
+    rule 6 does; never a hold figure against a new-money figure.
+- Never set a portfolio figure (simulated, names correlated) against a single name's or the index's figure, and
+  never a 15-year figure against a 6-year one, or a before-tax one against an after-tax one.
+- Each weight is a **share of the whole portfolio's value today**; say "to X%" when a buy tops up a holding.
+
+### Every review starts fresh (user, Dec 14, 2026: new analyses never anchor on old ones)
+- Before the memo is written, do not read earlier advice memos or advice JSON (`output/analyses/portfolio/*_advice.*`)
+  or their ledger entries, nor quote an earlier review's diagnostic, verdict or picks. They are not evidence.
+- The step-3 diagnostic is done anew in every review, from the appraisal memo, the advice JSON of this run and this
+  review's own searches. "Carried over" is not a diagnostic.
+- The memo does not explain itself against earlier reviews and does not say what changed since them. The ledger keeps
+  the runs so the process can be judged later (Marks, *You Bet!*); that judging is a separate task, done only when
+  the user asks for it.
+- The same holds for the inputs this skill reads: an appraisal is used as the 15-year skill locked it, not as an
+  earlier run of this skill described it.
 
 ## Memo template
 ```
@@ -131,6 +161,9 @@ are the portfolio's own and give credit for spreading the money only as far as t
 **Option B, add to existing only**: the same line.
 **Which one:** one sentence on what separates them (return, risk, concentration, new names to research).
 **Prices:** <live / stored, dates>. **Tickers:** <symbol -> pipeline ticker, ...>
+
+## How to read the figures (the basis, in two lines: yearly, 6 years, nominal USD, after tax and fees; P10/P50/P90)
+## Like for like (compare.py's table: keep / A / B / sell all into the index / index fresh money; nominal, real, 6-year total; one line on what it shows)
 
 ## Orders and the rule behind each, per option (one line each: the rule, the figures that fired it; what waits for the next review)
 ## Holdings (the script's table: weight, gain, 15y verdict, hold P10/P50/P90, rerating bounds, action)
