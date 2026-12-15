@@ -16,8 +16,11 @@ Commands (run from project root):
         Read-only: the names the re-appraisal policy (SKILL.md, "Re-price or re-appraise") says need work, with
         the reason (new-report, overdue, method, since-record, interim) and each name's watch signals.
 
-    uv run python .claude/skills/outperform-15y/scripts/history.py checked T --period YYYY-MM-DD --note "..."
-        Record a check between reports (since-record, interim) that found nothing breaking; it clears the due entry.
+    uv run python .claude/skills/outperform-15y/scripts/history.py checked T --read YYYY-MM-DD --source "..." --note "..."
+            [--dividend-period YYYY-MM-DD [--no-dividend-since]] [--not-found]
+        Record a check between reports (since-record, interim) that found nothing breaking; it clears the due entry
+        only for the period actually read. `--not-found` records a search that did not find the results due: the
+        name stays due and its card says so.
 
     uv run python .claude/skills/outperform-15y/scripts/history.py report --batch T1 T2 ...
         Print the combined ranked markdown table: all tickers from the new batch PLUS all prior
@@ -426,7 +429,13 @@ def _format_candidate_card(
                    f"dividend declared: {since.get('dividend_declared')}; capital actions: {since.get('capital_actions')}")  # fmt: skip
     last = (load_checks().get(t) or [None])[-1]
     if last:
-        out.append(f"- **Last check between reports:** to {last['period']} ({last['checked_at']}): {last['note']}")
+        src = f"; source: {last['source']}" if last.get("source") else ""
+        if last.get("status") == "not-found":
+            out.append(f"- **Last check between reports: unverified.** Results after {last['period']} not found "
+                       f"({last['checked_at']}{src}): {last['note']}")  # fmt: skip
+        else:
+            out.append(f"- **Last check between reports:** read to {last['period']} ({last['checked_at']}{src}): "
+                       f"{last['note']}")  # fmt: skip
     if signals:
         out.append("- **What would break it (re-check each report, annual and interim):**")
         out.extend(f"  - {item}" for item in signals)
@@ -439,17 +448,31 @@ CANDIDATE_SLOTS = 10  # every OUTPERFORM CANDIDATE, then the WATCH names nearest
 INCORPORATION = Path(__file__).resolve().parents[1] / "incorporation.txt"
 
 
-def _load_incorporation() -> dict[str, str]:
-    """Ticker -> country of incorporation from the skill's `incorporation.txt` (Yahoo keeps only the headquarters)."""
+def _incorporation_lines() -> dict[str, tuple[str, str]]:
+    """Ticker -> (country of incorporation, tax residence or "") from `incorporation.txt`
+    (`TICKER  Country[; tax: Residence]  # source`; the same reading as `dossier._incorporation_lines`)."""
     if not INCORPORATION.exists():
         return {}
     out = {}
     for line in INCORPORATION.read_text(encoding="utf-8").splitlines():
         entry = line.split("#")[0].strip()
         if entry:
-            ticker, _, country = entry.partition(" ")
-            out[ticker.upper()] = country.strip()
+            ticker, _, rest = entry.partition(" ")
+            country, _, tax = rest.partition(";")
+            tax = tax.strip()
+            residence = tax.split(":", 1)[1].strip() if tax.lower().startswith("tax:") else ""
+            out[ticker.upper()] = (country.strip(), residence)
     return out
+
+
+def _load_incorporation() -> dict[str, str]:
+    """Ticker -> country of incorporation from the skill's `incorporation.txt` (Yahoo keeps only the headquarters)."""
+    return {t: c for t, (c, _) in _incorporation_lines().items()}
+
+
+def _load_tax_residence() -> dict[str, str]:
+    """Ticker -> the payer's tax residence for withholding, where a dividend announcement confirmed it."""
+    return {t: r for t, (_, r) in _incorporation_lines().items() if r}
 
 
 def _load_facts(rows: list[dict]) -> dict[str, dict]:
@@ -457,6 +480,7 @@ def _load_facts(rows: list[dict]) -> dict[str, dict]:
     statutory withholding (%, `fq.universe.dividend_wht` on the HQ country, as the site shows it), from each
     ticker's own ranked set."""
     facts: dict[str, dict] = {}
+    residence = _load_tax_residence()
     wanted = ["Ticker", "country", "Market Cap", "Net_Cash_to_Cap", "Net_Debt", "Dividend_Yield"]
     for set_name in sorted({r.get("set") or "benchmark" for r in rows}):
         path = ROOT / "data" / f"ranked_{set_name}.parquet"
@@ -477,14 +501,16 @@ def _load_facts(rows: list[dict]) -> dict[str, dict]:
             if net_cash is None and net_debt is not None and cap:
                 net_cash = -net_debt / (cap * 1e9) * 100.0  # banks and holdings carry no Net_Cash_to_Cap
             country = rec.get("country") if isinstance(rec.get("country"), str) else None
+            payer = residence.get(str(rec["Ticker"]).upper()) or country  # the confirmed tax residence, else the HQ
             try:
                 from fq.universe import dividend_wht
 
-                wht = _fin(dividend_wht(rec["Ticker"], country))
+                wht = _fin(dividend_wht(rec["Ticker"], payer))
             except ImportError:
                 wht = None
-            facts[rec["Ticker"]] = {"country": country, "cap_bn": cap, "net_cash_pct": net_cash,
-                                    "div_yield": _fin(rec.get("Dividend_Yield")), "wht": wht}  # fmt: skip
+            facts[rec["Ticker"]] = {"country": payer, "hq": country, "cap_bn": cap, "net_cash_pct": net_cash,
+                                    "div_yield": _fin(rec.get("Dividend_Yield")), "wht": wht,
+                                    "wht_basis": "tax residence" if payer != country else "HQ"}  # fmt: skip
     return facts
 
 
@@ -521,7 +547,7 @@ def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation:
     """One line per name: who it is, what it pays a foreign holder, and how much room the verdict has (headroom to the
     maximum buy price, the bear case over its floor, the base IRR on a lower exit). The thesis is on the card."""
     hdr = ("| Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap "
-           "| Div. yield (trailing 12m) | WHT (HQ) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar "
+           "| Div. yield (trailing 12m) | WHT (payer) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar "
            "| P(≥bar), shrunk |")  # fmt: skip
     lines = [hdr, "|" + "---|" * 14]
     for r in rows:
@@ -533,7 +559,7 @@ def _fmt_overview_table(rows: list[dict], facts: dict[str, dict], incorporation:
         wht = f.get("wht")
         wht_s = "n/a" if wht is None else f"{wht:.3g}%"
         if f.get("country"):
-            wht_s += f" ({f['country']})"
+            wht_s += f" ({f['country']}{'' if f.get('wht_basis') != 'HQ' else ', HQ'})"
         pm = f"{_fmt_price(r['price_usd'])} / {_fmt_price(r['max_buy_price_usd'])}"
         price, max_buy = r["price_usd"], r["max_buy_price_usd"]
         h = (max_buy / price - 1) * 100 if price and max_buy else None
@@ -625,11 +651,13 @@ def _write_outperform_md(rows: list[dict]) -> None:
 
     parts = [
         "# outperform-15y: the ten nearest to beating the S&P 500",
-        f"\nEvery **`OUTPERFORM CANDIDATE`** ({n_oc}: the gates pass, base IRR ≥ the bar "
-        "`max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`), then the **`WATCH`** "
+        f"\nEvery **`OUTPERFORM CANDIDATE`** ({n_oc}: the gates pass, the base IRR *after the winner's-curse "
+        "correction* ≥ the bar `max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`; the "
+        "maximum buy price is the most that still clears both), then the **`WATCH`** "
         f"names whose price stands nearest their maximum buy price, to {CANDIDATE_SLOTS} "
         f"(out of {len(rows)} analysed). Market data from the pipeline's ranked set; withholding is the statutory "
-        "rate on a non-resident individual before treaties, keyed on the headquarters country in brackets.\n",
+        "rate on a non-resident individual before treaties, keyed on the payer's tax residence where a dividend "
+        "announcement confirmed it (`incorporation.txt`), else on the headquarters (marked HQ).\n",
         "**Blind record** says whether the verdict stands on the first blind appraisal or came after the price was seen "
         "(an appraisal edited after its reveal, or a gate recomputed under a later rule): only the first kind is a "
         "blind result. **P(≥bar), shrunk** corrects for the winner's curse: the top of many noisy appraisals is where "
@@ -721,14 +749,32 @@ def load_checks() -> dict[str, list[dict]]:
         return {}
 
 
-def record_check(ticker: str, period: str, note: str, today=None) -> dict:
-    """Record that `ticker`'s filings up to `period` were read against its watch signals and the materiality rule and
-    nothing broke (a break is a re-appraisal instead, `reveal.py --reappraise --reason signal|missed-filing`)."""
+def record_check(ticker: str, period: str, note: str, today=None, *, source: str = "", dividend_period=None,
+                 no_dividend_since: bool = False, not_found: bool = False) -> dict:  # fmt: skip
+    """Record a check between reports (Dec 14, 2026: absence never clears).
+
+    `period` is the newest period whose results were actually *read*, from `source` (the filing: exchange feed or
+    company IR, and its date). With `not_found`, the results the report clock expects after `period` were searched
+    for and not found: the entry is kept as `not-found`, it reads no new period, and the name stays due (`interim`).
+    `dividend_period` is the period of the latest dividend declared; one older than `period` is refused unless
+    `no_dividend_since` says the search confirmed none was declared for the later periods (an annual-only payer).
+    Nothing breaking is recorded here; a break is a re-appraisal (`reveal.py --reappraise --reason
+    signal|missed-filing`)."""
     period_ts = pd.to_datetime(period, errors="raise")
     when = pd.Timestamp(today) if today is not None else pd.Timestamp.today()
-    entry = {"period": f"{period_ts:%Y-%m-%d}", "checked_at": f"{when:%Y-%m-%d}", "note": note.strip()}
-    if not entry["note"]:
+    if not note.strip():
         raise ValueError("a check needs a note: what was read and why no signal broke")
+    if not source.strip():
+        raise ValueError("a check needs its source: the filing read (exchange feed or company IR) and its date")
+    entry = {"period": f"{period_ts:%Y-%m-%d}", "checked_at": f"{when:%Y-%m-%d}", "note": note.strip(),
+             "source": source.strip(), "status": "not-found" if not_found else "read"}  # fmt: skip
+    if dividend_period is not None:
+        div_ts = pd.to_datetime(dividend_period, errors="raise")
+        if div_ts < period_ts and not no_dividend_since:
+            raise ValueError(f"the dividend found is for {div_ts:%Y-%m-%d}, older than the results read "
+                             f"({period_ts:%Y-%m-%d}): find the one declared since, or say none was "
+                             "(--no-dividend-since) once the search confirms it")  # fmt: skip
+        entry["dividend_period"] = f"{div_ts:%Y-%m-%d}"
     checks = load_checks()
     checks.setdefault(ticker.upper(), []).append(entry)
     CHECKS_JSON.write_text(json.dumps(checks, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -736,10 +782,11 @@ def record_check(ticker: str, period: str, note: str, today=None) -> dict:
 
 
 def _check_clears(checks: list[dict], written_at) -> tuple[bool, pd.Timestamp]:
-    """Whether a check was recorded after the appraisal was written, and the newest period any check read."""
+    """Whether a check was recorded after the appraisal was written, and the newest period a check actually read (a
+    `not-found` entry reads nothing new, so it never moves the period forward)."""
     written = pd.to_datetime(str(written_at or "")[:10], errors="coerce")
     after = any(pd.notna(written) and pd.to_datetime(c.get("checked_at"), errors="coerce") >= written for c in checks)
-    periods = [pd.to_datetime(c.get("period"), errors="coerce") for c in checks]
+    periods = [pd.to_datetime(c.get("period"), errors="coerce") for c in checks if c.get("status") != "not-found"]
     periods = [p for p in periods if pd.notna(p)]
     return after, (max(periods) if periods else pd.NaT)
 
@@ -840,10 +887,17 @@ def main() -> None:
 
     sub.add_parser("due", help="Names due a re-appraisal (new report), a fetch (overdue), a refresh (method) or a "
                               "check between reports (since-record, interim)")  # fmt: skip
-    p_chk = sub.add_parser("checked", help="Record a check between reports that found nothing breaking")
+    p_chk = sub.add_parser("checked", help="Record a check between reports (read, or searched and not found)")
     p_chk.add_argument("ticker")
-    p_chk.add_argument("--period", required=True, help="The newest period read (YYYY-MM-DD)")
+    p_chk.add_argument("--read", "--period", dest="period", required=True,
+                       help="The newest period whose results were actually read (YYYY-MM-DD), never the one due")  # fmt: skip
+    p_chk.add_argument("--source", required=True, help="The filing read: exchange feed or company IR, and its date")
     p_chk.add_argument("--note", required=True, help="What was read, and why no watch signal or materiality rule broke")
+    p_chk.add_argument("--dividend-period", default=None, help="The period of the latest dividend declared")
+    p_chk.add_argument("--no-dividend-since", action="store_true",
+                       help="The search confirmed no dividend was declared for the periods after --dividend-period")  # fmt: skip
+    p_chk.add_argument("--not-found", action="store_true",
+                       help="The results due after --read were searched for and not found: recorded, the name stays due")  # fmt: skip
 
     p_rep = sub.add_parser("report", help="Print combined table: new batch + prior OUTPERFORM CANDIDATEs")
     p_rep.add_argument("--batch", nargs="+", required=True, help="Tickers in the newly analysed batch")
@@ -879,8 +933,10 @@ def main() -> None:
             for s_ in signals:
                 print(f"      watch: {s_}")
     elif args.cmd == "checked":
-        e = record_check(args.ticker, args.period, args.note)
-        print(f"{args.ticker.upper()}: checked to {e['period']} on {e['checked_at']} -> {CHECKS_JSON}")
+        e = record_check(args.ticker, args.period, args.note, source=args.source, dividend_period=args.dividend_period,
+                         no_dividend_since=args.no_dividend_since, not_found=args.not_found)  # fmt: skip
+        state = "searched, not found after" if e["status"] == "not-found" else "read to"
+        print(f"{args.ticker.upper()}: {state} {e['period']} on {e['checked_at']} -> {CHECKS_JSON}")
     elif args.cmd == "report":
         rows = sync()
         batch_set = set(args.batch)

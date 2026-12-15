@@ -58,6 +58,28 @@ def test_shrink_pulls_toward_the_cohort():
     assert ledger.shrink(app, 10.0, base, base, math.nan, -2.0, 2.5) == {}
 
 
+def test_shrunk_max_price_clears_the_bar_after_the_correction():
+    app = _app()
+    target, med, sdx = 10.0, ledger.COHORT["median_excess"], ledger.COHORT["sd_excess"]
+    raw = returns.max_price(app, target, "base")
+    p = ledger.shrunk_max_price(app, target, 0.1556, med, sdx)
+    assert 0 < p < raw  # a negative cohort median asks for a margin over the bar
+    k, _, shrunk = ledger._shrunk_base(app, p, returns.case_irr(app, "base", p), target, 0.1556, med, sdx)
+    assert shrunk == pytest.approx(target, abs=0.01)
+    # between the two prices the unshrunk base clears the bar but the shrunk one does not: a WATCH now
+    mid = (p + raw) / 2
+    assert returns.case_irr(app, "base", mid) > target
+    assert ledger._shrunk_base(app, mid, returns.case_irr(app, "base", mid), target, 0.1556, med, sdx)[2] < target
+    assert math.isnan(ledger.shrunk_max_price(app, target, math.nan, med, sdx))
+
+
+def test_cohort_is_frozen():
+    c = ledger.cohort()
+    assert c["frozen_on"] == "2026-12-14" and c["sd_excess"] > 0
+    c["median_excess"] = 99
+    assert ledger.COHORT["median_excess"] != 99
+
+
 def test_noise_splits_the_disagreement():
     logs = [0.03 * (i - 10) for i in range(21)]
     revs = [{"lenses": {"earnings": {"max_price_base_usd": 10.0 * math.exp(x)}},

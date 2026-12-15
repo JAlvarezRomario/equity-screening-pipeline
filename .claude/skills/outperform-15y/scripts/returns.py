@@ -164,8 +164,13 @@ def irr(price: float, cash: list[float]) -> float:
     if not price > 0:
         return math.nan
 
-    def npv(r: float) -> float:
-        return sum(c / (1 + r) ** (t + 1) for t, c in enumerate(cash)) - price
+    rev = cash[::-1]
+
+    def npv(r: float) -> float:  # Horner's rule on v = 1 / (1 + r): the same sum, without a power per term
+        v, acc = 1 / (1 + r), 0.0
+        for c in rev:
+            acc = (acc + c) * v
+        return acc - price
 
     lo, hi = -0.99, 2.0
     if npv(hi) > 0:

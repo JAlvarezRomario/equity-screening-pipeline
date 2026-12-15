@@ -100,11 +100,16 @@ All commands run from the project root.
 1c. **Since the record** (Dec 14, 2026; required, blind like the rest). The pipeline's statements end at the dossier's
    "Newest period held"; Yahoo lags half-year reporters by months, so "nothing changed" on Yahoo proves nothing (Want
    Want's half-year, profit -40% and no interim dividend, and ANTA's EUR 1.5bn PUMA stake were both public and both
-   missed). Make one search, phrased price-free, for what the company reported and did after that date (for example
-   `<company> announcement results dividend acquisition 2026`, or its exchange filings): the latest results, the
-   dividend declared (regular and special, per share), and capital actions (acquisitions, disposals, spin-offs,
-   placements, a change in dividend policy). When the dossier flags a period whose report "has probably been
-   published", find it. Write it in the appraisal as `since_record`; `returns.py check` refuses an appraisal without
+   missed). Make one search, phrased price-free, for what the company reported and did after that date, aimed first
+   at the **exchange's own filing feed** (HKEXnews, TDnet or the company's IR page in Japanese, Saudi Exchange, Bursa,
+   SGXNet, RNS, SEDAR+, Euronext; for example `<company> announcement results dividend acquisition 2026`): the latest
+   results, the dividend declared (regular and special, per share, **and the period it is for**), capital actions
+   (acquisitions, disposals, spin-offs and a subsidiary's listing at any stage, placements, a change in dividend
+   policy), and a **change of management or control** (CEO, founder, controlling holder), argued against owner
+   alignment in the business gate. When the dossier flags a period whose report "has probably been published", find
+   it; if the first search does not, one more search (the filing feed by name) is allowed before saying it was not
+   found. A dividend older than the latest results read is not "the latest declared" until a search confirms none
+   came since. A fact from memory that moves a gate is either confirmed by a search or written as unconfirmed. Write it in the appraisal as `since_record`; `returns.py check` refuses an appraisal without
    it. **Materiality:** earnings more than 20% below the same period a year before, a dividend cut or skipped, or a
    capital action above 10% of equity (or of net cash) must move the start, the payout or the cases, or be argued in
    `lens_notes`; a "normal year" start never ignores it in silence. `payout` is read against the latest declared
@@ -251,7 +256,8 @@ All commands run from the project root.
    - Shared fields: `fx_drift_pct` (the dossier's relative-PPP suggestion, which uses recent inflation; for 15 years,
      usually halve it and keep it within ±2 for developed currencies unless there is a reason), `fx_drift_sd_pct`
      (the uncertainty of that 15-year average, points a year; the dossier suggests 0 for dollar statements, 1 for a
-     calm currency, 2 otherwise; the simulation draws the drift from it), `wht_pct` (the dossier's statutory rate; when it flags incorporation against headquarters, the rate of the payer's tax residence, confirmed from the latest dividend announcement and named in `lens_notes`)
+     calm currency, 2 otherwise; the simulation draws the drift from it), `wht_pct` (the dossier's statutory rate; when it flags incorporation against headquarters, the rate of the payer's tax residence, confirmed from the latest dividend announcement and named in `lens_notes`; once confirmed, record it in
+     `incorporation.txt` as `; tax: <residence>`, which the candidates file's withholding then keys on)
      and `us_inflation_pct`. Payouts are fractions (0.6, not 60); rates are percent; `returns.py check` rejects
      values out of range.
 5. **Write the appraisal** to `output/analyses/.work/<T>_appraisal.json`:
@@ -301,8 +307,10 @@ All commands run from the project root.
    - **The shrunk P(beat)** (the winner's curse): picked from many noisy appraisals, the ones that look best are the
      ones whose noise ran most in their favour. The noise was measured from the stored reveals (the skill's value
      against the pipeline's AI passes) and frozen on Dec 13, 2026, when those passes were removed (`ledger.NOISE`). The base IRR's excess over the bar is pulled toward the
-     cohort's by the share of the cohort's spread that is noise. The verdict stands on the unshrunk figures; the memo
-     gives both, and the candidates file shows both. The cross-check section (after the reveal, price known) shows:
+     cohort's by the share of the cohort's spread that is noise. Since Dec 14, 2026 **the verdict stands on the shrunk
+     base**, against a cohort frozen that day (`ledger.COHORT`), and the maximum buy price is the most at which the
+     shrunk base still clears the bar (and the bear its floor); the memo gives both figures, and the candidates file
+     shows both. The cross-check section (after the reveal, price known) shows:
    the peers' price / owner earnings and price / NAV today (P10 / P50 / P90) next to the exit multiples you
    chose blind; the Value score, ranks, site lists, and pipeline thematic flags (`Compounder`, `Asset_Play`, `Cannibal`,
    `Dislocation`) plus `BV/Price` and `NAV/Price`. If the cross-check is far from your base case, say so in the memo
@@ -310,7 +318,8 @@ All commands run from the project root.
    The bar: base ≥ max(S&P base + 4, 10%) + the country's equity spread over the US (the riskier of the headquarters
    and the reporting economy, default spread x 1.5; method.md); bear ≥ max(S&P bear, 4%) + the same spread (the stock's P10 against the index's P10). P(beat) is measured against the base bar. A live price more than 25% from the stored one is
    flagged `split_suspected`: settle it before trusting the verdict.
-   - **OUTPERFORM CANDIDATE**: the gates pass, base ≥ the bar and bear ≥ the floor (on the governing lens).
+   - **OUTPERFORM CANDIDATE**: the gates pass, the shrunk base ≥ the bar and bear ≥ the floor (on the governing
+     lens).
    - **WATCH**: the business passes, but the price is above the maximum buy price. The memo gives that price.
    - **REJECT**: a gate failed. Name it.
 7. **Memo**: write `output/analyses/<YYYY-MM-DD>_<T>.md` from the template below, then give a 3–5 line summary in
@@ -322,13 +331,14 @@ difference from the S&P 500, P(beat the bar), shrunk, price / maximum buy price,
 edited or re-gated), pending.
 
 **Pending research** (user, Dec 12, 2026; budget EUR 22 in all since Dec 13, 2026 (EUR 3 + EUR 5 + EUR 4 + EUR 10), kept across runs). After step 7, for each ticker
-of this batch whose verdict is WATCH or OUTPERFORM CANDIDATE and whose dossier listed pending pipeline research
+of this batch whose verdict is WATCH or OUTPERFORM CANDIDATE, and for any current OUTPERFORM CANDIDATE whatever its
+batch (Dec 14, 2026), whose dossier listed pending pipeline research
 (the grade, the earnings check, or the book check where the NAV lens is asked for):
 1. `uv run python .claude/skills/outperform-15y/scripts/research.py T1 T2 ...` (`--dry-run` first to see the
    estimate; `research.py status` shows the budget). For each ticker it runs `fq research`, which makes what is
    missing or due under a hard cap: what is left of the budget, at most $1.25 a company. It also records the cost
    read back from the pipeline's files in `output/analyses/.work/llm_budget.json`. REJECTs, names with nothing
-   pending and names from earlier batches are refused. Once the budget is spent nothing runs; tell the user, and
+   pending and WATCH names from earlier batches are refused. Once the budget is spent nothing runs; tell the user, and
    leave the pending pieces named in the memo.
 2. When it has finished, appraise the company again on the new research, as a deliberate new appraisal:
    - the dossier;
@@ -359,10 +369,13 @@ reveal. So:
 - **Checks between reports** (Dec 14, 2026). `history.py due` shows `interim` when, by the report clock
   (`clock.py`: period end + 45 days), a period after the newest one the appraisal read has probably been published,
   and `since-record` for an OUTPERFORM CANDIDATE written before step 1c (once). For each: one search, as in step 1c,
-  for what was reported and done; test every watch signal and the materiality rule against it. If one breaks:
-  re-appraise (below) with `--reason signal`, or `--reason missed-filing` when the fact was public before the
-  appraisal. If none breaks: `history.py checked T --period <newest period read> --note "<what was read, why nothing
-  breaks>"`, which clears it; the card shows the last check. A price move is still never a trigger.
+  for what was reported and done (the filing feed first, one more search if it finds nothing); test every watch
+  signal and the materiality rule against it. If one breaks: re-appraise (below) with `--reason signal`, or `--reason
+  missed-filing` when the fact was public before the appraisal. If none breaks: `history.py checked T --read <newest
+  period whose results were read> --source "<filing, date>" --dividend-period <period of the latest dividend>
+  --note "<what was read, why nothing breaks>"`, which clears it up to that period; the card shows the last check.
+  **Absence never clears:** when the results due were not found, record `--read <the period before them> --not-found`;
+  the name stays due and its card says "unverified". A price move is still never a trigger.
 - **How**: `history.py calibrate` first (the old forecast is scored against the new report before it is replaced);
   then the dossier, fresh anonymous numbers (step 1b: the agent has never seen the price), steps 2–5, and
   `reveal.py T --reappraise --reason new-report` (or `--reason signal`). The memo is `<date>r_<T>.md` and opens with
@@ -386,8 +399,9 @@ reveal. So:
   until the per-share figures are checked. `--regate` also re-reveals each REJECT held back only by a Year-10 fail
   written before the durability gate (Dec 11, 2026), recomputing that gate from the same locked figures (`reveal.py
   --regate`; the appraisal is not edited and its verdict is marked "re-gated").
-- `history.py checked T --period YYYY-MM-DD --note "..."` records a check between reports that found nothing breaking
-  (`output/analyses/.work/interim_checks.json`).
+- `history.py checked T --read YYYY-MM-DD --source "..." --note "..." [--dividend-period YYYY-MM-DD
+  [--no-dividend-since]] [--not-found]` records a check between reports that found nothing breaking, or a search that
+  did not find the results due (`output/analyses/.work/interim_checks.json`).
 - `history.py report --batch T1 T2 ...` prints the new batch beside every active OUTPERFORM CANDIDATE.
 - `history.py ledger [--backfill]` summarises the append-only ledger: how many candidates stand on their first blind
   appraisal under the current method version. `history.py leak [--only anonymous|named]` measures whether the blind

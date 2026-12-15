@@ -3,6 +3,50 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 14, 2026 (later): the verdict on the shrunk base; checks that cannot clear on absence
+A second outside critique of the candidates list, judged claim by claim against the code, the stored checks and two
+web searches. It was right on four counts, each a cause in the method, not in a name:
+- **The label came before the winner's-curse correction.** 16 of 25 candidates had a shrunk P(beat the bar) of
+  42–48%: by the skill's own best estimate, less likely than not to clear it, yet labelled candidates. The morning's
+  objection (the shrink is relative to the cohort, so a verdict would move with each batch) is met by freezing the
+  cohort, as the noise was on Dec 13: `ledger.COHORT` (median of base − bar −2.70 points, spread 3.54, 238 non-REJECT
+  reveals). The user chose: an OUTPERFORM CANDIDATE needs the *shrunk* base ≥ the bar, and the maximum buy price is the
+  most at which the shrunk base still clears it (`ledger.shrunk_max_price`) and the bear its floor. The margin this asks
+  over the bar is about k / (1 − k) × 2.7 points, some 0.2–1.2. Locked appraisals are re-revealed, not rewritten.
+- **A check could clear on what it did not find.** `history.py checked` took one period and a free note, so "the
+  search found nothing" and "read, nothing breaks" were stored alike. Its misses were not of results (the critique's
+  claims on 4345.T's and 6061.T's quarters were wrong: both appraisals had read the quarter to Sep 30, 2026) but of
+  the rest: it took an H2 2025 dividend as the latest when SAR 1.00 for H1 2026 had been declared on Jun 14, 2026
+  (3030.SR, confirmed on the Saudi Exchange); it missed a subsidiary listing in progress (2161.HK: JPJ's entitlement
+  of 1 per 113 shares, hearing passed Dec 7); and it let an unconfirmed buyback stand (8066.T; since confirmed).
+  Now a check names the period actually read (`--read`) and its source; a search that did not find the results due
+  is recorded `--not-found`, keeps the name due and shows "unverified" on its card. A dividend older than the results
+  read is refused unless a search confirms none was declared since. Step 1c and the checks search the exchange's
+  filing feed first, may search once more before saying "not found", and add a change of management or control and a
+  subsidiary's listing at any stage. A fact from memory that moves a gate is confirmed or written as unconfirmed.
+- **Research never reached older candidates.** `research.py` took only names first revealed within 7 days, so 3030.SR
+  (no grade, no earnings check) and TECOM.AE (book check pending) could never be filled. Any current OUTPERFORM
+  CANDIDATE now qualifies, within the same budget (user's choice); a WATCH still only when new.
+- **Withholding keyed on Yahoo's headquarters.** Cayman issuers run from the mainland showed 10% or 0% depending on
+  whether Yahoo placed them in China or Hong Kong. `incorporation.txt` now takes `; tax: <residence>` once a dividend
+  announcement confirms it, and the candidates file keys on it ("WHT (payer)", HQ marked where unconfirmed).
+Not adopted, and why:
+- The exit × 0.75 line as a gate: the simulation already draws the exit and the bear case has its own; the shrunk
+  verdict now carries the margin.
+- A minimum headroom: the same margin, which the shrunk verdict sets from the measured noise rather than by a chosen
+  number.
+- Ungraded names may still pass (user, Dec 10): research now reaches them instead.
+- A Year-10 "near" (Pico's bear at 0.68x against 0.70x) is the designed judgement.
+- Country concentration is a portfolio question (portfolio-6y); the file already flags it.
+- Operational incidents (customer data breaches) are not triggers unless they break a watch signal.
+None of this was argued from how many names pass.
+Done on Dec 15: one `refresh` pass (the frozen cohort makes the second unnecessary) put all 238 OUTPERFORM CANDIDATEs
+and WATCHes on the rule: 15 candidates remain. The IRR solver's discount sum now uses Horner's rule (the same figures
+to 1e-13 IRR points; a reveal fell from about 65 s to 15 s), so `returns.py` and the method version moved with it. A
+first run of the shrunk maximum buy price ignored surplus cash (1882.HK showed price / max buy 2.49 as a candidate);
+it now solves on the price net of surplus, as `returns.max_price` does. The ledger keeps those wrong lines, followed by
+the corrected ones.
+
 ## Dec 14, 2026: since the record, the report clock and checks between reports
 An outside critique of the candidates list, judged claim by claim. Two of its facts were verified on the web and were
 public before the appraisals: Want Want's half-year to Sep 30, 2026 (net profit -40%, no interim dividend), which its

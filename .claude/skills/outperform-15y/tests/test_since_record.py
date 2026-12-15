@@ -98,7 +98,8 @@ def test_due_since_record_and_interim():
 def test_check_clears_since_record_and_the_period(tmp_path, monkeypatch):
     monkeypatch.setattr(history, "CHECKS_JSON", tmp_path / "interim_checks.json")
     app = _app(written_at="2026-12-13T10:00")
-    history.record_check("t", "2026-09-30", "half-year read; margin 19%, interim dividend paid", today="2026-12-14")
+    history.record_check("t", "2026-09-30", "half-year read; margin 19%, interim dividend paid", today="2026-12-14",
+                         source="HKEXnews, interim results Nov 26, 2026", dividend_period="2026-09-30")  # fmt: skip
     checks = history.load_checks()["T"]
     assert history.due_reasons(_rev(), "2026-03-31", today="2026-12-14", version="v1", app=app, held=HALF,
                                checks=checks) == []  # fmt: skip
@@ -106,4 +107,36 @@ def test_check_clears_since_record_and_the_period(tmp_path, monkeypatch):
     assert history.due_reasons(_rev(), "2026-03-31", today="2027-05-16", version="v1", app=app, held=HALF,
                                checks=checks) == ["interim"]  # fmt: skip
     with pytest.raises(ValueError):
-        history.record_check("t", "2026-09-30", "  ")
+        history.record_check("t", "2026-09-30", "  ", source="x")
+    with pytest.raises(ValueError):  # no source
+        history.record_check("t", "2026-09-30", "read")
+
+
+def test_absence_never_clears(tmp_path, monkeypatch):
+    monkeypatch.setattr(history, "CHECKS_JSON", tmp_path / "interim_checks.json")
+    app = _app(written_at="2026-12-13T10:00")
+    e = history.record_check("t", "2026-03-31", "searched TDnet and IR; half-year to Sep 30 not found",
+                             today="2026-12-14", source="TDnet search, Dec 14, 2026", not_found=True)  # fmt: skip
+    assert e["status"] == "not-found"
+    checks = history.load_checks()["T"]
+    # since-record counts as done (the search was made), but the half-year due stays open
+    assert history.due_reasons(_rev(), "2026-03-31", today="2026-12-14", version="v1", app=app, held=HALF,
+                               checks=checks) == ["interim"]  # fmt: skip
+
+
+def test_stale_dividend_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(history, "CHECKS_JSON", tmp_path / "interim_checks.json")
+    with pytest.raises(ValueError, match="older than the results read"):
+        history.record_check("t", "2026-09-30", "Q3 read", source="Saudi Exchange", dividend_period="2025-12-31")
+    e = history.record_check("t", "2026-09-30", "Q3 read; annual payer", source="Saudi Exchange",
+                             dividend_period="2025-12-31", no_dividend_since=True)  # fmt: skip
+    assert e["dividend_period"] == "2025-12-31" and e["status"] == "read"
+
+
+def test_tax_residence_overrides_hq(tmp_path, monkeypatch):
+    path = tmp_path / "incorporation.txt"
+    path.write_text("# header\n3998.HK   Cayman Islands; tax: China  # source\n2161.HK   Cayman Islands  # x\n",
+                    encoding="utf-8")  # fmt: skip
+    monkeypatch.setattr(history, "INCORPORATION", path)
+    assert history._load_incorporation() == {"3998.HK": "Cayman Islands", "2161.HK": "Cayman Islands"}
+    assert history._load_tax_residence() == {"3998.HK": "China"}

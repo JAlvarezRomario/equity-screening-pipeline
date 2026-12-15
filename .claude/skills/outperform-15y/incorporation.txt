@@ -1,7 +1,9 @@
 # Country of incorporation of each company in output/analyses/outperform_candidates.md (`history.py`).
 # Yahoo's `country` is the headquarters, which the withholding rate keys on (`fq.universe.dividend_wht`); a Hong Kong
 # listing is often a Cayman or Bermuda holding company. Add a line when a company first enters the ten, from its
-# annual report or an HKEXnews filing ("incorporated in ... with limited liability").
+# annual report or an HKEXnews filing ("incorporated in ... with limited liability"). When a dividend announcement
+# confirms the payer's tax residence for withholding (for example a Cayman company that withholds PRC tax as a resident
+# enterprise), add `; tax: <country>` after the country: the candidates file's withholding then keys on it, not on HQ.
 # TICKER  Country  # source
 3306.HK   Cayman Islands  # JNBY Design Ltd, annual report
 1882.HK   Cayman Islands  # Haitian International Holdings Ltd, annual report
@@ -24,3 +26,14 @@ MAB1.L    United Kingdom  # Mortgage Advice Bureau (Holdings) plc, England and W
 1030.SR   Saudi Arabia  # The Saudi Investment Bank, Saudi joint stock company, Riyadh
 0900.HK   Hong Kong  # AEON Credit Service (Asia) Co Ltd, incorporated in Hong Kong with limited liability (annual report)
 2020.HK   Cayman Islands  # ANTA Sports Products Ltd, annual report (registered office Grand Cayman)
+3998.HK   Cayman Islands  # Bosideng International Holdings Ltd (from memory, Dec 14, 2026; confirm on HKEXnews)
+0590.HK   Bermuda  # Luk Fook Holdings (International) Ltd (from memory, Dec 14, 2026; confirm on HKEXnews)
+0151.HK   Cayman Islands  # Want Want China Holdings Ltd (from memory, Dec 14, 2026; confirm on HKEXnews)
+0752.HK   Cayman Islands  # Pico Far East Holdings Ltd (from memory, Dec 14, 2026; confirm on HKEXnews)
+TECOM.AE  United Arab Emirates  # TECOM Group PJSC, Dubai public joint stock company
+4002.SR   Saudi Arabia  # Mouwasat Medical Services Co., Saudi joint stock company
+3030.SR   Saudi Arabia  # Saudi Cement Co., Saudi joint stock company
+6061.T    Japan  # Universal Engeisha Co., Ltd. (kabushiki kaisha)
+8066.T    Japan  # Mitani Corporation (kabushiki kaisha)
+U14.SI    Singapore  # UOL Group Ltd
+CSU.TO    Canada  # Constellation Software Inc. (Ontario)

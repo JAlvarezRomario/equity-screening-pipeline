@@ -366,9 +366,10 @@ def main() -> None:
     gov = returns.governing(app)
     # The winner's curse (Dec 12, 2026): the top of many noisy appraisals is where the noise is most favourable. The
     # base IRR's excess over the bar is pulled toward the cohort's by the share of the cohort's spread that is noise.
-    others = [r for r in ledger._reveals() if r.get("ticker") != t]
+    # Since Dec 14, 2026 the verdict and the maximum buy price stand on the shrunk base, against a frozen cohort.
     nz = ledger.noise()  # frozen Dec 13, 2026, with the AI value passes gone
-    med_x, sd_x, _ = ledger.cohort_excess(others)
+    ch = ledger.cohort()  # frozen Dec 14, 2026, so a verdict never moves with other names' reveals
+    med_x, sd_x = ch["median_excess"], ch["sd_excess"]
     for name in gov:
         view = returns.lens(app, name)
         shr = ledger.shrink(view, price, res[name]["irr"]["base"], target, nz["sd_log_value_skill"], med_x, sd_x)
@@ -377,15 +378,25 @@ def main() -> None:
             sim = returns.simulate(view, sp, pe, edge, min_exit=0.2 if name == "nav" else 1.0)
             shr["p_edge"] = sim["p_edge"]
         res[name]["shrunk"] = shr
+        p_sb = ledger.shrunk_max_price(view, target, nz["sd_log_value_skill"], med_x, sd_x)
+        p_bear = res[name]["max_price_bear_usd"]
+        res[name]["max_price_base_shrunk_usd"] = p_sb
+        res[name]["max_buy_price_unshrunk_usd"] = res[name]["max_buy_price_usd"]
+        res[name]["max_buy_price_usd"] = math.nan if math.isnan(p_sb) or math.isnan(p_bear) else min(p_sb, p_bear)
     co_irr = {k: min(res[n]["irr"][k] for n in gov) for k in returns.CASES}  # with both, the lower decides
     p_edge = min(res[n]["simulation"]["p_edge"] for n in gov)
     p_beat = min(res[n]["simulation"]["p_beat"] for n in gov)
     caps = [res[n]["max_buy_price_usd"] for n in gov]
     p_max = math.nan if any(math.isnan(c) for c in caps) else min(caps)  # a lens no price satisfies: none
+    caps_raw = [res[n]["max_buy_price_unshrunk_usd"] for n in gov]
+    p_max_raw = math.nan if any(math.isnan(c) for c in caps_raw) else min(caps_raw)
     shrunk_all = [res[n].get("shrunk") or {} for n in gov]
     shrunk = ({"base_irr": min(s_["base_irr"] for s_ in shrunk_all), "p_edge": min(s_["p_edge"] for s_ in shrunk_all),
                "k": max(s_["k"] for s_ in shrunk_all), "sd_log_value": nz["sd_log_value_skill"]}
               if all("p_edge" in s_ for s_ in shrunk_all) else {})  # fmt: skip
+    # The verdict's base: the shrunk one (the lower of the governing lenses); unshrunk only if no shrink can be had.
+    shrunk_base = (min(s_["base_irr"] for s_ in shrunk_all) if all("base_irr" in s_ for s_ in shrunk_all)
+                   else co_irr["base"])  # fmt: skip
     lead = gov[0]
     path = {"lens": lead, "anchor_end": str(row.get("PeriodEnd_TTM")),
             "cases": ledger.predicted_path(returns.lens(app, lead), price)}  # fmt: skip
@@ -398,12 +409,15 @@ def main() -> None:
     if gates_failed:
         verdict = "REJECT"
         why = "failed gate: " + ", ".join(gates_failed)
-    elif co_irr["base"] >= target and co_irr["bear"] >= floor:
+    elif shrunk_base >= target and co_irr["bear"] >= floor:
         verdict = "OUTPERFORM CANDIDATE"
-        why = f"base {co_irr['base']:.1f}% >= bar {target:.1f}%; bear {co_irr['bear']:.1f}% >= {floor:.1f}%"
+        why = (f"shrunk base {shrunk_base:.1f}% (base {co_irr['base']:.1f}%) >= bar {target:.1f}%; "
+               f"bear {co_irr['bear']:.1f}% >= {floor:.1f}%")  # fmt: skip
     else:
         verdict = "WATCH"
         why = f"business passes; at ${price:,.4g} the price is above the most that still clears the bar (${p_max:,.4g})"
+        if co_irr["base"] >= target and co_irr["bear"] >= floor:
+            why += f"; the base {co_irr['base']:.1f}% clears it only before the winner's-curse correction"
 
     cross = cross_check(t, a.set)
     uni_path = next((p for p in (ROOT / "data" / "ranked_benchmark.parquet", ROOT / "data" / f"ranked_{a.set}.parquet")
@@ -444,6 +458,7 @@ def main() -> None:
            "primary_lens": returns.primary(app), "lenses": res, "company_irr": co_irr, "p_edge": p_edge,
            "p_beat": p_beat, "target_irr": target, "bear_floor_irr": floor, "max_buy_price_usd": p_max,
            "price_to_max": price / p_max if p_max and not math.isnan(p_max) else None,
+           "max_buy_price_unshrunk_usd": p_max_raw, "cohort": ch, "verdict_basis": "shrunk",
            "verdict": verdict, "why": why, "pending": todo, "shrunk": shrunk, "path": path,
            "appraised_anchor_end": anchor,
            "method_version": ledger.method_version(), "pipeline_cross_check": {**cross, **after}}  # fmt: skip
@@ -495,7 +510,8 @@ def main() -> None:
             f"difference P10/P50/P90: {sim['diff_p10']:+.1f} / {sim['diff_p50']:+.1f} / {sim['diff_p90']:+.1f} pts"
         )
         print(
-            f"Max buy price ${r['max_buy_price_usd']:,.4g} (base up to ${r['max_price_base_usd']:,.4g}; bear up to ${r['max_price_bear_usd']:,.4g})"
+            f"Max buy price ${r['max_buy_price_usd']:,.4g} (shrunk base up to ${r.get('max_price_base_shrunk_usd', math.nan):,.4g}; "
+            f"bear up to ${r['max_price_bear_usd']:,.4g}; before the winner's-curse correction, base up to ${r['max_price_base_usd']:,.4g})"
         )
         print(
             "Base IRR with the exit multiple x0.75 / x1.5 / x2: "

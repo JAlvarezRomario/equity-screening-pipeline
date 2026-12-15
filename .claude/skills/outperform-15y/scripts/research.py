@@ -1,9 +1,11 @@
-"""The pipeline's missing research for a new WATCH or OUTPERFORM CANDIDATE, within the user's budget (Dec 12, 2026).
+"""The pipeline's missing research for a new WATCH or any current OUTPERFORM CANDIDATE, within the user's budget (Dec
+12, 2026; older candidates admitted Dec 14, 2026, so none stands ungraded for want of a batch).
 
     uv run python .claude/skills/outperform-15y/scripts/research.py status
     uv run python .claude/skills/outperform-15y/scripts/research.py T1 T2 ... [--dry-run]
 
-A ticker qualifies when its reveal's verdict is WATCH or OUTPERFORM CANDIDATE and the pipeline's research is
+A ticker qualifies when its reveal's verdict is WATCH or OUTPERFORM CANDIDATE (a WATCH only when first revealed
+within `NEW_DAYS`; a current OUTPERFORM CANDIDATE whatever its age) and the pipeline's research is
 pending: the moat and management grade, or the earnings check (and the book check where the dossier asks for the NAV
 lens). (The two AI value passes were removed from the pipeline on Dec 13, 2026.) For each, `fq research` makes what is missing or due, under a hard cap: what is
 left of the budget, at most `PER_COMPANY_USD`. The budget is the user's (`BUDGET_EUR`, converted at the saved
@@ -88,10 +90,12 @@ def plan(ticker: str, set_name: str) -> dict:
     rev = json.loads(rev_path.read_text(encoding="utf-8"))
     first = rev.get("first_reveal") or {}
     at = pd.to_datetime(first.get("revealed_at"), errors="coerce")
-    if not first.get("exact") or pd.isna(at) or (pd.Timestamp.now() - at).days > NEW_DAYS:
+    new = bool(first.get("exact")) and pd.notna(at) and (pd.Timestamp.now() - at).days <= NEW_DAYS
+    if not new and rev.get("verdict") != "OUTPERFORM CANDIDATE":  # any current candidate qualifies (Dec 14, 2026)
         return {
             "ok": False,
-            "why": f"not a new name (first revealed more than {NEW_DAYS} days ago, or before the ledger)",
+            "why": f"not a new name (first revealed more than {NEW_DAYS} days ago, or before the ledger) "
+            "and not a current OUTPERFORM CANDIDATE",
         }
     if rev.get("verdict") not in ELIGIBLE:
         return {"ok": False, "why": f"verdict {rev.get('verdict')}: research is only for {' or '.join(ELIGIBLE)}"}

@@ -54,3 +54,15 @@ def test_plan_needs_an_eligible_reveal(tmp_path, monkeypatch):
     new = {"verdict": "REJECT", "first_reveal": {"revealed_at": now, "exact": True}}
     (tmp_path / "A_reveal.json").write_text(json.dumps(new), encoding="utf-8")
     assert "REJECT" in research.plan("A", "benchmark")["why"]
+
+
+def test_old_candidate_qualifies_old_watch_does_not(tmp_path, monkeypatch):
+    monkeypatch.setattr(research, "WORK", tmp_path)
+    first = {"revealed_at": "2026-11-01T10:00:00", "exact": True}
+    (tmp_path / "A_reveal.json").write_text(json.dumps({"verdict": "WATCH", "first_reveal": first}), encoding="utf-8")
+    assert "not a new name" in research.plan("A", "benchmark")["why"]
+    oc = {"verdict": "OUTPERFORM CANDIDATE", "first_reveal": first}
+    (tmp_path / "A_reveal.json").write_text(json.dumps(oc), encoding="utf-8")
+    monkeypatch.setattr(research.dossier, "findings", lambda t: (None, None))
+    monkeypatch.setattr(research.dossier, "load_rows", lambda ts, s: pd.DataFrame())
+    assert "not in data/ranked_" in research.plan("A", "benchmark")["why"]  # past the age test

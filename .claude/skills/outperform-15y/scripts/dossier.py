@@ -796,6 +796,14 @@ def wht_residence_flag(ticker: str, hq_country) -> str | None:
     the rate is to be confirmed from the latest dividend announcement."""
     if not math.isnan(dividend_wht(ticker, None)):
         return None  # an issuer override already settles it
+    residence = load_tax_residence().get(ticker.upper())
+    if residence:  # confirmed from a dividend announcement (Dec 14, 2026)
+        rate = dividend_wht("", residence)
+        hq_rate = dividend_wht("", hq_country)
+        if rate == hq_rate or (math.isnan(rate) and math.isnan(hq_rate)):
+            return None
+        return (f"withholding: the payer's tax residence is recorded as {residence} ({_fmt(rate, '.0f')}%, "
+                f"`incorporation.txt`), not the headquarters' {hq_country} ({_fmt(hq_rate, '.0f')}%): use it for `wht_pct`")  # fmt: skip
     incorp = load_incorporation().get(ticker.upper())
     if not incorp:
         return None
@@ -810,17 +818,33 @@ def wht_residence_flag(ticker: str, hq_country) -> str | None:
 INCORPORATION = Path(__file__).resolve().parents[1] / "incorporation.txt"
 
 
-def load_incorporation() -> dict[str, str]:
-    """Ticker -> country of incorporation (the skill's `incorporation.txt`)."""
-    if not INCORPORATION.exists():
+def _incorporation_lines(path: Path | None = None) -> dict[str, tuple[str, str]]:
+    """Ticker -> (country of incorporation, tax residence for withholding or "") from `incorporation.txt`, whose lines
+    read `TICKER  Country[; tax: Residence]  # source`."""
+    path = path or INCORPORATION
+    if not path.exists():
         return {}
     out = {}
-    for line in INCORPORATION.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         entry = line.split("#")[0].strip()
         if entry:
-            ticker, _, country = entry.partition(" ")
-            out[ticker.upper()] = country.strip()
+            ticker, _, rest = entry.partition(" ")
+            country, _, tax = rest.partition(";")
+            tax = tax.strip()
+            residence = tax.split(":", 1)[1].strip() if tax.lower().startswith("tax:") else ""
+            out[ticker.upper()] = (country.strip(), residence)
     return out
+
+
+def load_incorporation() -> dict[str, str]:
+    """Ticker -> country of incorporation (the skill's `incorporation.txt`)."""
+    return {t: c for t, (c, _) in _incorporation_lines().items()}
+
+
+def load_tax_residence() -> dict[str, str]:
+    """Ticker -> the payer's tax residence for withholding, where a dividend announcement confirmed it (Dec 14, 2026);
+    the withholding rate keys on it, not on Yahoo's headquarters."""
+    return {t: r for t, (_, r) in _incorporation_lines().items() if r}
 
 
 def freshness_block(row: pd.Series, live: dict | None, grade) -> tuple[list[str], list[str]]:

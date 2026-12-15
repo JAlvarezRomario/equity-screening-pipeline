@@ -146,8 +146,14 @@ it turns their spread into a single number. It is not a frequency measured from 
   split equally between the two methods. It was frozen on Dec 13, 2026, when the pipeline's passes were removed:
   0.156 in log value (16%), about 1–2 points of IRR, over 86 skill-against-pass pairs from 43 reveals
   (`ledger.NOISE`). `ledger.shrink` pulls the base IRR's excess over the bar toward the cohort's median by noise² / the cohort's
-  spread², and the shrunk P(beat) is simulated at the price that gives that base. The verdict stands on the unshrunk
-  figures; the ranking and the candidates file show both.
+  spread², and the shrunk P(beat) is simulated at the price that gives that base. **Since Dec 14, 2026 the verdict
+  stands on the shrunk base** (user's choice): a label must agree with the skill's own best estimate, and before it a
+  name whose corrected odds were 42–48% was still called a candidate. The cohort (median and spread of base − bar over
+  the non-REJECT reveals) is frozen that day (`ledger.COHORT`: median −2.70, spread 3.54 points, 238 reveals), so a
+  verdict moves only with the company's figures or its price, never with other names' reveals. The maximum buy price is
+  the highest at which the shrunk base still clears the bar (`ledger.shrunk_max_price`) and the bear its floor; the
+  unshrunk one is kept in the reveal for reference. With a negative cohort median the correction asks for a margin
+  over the bar of about k / (1 − k) × 2.7 points (k = noise² / spread², about 0.1–0.3 for 1–2 points of IRR noise): some 0.2–1.2 points.
 
 ## The NAV lens
 For holdings, asset managers, insurers and banks, what compounds is net asset value per share; consolidated earnings,

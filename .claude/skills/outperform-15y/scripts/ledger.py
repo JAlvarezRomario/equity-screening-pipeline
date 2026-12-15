@@ -182,8 +182,20 @@ def measured_noise(reveals: list[dict] | None = None) -> dict:
             "n_pairs": len(ai_pairs), "n_skill": len(skill_vs)}  # fmt: skip
 
 
+# The cohort frozen on Dec 14, 2026 (user's choice), when the verdict moved onto the shrunk base IRR: measured live, the
+# cohort moved with each batch, so a name's verdict could flip with no news about it or its price. This is
+# `cohort_excess()` over the 238 stored non-REJECT reveals that day; the live measure stays for reference.
+COHORT = {"median_excess": -2.6953, "sd_excess": 3.5408, "n": 238, "frozen_on": "2026-12-14"}
+
+
+def cohort() -> dict:
+    """The cohort the shrinkage uses (`COHORT`, frozen Dec 14, 2026)."""
+    return dict(COHORT)
+
+
 def cohort_excess(reveals: list[dict] | None = None) -> tuple[float, float, int]:
-    """The median and the robust spread of (base IRR - bar) across the stored reveals that cleared their gates."""
+    """The median and the robust spread of (base IRR - bar) across the stored reveals that cleared their gates (the
+    live measure; the shrinkage reads the frozen `COHORT`)."""
     reveals = _reveals() if reveals is None else reveals
     xs = []
     for r in reveals:
@@ -206,16 +218,64 @@ def shrink(view: dict, price: float, base_irr: float, target: float, sd_log_valu
 
     if any(math.isnan(x) for x in (sd_log_value, median_excess, sd_excess, base_irr)) or sd_excess <= 0:
         return {}
+    k, sd_irr, shrunk = _shrunk_base(view, price, base_irr, target, sd_log_value, median_excess, sd_excess)
+    if not math.isfinite(shrunk):
+        return {}
+    return {"k": round(k, 3), "sd_irr": round(sd_irr, 2), "base_irr": shrunk,
+            "price_equivalent": returns.max_price(view, shrunk, "base")}  # fmt: skip
+
+
+def _shrunk_base(view: dict, price: float, base_irr: float, target: float, sd_log_value: float,
+                 median_excess: float, sd_excess: float) -> tuple[float, float, float]:  # fmt: skip
+    """The shrink factor, the noise in IRR points and the shrunk base IRR at `price` (NaN when it cannot be had)."""
+    import returns
+
     up = returns.case_irr(view, "base", price * math.exp(-sd_log_value))
     down = returns.case_irr(view, "base", price * math.exp(sd_log_value))
     sd_irr = (up - down) / 2
-    if not math.isfinite(sd_irr):
-        return {}
+    if not math.isfinite(sd_irr) or not math.isfinite(base_irr):
+        return math.nan, math.nan, math.nan
     k = min(sd_irr**2 / sd_excess**2, MAX_SHRINK)
-    excess = base_irr - target
-    shrunk = base_irr - k * (excess - median_excess)
-    return {"k": round(k, 3), "sd_irr": round(sd_irr, 2), "base_irr": shrunk,
-            "price_equivalent": returns.max_price(view, shrunk, "base")}  # fmt: skip
+    return k, sd_irr, base_irr - k * ((base_irr - target) - median_excess)
+
+
+def shrunk_max_price(view: dict, target: float, sd_log_value: float, median_excess: float, sd_excess: float) -> float:
+    """The highest price (USD) at which the *shrunk* base IRR still clears `target` (Dec 14, 2026): the base case's
+    maximum price after the winner's-curse correction. Solved, like `returns.max_price`, on the price net of surplus
+    cash, which is then added back. The search steps down from the unshrunk maximum (the shrunk one lies at or below it
+    when the cohort's median is negative) to the first price that clears, then bisects that step: near a zero price the
+    capped shrink is not monotonic, so the highest crossing is the one wanted. NaN when no price works."""
+    import returns
+
+    if any(math.isnan(x) for x in (sd_log_value, median_excess, sd_excess)) or sd_excess <= 0:
+        return math.nan
+    bare = {**view, "surplus_cash_ps_usd": 0.0}
+    top = returns.max_price(bare, target, "base")
+    if not top > 0:
+        return math.nan
+
+    def clears(p: float) -> bool:
+        base = returns.case_irr(bare, "base", p)
+        if base == math.inf:
+            return True
+        s = _shrunk_base(bare, p, base, target, sd_log_value, median_excess, sd_excess)[2]
+        return math.isfinite(s) and s >= target
+
+    hi = top * 4  # a positive median would put it above the unshrunk price
+    if clears(hi):
+        return hi + returns._surplus(view)
+    lo, step = top, 0.98
+    while not clears(lo):
+        hi, lo = lo, lo * step
+        if lo < top * 0.05:  # a correction this large means no sensible price clears
+            return math.nan
+    for _ in range(40):
+        mid = math.sqrt(lo * hi)
+        if clears(mid):
+            lo = mid
+        else:
+            hi = mid
+    return lo + returns._surplus(view)
 
 
 # ---- leak ----
