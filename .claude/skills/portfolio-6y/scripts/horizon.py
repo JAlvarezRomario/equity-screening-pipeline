@@ -152,6 +152,13 @@ def index_view(sp: dict | None = None) -> dict:
             "wht_pct": float(sp.get("wht_pct", 15.0)), "fund": True, "primary_lens": "earnings"}  # fmt: skip
 
 
+def gain_tax_of(view_or_ticker: dict | str) -> float:
+    """Capital-gains tax % for a view or ticker: `FUND_TAX_PCT` for the index fund, else `TAX_PCT`."""
+    if isinstance(view_or_ticker, str):
+        return FUND_TAX_PCT if view_or_ticker == "INDEX" else TAX_PCT
+    return FUND_TAX_PCT if view_or_ticker.get("fund") or view_or_ticker.get("ticker") == "INDEX" else TAX_PCT
+
+
 def taxes(view: dict) -> tuple[float, float]:
     """(share of a gross dividend kept, tax % on a realised gain) for a view: a fund's (withholding inside it lost,
     then `FUND_TAX_PCT`), else a share's (`dividend_kept`, `TAX_PCT`)."""
@@ -178,13 +185,17 @@ def year_multiple(entry: float, exit_multiple: float, years: int = YEARS, mode: 
 
 def flows_h(
     case: dict, oe0: float, fx_drift_pct: float, paid: float, years: int = YEARS, mode: str = "drift",
-    retained: dict | None = None,
+    retained: dict | None = None, surplus: float = 0.0,
 ) -> tuple[list[float], float]:
     """(gross dividends per share in years 1..`years`, the sale value per share in year `years`), USD. With `retained`
-    (the reveal's terms, `returns.flows`), the cash piled up by then is in the sale at the same share kept."""
+    (the reveal's terms, `returns.flows`), the cash piled up by then is in the sale at the same share kept. With
+    `surplus` (`surplus_cash_ps_usd`, already haircut), the operating entry multiple is net of it while the surplus
+    itself compounds at the corporate cash yield into the year-`years` sale (Dec 15, 2026)."""
     oe, shares, divs, cash = oe0, 1.0, [], 0.0
     b = case.get("buyback") or 0.0
-    entry = paid / oe0 if paid and oe0 > 0 else 0.0
+    surplus_cash = max(0.0, float(surplus or 0.0))
+    eff = max(paid - surplus_cash, returns.MIN_PRICE) if paid > 0 and surplus_cash > 0 else paid
+    entry = eff / oe0 if eff and oe0 > 0 else 0.0
     path = returns.multiple_path(entry, case["exit_multiple"])
     roic, keep, bb_record = returns.retained_terms(retained)
     gs = returns.growth_path(case)
@@ -192,11 +203,13 @@ def flows_h(
     for t, g in enumerate(gs[:years]):
         oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)
         divs.append(case["payout"] * oe / shares)
+        if surplus_cash > 0:
+            surplus_cash *= (1 + cash_rate) * (1 + fx_drift_pct / 100)
         if keep > 0:
             cash = cash * (1 + cash_rate) * (1 + fx_drift_pct / 100) + oe * returns.retained_share(case, gs[min(t + 1, len(gs) - 1)], roic, bb_record)
         if b > 0 and entry > 0:
             shares *= 1 - min(b / path[t], returns.MAX_RETIRE)
-    return divs, (year_multiple(entry, case["exit_multiple"], years, mode) * oe + keep * cash) / shares
+    return divs, (year_multiple(entry, case["exit_multiple"], years, mode) * oe + keep * cash + surplus_cash) / shares
 
 
 def after_tax_irr(
@@ -208,17 +221,12 @@ def after_tax_irr(
     surplus: float = 0.0,
     tax_pct: float = TAX_PCT,
 ) -> float:
-    """IRR, %, on `paid` of the dividends after tax and the sale less tax on the gain over `basis`. The surplus cash
-    (taken off the price paid by the engine) is still in the share price at the sale, so it counts in the gain."""
+    """IRR, %, on `paid` of the dividends after tax and the sale less tax on the gain over `basis`. `surplus` stays
+    optional for callers passing `paid` net of surplus; when `flows_h` carries surplus in `sale` on full `price`, pass
+    `surplus=0.0`."""
     cash = [d * kept for d in divs]
     cash[-1] += sale - tax_pct / 100 * (sale + surplus - basis)
     return returns.irr(paid, cash)
-
-
-def _view_price(view: dict, price: float) -> tuple[float, float]:
-    """(price paid net of surplus cash, the surplus) for a lens view."""
-    paid = returns.effective_price(view, price)
-    return paid, price - paid
 
 
 def case_irr_h(view: dict, name: str, price: float, gain_pct: float = 0.0, years: int = YEARS,
@@ -227,11 +235,11 @@ def case_irr_h(view: dict, name: str, price: float, gain_pct: float = 0.0, years
     already on the shares (0 for new money)."""
     case = view["cases"][name]
     oe0 = case.get("oe_ps0_usd", view["oe_ps0_usd"])
-    paid, surplus = _view_price(view, price)
-    divs, sale = flows_h(case, oe0, view.get("fx_drift_pct", 0.0), paid, years, mode, view.get("retained"))
+    surplus = returns._surplus(view)
+    divs, sale = flows_h(case, oe0, view.get("fx_drift_pct", 0.0), price, years, mode, view.get("retained"), surplus)
     basis = price / (1 + gain_pct / 100)
     kept, gain_tax = taxes(view)
-    return after_tax_irr(paid, divs, sale, kept, basis, surplus, gain_tax)
+    return after_tax_irr(price, divs, sale, kept, basis, 0.0, gain_tax)
 
 
 def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | None = None, key: str = "",
@@ -248,12 +256,12 @@ def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | 
     c = view["cases"]
     cases = returns.CASES
     oe0s = [c[k].get("oe_ps0_usd", view["oe_ps0_usd"]) for k in cases]
-    paid, surplus = _view_price(view, price)
+    surplus = returns._surplus(view)
     basis = price / (1 + gain_pct / 100)
     kept, gain_tax = taxes(view)
     drift, drift_sd = view.get("fx_drift_pct", 0.0), returns._fx_sd(view)
     p_ruin = ruin_h(returns.ruin(view)[0], years)
-    left = returns.ruin_cash(view, paid)
+    left = returns.ruin_cash(view, price)
     keys = returns.CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in cases) else ())
     x_rho = 1.0 if market else returns.EXIT_RHO
     w = math.sqrt(1 - x_rho**2)
@@ -278,14 +286,14 @@ def irr_draws(view: dict, price: float, gain_pct: float = 0.0, shocks: Shocks | 
             s["buyback"] = min(max(s["buyback"], 0.0), 1.0 - s["payout"])
         oe0 = max(returns._draw(*oe0s, z1), 1e-9)
         fx = drift + drift_sd * (zf[i] if zf else f) if drift_sd > 0 else drift
-        divs, sale = flows_h(s, oe0, fx, paid, years, retained=view.get("retained"))
+        divs, sale = flows_h(s, oe0, fx, price, years, retained=view.get("retained"), surplus=surplus)
         if p_ruin > 0 and _phi(RUIN_RHO * shocks.world[i] + r_w * zr) < p_ruin:
             # ruin in a uniform year: dividends until then, the recovery (a taxed loss) that year, nothing after
             year = min(int(uy * years), years - 1)
-            cash = [d * kept for d in divs[:year]] + [left - gain_tax / 100 * (left + surplus - basis)]
-            out[i] = returns.irr(paid, cash + [0.0] * (years - len(cash)))
+            cash = [d * kept for d in divs[:year]] + [left - gain_tax / 100 * (left - basis)]
+            out[i] = returns.irr(price, cash + [0.0] * (years - len(cash)))
             continue
-        out[i] = after_tax_irr(paid, divs, sale, kept, basis, surplus, gain_tax)
+        out[i] = after_tax_irr(price, divs, sale, kept, basis, 0.0, gain_tax)
     return out
 
 

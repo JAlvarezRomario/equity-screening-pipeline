@@ -414,3 +414,92 @@ def test_glance_table_one_column_per_option():
     assert row["Buy"][1] == "nothing" and row["New names to research"][1] == "none"
     assert row["P10, bad case (1 in 10)"][0] == "2.0% -> **2.9%**"
     assert row["Largest after"][0].startswith("AAA 64.0%")
+
+
+def test_switch_within_capped_country_frees_sold_weight(monkeypatch):
+    monkeypatch.setattr(advise, "TRADE_COST_PCT", 0.0)
+    meta = {f"J{i}": {"country": "Japan", "sector": f"S{i}"} for i in range(4)}
+    meta |= {f"U{i}": {"country": "United States", "sector": f"T{i}"} for i in range(7)}
+    meta["JNEW"] = {"country": "Japan", "sector": "SX"}
+    # Japan at 35% (at cap): selling J0 (10%) brings Japan to 25%, freeing 10% room for JNEW
+    hs = ([_h("J0", 10, 6), _h("J1", 10, 20), _h("J2", 10, 20), _h("J3", 5, 20)]
+          + [_h(f"U{i}", 10, 20) for i in range(6)] + [_h("U6", 5, 20)])  # fmt: skip
+    for h in hs[1:]:
+        h["new"] = _q(0.0)
+    res = advise.decide(hs, 0.0, [_u("JNEW", 15)], meta)
+    assert res["actions"]["J0"][0] == "SELL (switch)"
+    assert res["net"].get("JNEW", 0) == pytest.approx(10.0)
+
+
+def test_selling_held_index_uses_fund_tax(monkeypatch):
+    monkeypatch.setattr(advise.horizon, "TAX_PCT", 26.0)
+    monkeypatch.setattr(advise.horizon, "FUND_TAX_PCT", 18.5)
+    monkeypatch.setattr(advise, "TRADE_COST_PCT", 0.0)
+    hs = [_h(advise.INDEX, 10, 5, gain=100)] + [_h(f"H{i}", 10, 20) for i in range(9)]
+    for h in hs[1:]:
+        h["new"] = _q(0.0)
+    res = advise.decide(hs, 0.0, [_u("N", 15)])
+    assert res["actions"][advise.INDEX][0] == "SELL (switch)"
+    # 10% weight with 100% gain -> 5% gain, taxed at 18.5% (0.925%), not 26% (1.30%)
+    assert res["tax"] == pytest.approx(10 * 0.185 * 0.5)
+
+
+def test_country_spread_raises_index_hurdle_and_ranks_and_guards_switches(monkeypatch):
+    monkeypatch.setattr(advise, "TRADE_COST_PCT", 0.0)
+    hs = [_h(f"H{i}", 10, 4) for i in range(9)]
+    # Index at 6%; EM stock at 10% with 3% spread -> adj 7% (< 6 + 1.5), so INDEX wins over it
+    em = {**_u("EM", 10.0), "spread": 3.0}
+    dm = {**_u("DM", 9.0), "spread": 0.0}  # adj 9% (>= 7.5), beats EM (adj 7%) despite lower raw P50
+    res_em_only = advise.decide(hs, 10.0, [em, _index(6.0)])
+    assert set(res_em_only["net"]) == {advise.INDEX}
+    res_both = advise.decide(hs, 10.0, [em, dm, _index(6.0)])
+    assert "DM" in res_both["net"] and "EM" not in res_both["net"]
+    # Upward-risk switch from DM (0% spread, hold 6%) to EM (+3% spread, new 10.5% -> +4.5 raw, +1.5 adj < 3.0 bar) blocked
+    hs2 = [{**_h("A", 10, 6.0), "spread": 0.0}] + [_h(f"H{i}", 10, 20.0) for i in range(9)]
+    for h in hs2[1:]:
+        h["new"] = _q(0.0)
+    assert advise.decide(hs2, 0.0, [{**_u("EM2", 10.5), "spread": 3.0}])["actions"]["A"][0] == "HOLD"
+    assert advise.decide(hs2, 0.0, [{**_u("EM3", 12.5), "spread": 3.0}])["actions"]["A"][0] == "SELL (switch)"
+
+
+def test_derisk_still_derisks_after_mandatory_impaired_sell_with_tax_drag():
+    import numpy as np
+
+    rng = np.random.default_rng(5)
+    f = rng.standard_normal(3000)
+    # Impaired winner (+400% gain) triggers heavy tax drag so keep["p50"] is unreachable after Rule 1
+    bad = {**_drawn("BAD", 10, 12 + 8 * f), "gain": 400.0, "impaired": ["forensic"]}
+    hs = [bad] + [_drawn(f"H{i}", 10, 10 + 10 * f) for i in range(9)]
+    same = _drawn("SAME", 0, 11 + 14 * f)  # higher P50, same factor
+    apart = _drawn("APART", 0, 9.5 + 5 * rng.standard_normal(3000))  # slightly lower P50, diversifies
+    res = advise.decide(hs, 0.0, [same, apart], objective="derisk")
+    assert res["actions"]["BAD"] == ("SELL", "1 impaired")
+    assert res["net"].get("APART", 0) > 0  # did not collapse into pure P50 maximization
+
+
+def test_build_universe_keeps_all_outperform_candidates_and_skips_unverified(monkeypatch, tmp_path):
+    from datetime import datetime
+
+    app = {"ticker": "X", "written_at": "2026-12-10", "oe_ps0_usd": 1.0, "fx_drift_pct": 0.0, "wht_pct": 0.0,
+           "us_inflation_pct": 2.7, "gates": {"forensic": "pass", "business": "pass", "year10": "pass"},
+           "cases": {k: {"g1_5": 5.0, "g6_10": 5.0, "g11_15": 5.0, "payout": 0.5, "exit_multiple": 15.0}
+                     for k in ("bear", "base", "bull")}}  # fmt: skip
+    rev = {"price_usd": 10.0, "price_at": "2026-12-10", "currency": "USD", "sovereign_spread_pct": 0.0,
+           "lenses": {"earnings": {"irr": {"base": 12.0}, "shrunk": {"base_irr": 11.0}}}}  # fmt: skip
+    monkeypatch.setattr(advise, "load", lambda t: ({**app, "ticker": t}, rev))
+    monkeypatch.setattr(advise, "sector_country", lambda: {})
+    hist = {
+        "OC1": {"verdict": "OUTPERFORM CANDIDATE", "name": "OC1"},
+        "OC2": {"verdict": "OUTPERFORM CANDIDATE", "name": "OC2"},
+        "OC3": {"verdict": "OUTPERFORM CANDIDATE", "name": "OC3"},
+        "UNV": {"verdict": "OUTPERFORM CANDIDATE", "name": "UNV"},
+        "DUE": {"verdict": "WATCH", "name": "DUE"},
+        "W1": {"verdict": "WATCH", "name": "W1"},
+    }
+    uni = advise.build_universe(
+        set(), hist, offline=True, today=datetime(2026, 12, 15), live_top=2,
+        shocks=advise.horizon.Shocks(100, seed=0), due_map={"DUE": ["new-report"]}, unverified={"UNV"},
+    )
+    got = {u["ticker"] for u in uni}
+    assert {"OC1", "OC2", "OC3"} <= got  # all 3 OCs kept even though live_top=2
+    assert "UNV" not in got and "DUE" not in got and "W1" not in got

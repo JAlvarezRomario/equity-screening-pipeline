@@ -217,3 +217,27 @@ def test_wealth_draws_match_portfolio_q():
     assert added == pytest.approx(horizon.portfolio_q(parts + [(5.0, extra)], cash=5.0))
     assert horizon.wealth_draws([], cash=10.0) is None
     assert horizon.wealth_draws([], cash=10.0, n=5) == pytest.approx(np.full(5, 10.0 * horizon.cash_growth()))
+
+
+def test_surplus_cash_carries_at_cash_yield_not_operating_irr():
+    # Price 10, surplus cash 5 (so operating paid = 5, OE = 0.5 -> 10x), business doubles in 6y (g = 12.246%, payout 0,
+    # exit 10x -> operating sale = 10). Surplus cash compounds at 2.25%/yr to ~5.71, so total sale ~15.71 on 10 paid
+    # (~7.8%/yr before tax, ~6.2%/yr after 26% tax) — NOT the ~10-12%/yr that deducting surplus from `paid` gave.
+    case = {"g1_5": 12.2462, "g6_10": 12.2462, "g11_15": 12.2462, "payout": 0.0, "exit_multiple": 10.0}
+    app = _app(oe_ps0_usd=0.5, surplus_cash_ps_usd=5.0, cases={k: dict(case) for k in returns.CASES})
+    irr = horizon.case_irr_h(app, "base", 10.0)
+    assert 5.5 < irr < 7.0
+    # Ruin with 0 recovery on a cash-rich company must still produce a deep loss, not preserve surplus cash
+    ruin_app = _app(oe_ps0_usd=0.5, surplus_cash_ps_usd=5.0, p_ruin_15y=0.99, ruin_recovery_ps_usd=0.0,
+                    cases={k: dict(case) for k in returns.CASES})  # fmt: skip
+    draws = horizon.irr_draws(ruin_app, 10.0, shocks=horizon.Shocks(200, seed=0), key="R")
+    assert draws.mean() < 0.0
+
+
+def test_gain_tax_of_distinguishes_fund_and_stock(monkeypatch):
+    monkeypatch.setattr(horizon, "TAX_PCT", 26.0)
+    monkeypatch.setattr(horizon, "FUND_TAX_PCT", 18.5)
+    assert horizon.gain_tax_of("INDEX") == 18.5
+    assert horizon.gain_tax_of({"fund": True}) == 18.5
+    assert horizon.gain_tax_of("ACME") == 26.0
+    assert horizon.gain_tax_of({"ticker": "ACME"}) == 26.0

@@ -50,21 +50,29 @@ Read it before the first run of a session.
 - Position limits **12% max, 2% min**. A buy never takes a sector above 25% or a country above 35% (China and Hong
   Kong count as one); holdings already above these are reported, not sold.
 - Buy universe: **only names already revealed by outperform-15y** (OUTPERFORM CANDIDATE, WATCH), with a moat grade,
-  not split-suspected, appraised within 12 months, **plus the index fund** (`INDEX`). No new appraisal is paid for by
-  this skill.
+  not split-suspected, appraised within 12 months, not `unverified` (`not-found`) or due a new annual report in
+  `outperform-15y`, **plus the index fund** (`INDEX`). All `OUTPERFORM CANDIDATE`s are always priced and included (so
+  Option C and the derisk table see every diversifying candidate), plus the best `WATCH` names up to `--live-top`,
+  pre-ranked by shrunk, spread-adjusted 6-year base IRR. No new appraisal is paid for by this skill.
+- **Country risk spread** (Dec 15, 2026): displayed P10/P50/P90 figures stay pure expected after-tax USD returns, while
+  `outperform-15y`'s `sovereign_spread_pct` raises the `INDEX` hurdle (`INDEX_MARGIN_PTS + spread`), orders buys by
+  spread-adjusted P50 (`new_p50 - spread`, ties within 1 point broken by P10), and adds the spread step when switching
+  into a riskier country (switching *out* of a riskier country still requires the full 3-point raw bar). `spread_country`
+  (the riskier of HQ and reporting economy) is preferred over Yahoo HQ for the 35% country cap and country factor.
 - **The index fund is the default** (Dec 14, 2026, from a review of the four parts: a WATCH name is one the 15-year
   skill says does not beat the index by its bar at today's price, yet new money could go to it, and the plainest
   alternative was never weighed). `INDEX` is the 15-year skill's own index model (`sp500.json`, its exits on the same
   rule as the stocks'), held through a fund: the US withholding inside the fund is lost, its distributions and gain are
   taxed at the private `fund_tax_pct` (the rate after any partial exemption funds get; the share rate when not given)
   and its yearly cost `fund_ter_pct` (0.2 when not given) comes off the growth. In option A a single name, held or
-  new, takes new money only when its new-money P50 beats the fund's by **1.5 points** (`INDEX_MARGIN_PTS`); otherwise
-  the money goes to the fund, and a holding may be switched into it under rule 6. The fund has no size, sector or
-  country limit and no appraisal noise. A holding of an index fund is mapped to `INDEX` in `tickers.json`. Option B
-  (only add to holdings) does not get it unless it is held.
-- **Retained cash** (Dec 14, 2026): the engine now keeps owner earnings that are neither paid, nor bought back, nor
-  needed for growth, credited at the surplus-cash share (`retained_terms` in each reveal); the year-6 sale includes
-  what has piled up by then.
+  new, takes new money only when its new-money P50 beats the fund's by **1.5 points** (`INDEX_MARGIN_PTS`) plus its
+  country spread; otherwise the money goes to the fund, and a holding may be switched into it under rule 6. The fund has
+  no size, sector or country limit and no appraisal noise. A holding of an index fund is mapped to `INDEX` in
+  `tickers.json` and uses `fund_tax_pct` when sold. Option B (only add to holdings) does not get it unless it is held.
+- **Retained cash & surplus cash** (Dec 14–15, 2026): the engine keeps owner earnings that are neither paid, nor bought
+  back, nor needed for growth, credited at the surplus-cash share (`retained_terms` in each reveal), and carries
+  `surplus_cash_ps_usd` explicitly at the corporate cash yield into the year-6 sale (with `paid = price` and the
+  operating entry multiple net of surplus), so cash-heavy companies do not compound surplus cash at their operating IRR.
 
 The constants live at the top of `scripts/advise.py` and `scripts/horizon.py`; change them only on the user's word
 and update this section.
@@ -145,7 +153,8 @@ are the portfolio's own and give credit for spreading the money only as far as t
    - A holding without an outperform-15y appraisal stops the run: tell the user to appraise it with
      `outperform-15y` first (that skill's own rules and budget apply).
 3. **Diagnose** (playbook §3.3), anew in every review (never carried over from an earlier one; see "Every review
-   starts fresh"), for every holding that rule 1 sells and every holding with a loss:
+   starts fresh"), for every holding that rule 1 sells, every holding with a loss, and every holding flagged under
+   `Due` by `outperform-15y`'s report clock (`interim`, `new-report`, `overdue`, or `unverified`, even on a gain):
    read its memo (`output/analyses/<memo>`) and the gate notes in the advice JSON; check the moat and pricing power,
    accounting against cash flow and capex, debt against 50% of capital, and the current ratio; make **at most 2 web
    searches per name** for results or events newer than the appraisal (company releases, not prices or analyst

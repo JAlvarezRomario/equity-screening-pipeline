@@ -34,8 +34,8 @@ operational, and where the skill departs from it.
 - **Low turnover by rule.** At most 2 sales and 2 buys per review, and a 1% fee on each side. The playbook's
   "inactivity is a virtue" (Buffett via Marks), made a hard limit: the best two moves, not every move that clears
   the bar.
-- **Two options.** A (full universe) and B (only add to existing positions, no new names to research) are both
-  shown; the user picks.
+- **Three options.** A (full universe), B (only add to existing positions, no new names to research), and C (derisk,
+  raising the portfolio's simulated bad case P10 most with P50 never lower) are all shown; the user picks.
 - **Horizon 6 years**, not "almost never" (Fisher): the figures run to year 6 and assume a sale then. The 15-year
   appraisal is the business view; the 6-year cut only changes what the price path contributes.
 - **Scuttlebutt** (§3.1) is replaced by the pipeline's checks, the appraisal memo and at most 2 searches per name.

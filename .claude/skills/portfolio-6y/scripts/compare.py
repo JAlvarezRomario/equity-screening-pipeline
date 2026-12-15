@@ -33,15 +33,33 @@ import horizon  # noqa: E402
 INFLATION_PCT = 2.7  # the US inflation the outperform-15y appraisals assume, % a year (Dec 2026)
 
 
-def sell_all_investable(holdings: list[dict], cash: float, fee_pct: float, tax_pct: float) -> float:
-    """Share of today's value left to invest when every holding is sold today and the money bought into one fund:
-    each holding pays tax on its gain (a loss credited) and the fee on the sale and the buy; cash pays the buy fee."""
+def sell_all_investable(
+    holdings: list[dict], cash: float, fee_pct: float, tax_pct: float, fixed: float = 0.0
+) -> float:
+    """Share of the traded portfolio (`100 - fixed`) left to invest in the index fund when every non-index holding is
+    sold today: each pays tax on its gain (a loss credited) and the fee on both sides; cash pays the buy fee. An
+    existing `INDEX` holding is not sold (handled separately on its own hold draws)."""
+    base = 100.0 - float(fixed or 0.0)
+    if base <= 0:
+        return 0.0
     f = fee_pct / 100
-    out = cash / 100 * (1 - f)
+    out = cash / base * (1 - f)
     for h in holdings:
+        if h.get("ticker") == advise.INDEX:
+            continue
         g = h["gain"] / 100
-        out += h["weight"] / 100 * (1 - tax_pct / 100 * g / (1 + g) - f) * (1 - f)
+        out += h["weight"] / base * (1 - tax_pct / 100 * g / (1 + g) - f) * (1 - f)
     return out
+
+
+def inflation_of(advice: dict) -> float:
+    """Median `us_inflation_pct` from the advice's appraisals, falling back to `INFLATION_PCT`."""
+    vals = [
+        float(x["us_inflation_pct"])
+        for x in (advice.get("holdings") or []) + (advice.get("universe") or [])
+        if isinstance(x.get("us_inflation_pct"), (int, float))
+    ]
+    return float(np.median(vals)) if vals else INFLATION_PCT
 
 
 def irr_from_wealth(wealth: np.ndarray, years: int = horizon.YEARS) -> np.ndarray:
@@ -62,8 +80,16 @@ def total(rate_pct: float, years: int = horizon.YEARS) -> float:
 
 def rows(advice: dict) -> dict[str, dict]:
     """The table's rows, P10/P50/P90 nominal % a year, from a saved advice record."""
-    idx = np.asarray(advise.build_index(horizon.Shocks(horizon.SIM_N, seed=0))["draws_new"], dtype=float)
-    inv = sell_all_investable(advice["holdings"], advice["cash"], advice["settings"]["trade_cost"], horizon.TAX_PCT)
+    shocks = horizon.Shocks(horizon.SIM_N, seed=0)
+    idx = np.asarray(advise.build_index(shocks)["draws_new"], dtype=float)
+    fixed = float(advice.get("fixed") or 0.0)
+    base = 100.0 - fixed
+    inv = sell_all_investable(advice["holdings"], advice["cash"], advice["settings"]["trade_cost"], horizon.TAX_PCT, fixed)
+    wealth = inv * (1 + idx / 100) ** horizon.YEARS
+    for h in advice["holdings"]:
+        if h.get("ticker") == advise.INDEX and base > 0:
+            held_idx = np.asarray(advise.build_index(shocks, gain=h["gain"])["draws_hold"], dtype=float)
+            wealth = wealth + (h["weight"] / base) * (1 + held_idx / 100) ** horizon.YEARS
     out = {
         "Keep as is": advice["results"]["full"]["before"],
         "Option A (full universe)": advice["results"]["full"]["after"],
@@ -72,7 +98,7 @@ def rows(advice: dict) -> dict[str, dict]:
     if "derisk" in advice["results"]:  # advice saved before Dec 14, 2026 has no option C
         out["Option C (derisk)"] = advice["results"]["derisk"]["after"]
     return out | {
-        "Sell all, buy the index fund": quantiles(irr_from_wealth(inv * (1 + idx / 100) ** horizon.YEARS)),
+        "Sell all, buy the index fund": quantiles(irr_from_wealth(wealth)),
         "Index fund, fresh money (compare with single names only)": quantiles(idx),
     }
 
@@ -82,14 +108,15 @@ def main() -> None:
     ap.add_argument("advice")
     a = ap.parse_args()
     advice = json.loads(Path(a.advice).read_text(encoding="utf-8"))
+    infl = inflation_of(advice)
     print(f"Yearly return over {horizon.YEARS} years on today's value, after tax and fees, USD; "
-          f"real = less {INFLATION_PCT:g}% US inflation. P10 = 1 in 10 worse, P50 = middle, P90 = 1 in 10 better.")  # fmt: skip
+          f"real = less {infl:g}% US inflation. P10 = 1 in 10 worse, P50 = middle, P90 = 1 in 10 better.")  # fmt: skip
     print("| | P10 | P50 | P90 | P10 real | P50 real | P90 real | P50, 6-year total | P50 real, 6-year total |")
     print("|---|---|---|---|---|---|---|---|---|")
     for name, v in rows(advice).items():
         nom = [v[k] for k in ("p10", "p50", "p90")]
-        cells = [f"{x:.1f}%" for x in nom + [real(x) for x in nom]]
-        cells += [f"{total(nom[1]):+.0f}%", f"{total(real(nom[1])):+.0f}%"]
+        cells = [f"{x:.1f}%" for x in nom + [real(x, infl) for x in nom]]
+        cells += [f"{total(nom[1]):+.0f}%", f"{total(real(nom[1], infl)):+.0f}%"]
         print(f"| {name} | " + " | ".join(cells) + " |")
 
 
