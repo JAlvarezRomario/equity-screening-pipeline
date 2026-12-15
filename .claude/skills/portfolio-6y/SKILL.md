@@ -26,9 +26,16 @@ Read it before the first run of a session.
   money into names that fall together is refused.
 - **Broker fee 1% to buy and 1% to sell** (Dec 13, 2026): a switch pays both, cash put to work pays one. No net buy
   below 0.5%.
-- **At most 2 sales and 2 buys per review** (Dec 13, 2026). Trims count as sales. Sales go in this order: impaired
-  (the worst hold P50 first; any beyond the limit shows as "SELL next review"), trims, then the switches worth most
-  (edge x weight moved). Buys: at most 2 names bought or added to, top-ups included.
+- **Exactly 2 sales and at most 2 buys per review** (Dec 13, 2026; 2 sales always, Dec 15, 2026). Trims count as
+  sales. Sales go in this order: impaired (the worst hold P50 first; any beyond the limit shows as "SELL next
+  review"), trims, the switches worth most (edge x weight moved), then **rule 7, forced sales**, until there are 2.
+  Buys: at most 2 names bought or added to, top-ups included.
+- **Forced sales (rule 7; user, Dec 15, 2026)**: when rules 1–6 leave a sale slot free, the holding with the best net
+  edge is sold whole even below the bar. The net edge counts everything: the after-tax 6-year P50 of where its money
+  goes less its hold P50, the tax on its old gain and the 1% fee on each side (`horizon.switch_irr`, as rule 6); in
+  option C, the change in the portfolio's simulated P10. Stale holdings, the index fund and `--fixed` rows are never
+  forced. The edge is printed with the order (negative: what the sale is expected to cost). The robustness check runs
+  without rule 7 (`FORCE_SALES`).
 - **Three options every run**: **A** buys from the full universe (holdings and buyable names); **B** only adds to
   existing positions; **C, derisk** (user, Dec 14–15, 2026) buys from `OUTPERFORM CANDIDATE`s plus close, justified
   `WATCH` names (`price_to_max <= 1.15` and spread-adjusted new-money P50 beating `INDEX` by `INDEX_MARGIN_PTS`,
@@ -37,7 +44,7 @@ Read it before the first run of a session.
 - **Option C, derisk** (Dec 14, 2026): the measure is the portfolio's own simulated 6-year after-tax **P10** (names
   drawn together on the shared factors below), and the portfolio's P50 is never lower. Rules 1–4 are as in A. Rule 5
   places the money in rounds of **1%** (`DERISK_STEP`; a new name's first round 2%), each to the name that raises the
-  portfolio's P10 most per point placed, as long as the P50 stays at or above keep as is. The limits are A's (12% a
+  portfolio's P10 most per point placed, as long as the P50 stays at or above keep as is. The limits are A's (20% a
   name, 2 buys, the sector and country caps). Rule 6 sells a whole holding only when moving its money that way
   raises the portfolio's P10 by **0.5 points** (`DERISK_BAR_PTS`) after tax and fees, with its P50 no lower. Nothing
   waits for the next review, and there is no appraisal-noise check: the choice rests on the simulation, not on the
@@ -48,7 +55,7 @@ Read it before the first run of a session.
   money (a change of mix only: no tax or fees). The largest rise of P10 comes first.
 - Buyable names within **1 point** of the best new-money P50 cannot be told apart by the appraisals: among them the
   better P10 (bear case) is chosen first.
-- Position limits **12% max, 2% min**. A buy never takes a sector above 25% or a country above 35% (China and Hong
+- Position limits **20% max** (Dec 15, 2026; was 12%), **2% min**. A buy never takes a sector above 25% or a country above 35% (China and Hong
   Kong count as one); holdings already above these are reported, not sold.
 - Buy universe: **only names already revealed by outperform-15y** (OUTPERFORM CANDIDATE, WATCH), with a moat grade,
   not split-suspected, appraised within 12 months, not `unverified` (`not-found`) or due a new annual report in
@@ -97,16 +104,18 @@ and update this section.
    gate failed. A REJECT on valuation or the Year-10 gate alone is not impairment.
 2. **Stale -> no trade; re-appraise first**: the appraisal is over 12 months old, or step 3 finds a newer annual
    report that moves the thesis (pass `--stale T`).
-3. **Size limit -> trim** to 12% (Marks: trim on a risk limit, not because the price rose).
+3. **Size limit -> trim** to 20% (Marks: trim on a risk limit, not because the price rose).
 4. **Below 2% -> flagged** "HOLD (small)". It is added to only when it is one of the best places for new money
    (rules 5 and 6), since a top-up would use one of the 2 buys.
 5. **Fully invested**: cash and proceeds go to the best after-tax 6-year P50 (new money; option A: a single name
    only when it beats the index fund by 1.5 points, else the fund), at most 2 names, each up to
-   12%, a new name at least 2%, within the sector and country caps. If the 2 names cannot take it all within the
+   20%, a new name at least 2%, within the sector and country caps. If the 2 names cannot take it all within the
    limits, the better one takes the rest above them (the memo says so).
 6. **Superior opportunity -> switch** (Fisher's reason 3): sold only when the bar above is cleared on P50, P10, the
    no-rerating test and the portfolio P10, against where its money would actually go (the 2 buys), while the sale
    limit allows.
+7. **Forced sale -> sell all** (user, Dec 15, 2026): while fewer than 2 sales, the holding with the best net edge
+   (after tax and fees; option C: the portfolio's P10) is sold, even below the bar, and its money placed as in rule 6.
 
 Then a **robustness check** (report only): the rules rerun 200 times with every name's figures moved by noise of sd
 1.5 points, and at bars of 4 and 5 points. A proposed sale that fires in under 70% of draws is **fragile**. Names
@@ -208,7 +217,7 @@ are the portfolio's own and give credit for spreading the money only as far as t
 ## How to read the figures (the basis, in two lines: yearly, 6 years, nominal USD, after tax and fees; P10/P50/P90)
 ## Like for like (compare.py's table: keep / A / B / C / sell all into the index / index fresh money; nominal, real, 6-year total; one line on what it shows)
 
-## Orders and the rule behind each, per option (one line each: the rule, the figures that fired it; what waits for the next review)
+## Orders and the rule behind each, per option (one line each: the rule, the figures that fired it; a forced sale (rule 7) marked as such with its net edge; what waits for the next review)
 ## Holdings (the script's table: weight, gain, 15y verdict, hold P10/P50/P90, rerating bounds, action)
 ## Impairment and drawdown diagnostic (step 3: per name, temporary drop or impairment, the evidence, the searches)
 ## Held back (any proposed trade not advised, and why)

@@ -22,6 +22,10 @@ Rules, in order (`references/playbook.md` gives their sources):
    the tax and trading cost paid today (P50), its bear (P10) is no worse, with no multiple moving it still gains
    `FLAT_BAR_PTS`, and the portfolio's own simulated P10 is no worse after it (names drawn together on shared
    factors, `horizon.Shocks`: a switch that concentrates the risk is refused).
+7. Forced sale (user, Dec 15, 2026: every review sells `MAX_SELLS` whole holdings): while the sale limit allows, the
+   holding whose switch has the best net edge is sold in full even below the bar: the after-tax P50 of where its
+   money goes less its hold P50, the tax on its old gain and both fees counted (option C: the largest rise, or the
+   smallest fall, of the portfolio's simulated P10). Stale holdings and the index fund are never forced.
 The index fund (Dec 14, 2026): option A always holds `INDEX` among the buyable names (`horizon.index_view`: the
 15-year skill's index, taxed as a fund), with no size, sector or country limit. A single name, held or new, takes new
 money only when its new-money P50 beats the index fund's by `INDEX_MARGIN_PTS`; otherwise the money goes to the fund,
@@ -66,7 +70,7 @@ PIPELINE_PARQUETS = [ROOT / "data" / f"ranked_{s}.parquet" for s in ("benchmark"
 PIPELINE_CSVS = [ROOT / "output" / s / "full_analysis.csv" for s in ("benchmark", "portfolio")]
 
 SWITCH_BAR_PTS = 3.0  # after-tax P50 points a year a switch must add (user, Dec 13, 2026)
-MAX_WEIGHT = 12.0  # % of the portfolio: trim above (user, Dec 13, 2026)
+MAX_WEIGHT = 20.0  # % of the portfolio: trim above, and a buy's limit (user, Dec 15, 2026; was 12)
 MIN_WEIGHT = 2.0  # %: top up or flag below; a new name starts at least here
 STALE_DAYS = 365
 SECTOR_CAP = 25.0  # % a buy may not take a sector above (Klarman: diversify across unrelated business risks)
@@ -78,7 +82,8 @@ ALLOC_STEP = 0.25  # %: the round size in which tied names are filled
 PORT_P10_TOL = 0.25
 FLAT_BAR_PTS = 1.5  # points a switch must still add with no multiple moving (half the switch bar)
 TRADE_COST_PCT = 1.0  # % of each side traded: the broker's fee, 1% to buy and 1% to sell (user, Dec 13, 2026)
-MAX_SELLS = 2  # at most this many sales (and trims) per review (user, Dec 13, 2026)
+MAX_SELLS = 2  # sales (and trims) per review: rules 1-6 up to it, rule 7 fills the rest (user, Dec 15, 2026)
+FORCE_SALES = True  # rule 7: fill the sale limit even below the bar (user, Dec 15, 2026)
 MAX_BUYS = 2  # at most this many names bought or added to per review (user, Dec 13, 2026)
 MIN_TRADE_PCT = 0.5  # %: no net buy below this
 NOISE_PTS = 1.5  # appraisal noise, sd of a shift to each name's figures, for the robustness check
@@ -427,6 +432,7 @@ def decide(
     bar: float | None = None,
     fixed: float = 0.0,
     objective: str = "return",
+    force: bool | None = None,
 ) -> dict:
     """Apply the rules. `holdings`: dicts with ticker, weight, gain, hold/new (P10/P50/P90), impaired, stale.
     `universe`: buyable names not held, with new (P10/P50/P90); empty = only add to holdings (option B).
@@ -438,8 +444,11 @@ def decide(
     rise of the portfolio's simulated P10, its P50 kept at or above keep-as-is); rule 6 sells a whole holding only when
     moving its money that way raises the portfolio's P10 by `DERISK_BAR_PTS` after tax and fees, its P50 no lower.
     Never into the index fund: the picks come from the outperform candidates. Without draws (synthetic figures) the
-    option falls back to the return rules, and says so (`derisk_fallback`)."""
+    option falls back to the return rules, and says so (`derisk_fallback`).
+    `force` (rule 7; default `FORCE_SALES`): fill the sale limit with whole holdings, the best net edge first, even below the bar; False gives
+    the rules-only plan (the robustness check uses it)."""
     bar = SWITCH_BAR_PTS if bar is None else bar
+    force = FORCE_SALES if force is None else force
     c = TRADE_COST_PCT / 100
     by = {h["ticker"]: h for h in holdings} | {u["ticker"]: u for u in universe}
     w = {h["ticker"]: h["weight"] for h in holdings}
@@ -570,15 +579,16 @@ def decide(
         else:
             place(pool, "5 fully invested", "cash and proceeds to the best 6-year after-tax P50", sold)
 
-    def derisk_switches() -> list[tuple]:
+    def derisk_switches(gated: bool = True) -> list[tuple]:
         """Option C's switches that clear `DERISK_BAR_PTS`, the largest rise of the portfolio's P10 first:
-        (rise, holding, plan, (p10, p50) before, (p10, p50) after)."""
+        (rise, holding, plan, (p10, p50) before, (p10, p50) after). `gated` False (rule 7): every switch whose money
+        can be placed, stale holdings excepted."""
         out = []
         m_now = wealth_now()
         q_now = horizon.wealth_q(m_now, base)
         for h in live:
             t = h["ticker"]
-            if t in sold or t in buys or w[t] <= EPS or h.get("draws_hold") is None:
+            if t in sold or t in buys or w[t] <= EPS or h.get("draws_hold") is None or t == INDEX:
                 continue
             tg = targets_d(sold | {t})
             if not tg:
@@ -593,7 +603,7 @@ def decide(
                 continue
             q = horizon.wealth_q(m_after, base)
             rise = q["p10"] - q_now["p10"]
-            if rise >= DERISK_BAR_PTS and q["p50"] >= q_now["p50"] - EPS:
+            if not gated or (rise >= DERISK_BAR_PTS and q["p50"] >= q_now["p50"] - EPS):
                 out.append((rise, h, plan, (q_now["p10"], q_now["p50"]), (q["p10"], q["p50"])))
         return sorted(out, key=lambda x: -x[0])
 
@@ -601,15 +611,16 @@ def decide(
         q = _portfolio_q(kept, bought, by, pool, 100 - fixed)
         return q["p10"] if q else None
 
-    def switches(chosen: set[str], fresh: bool = False) -> list[tuple]:
+    def switches(chosen: set[str], fresh: bool = False, gated: bool = True) -> list[tuple]:
         """The switches that clear the bar, worth most first: (worth, adv, holding, plan, p50, p10, flat, port).
         `port`: the portfolio's simulated P10 (before, after), or None without draws. `fresh`: as at the next review:
-        new buy slots, into names not already bought in this review."""
+        new buy slots, into names not already bought in this review. `gated` False (rule 7): every switch whose money
+        can be placed, the index fund excepted, whatever its edge."""
         out = []
         before = port_p10(w, buys)
         for h in live:
             t = h["ticker"]
-            if t in sold or t in buys or w[t] <= EPS:
+            if t in sold or t in buys or w[t] <= EPS or (not gated and t == INDEX):
                 continue
             tg = targets(sold | {t})
             if fresh:
@@ -630,7 +641,7 @@ def decide(
             tot_plan = sum(a for _, a in plan) or 1.0
             buy_spread = sum(a * _spread(by[x]) for x, a in plan) / tot_plan
             spread_step = max(0.0, buy_spread - _spread(h))
-            if not (adv >= bar + spread_step and p10 >= h["hold"]["p10"] and flat >= FLAT_BAR_PTS):
+            if gated and not (adv >= bar + spread_step and p10 >= h["hold"]["p10"] and flat >= FLAT_BAR_PTS):
                 continue
             # the portfolio's own bad case must be no worse: the name's P10 alone gives no credit for spreading the
             # money, and no debit for piling it into names that fall together
@@ -641,16 +652,17 @@ def decide(
                     bought[x] = bought.get(x, 0.0) + a
                 after = port_p10({**w, t: 0.0}, bought)
                 if after is not None:
-                    if after < before - PORT_P10_TOL:
+                    if gated and after < before - PORT_P10_TOL:
                         continue
                     port = (before, after)
-            out.append((adv * w[t], adv, h, plan, p50, p10, flat, port))  # worth: the edge times the money moved
+            # worth: the edge times the money moved; a forced sale (rule 7) goes by the edge alone
+            out.append((adv * w[t] if gated else adv, adv, h, plan, p50, p10, flat, port))
         return sorted(out, key=lambda x: -x[0])
 
     def why_of(adv, h, plan, p50, p10, flat, port) -> str:
         names = [x for x, _ in sorted(plan, key=lambda p: -p[1])]
         pp = f"; portfolio P10 {port[0]:.1f}% -> {port[1]:.1f}%" if port else ""
-        return (f"after-tax 6y P50 {h['hold']['p50']:.1f}% -> {p50:.1f}% (+{adv:.1f} pts), "
+        return (f"after-tax 6y P50 {h['hold']['p50']:.1f}% -> {p50:.1f}% ({adv:+.1f} pts), "
                 f"P10 {h['hold']['p10']:.1f}% -> {p10:.1f}%; with no rerating {flat:+.1f} pts{pp}; into "
                 f"{', '.join(names)}")  # fmt: skip
 
@@ -683,6 +695,34 @@ def decide(
         sold.add(t)
         room.pop(t, None)
         place(pool, "6 superior opportunity", f"proceeds of {t}", sold)
+    # 7. forced sales (user, Dec 15, 2026): fill the sale limit with whole holdings, the best net edge first, even
+    # below the bar; stale holdings were frozen above and the index fund is skipped
+    while force and n_sells < MAX_SELLS:
+        if derisk:
+            cands = derisk_switches(gated=False)
+            if not cands:
+                break
+            rise, h, plan, (p10a, p50a), (p10b, p50b) = cands[0]
+            t = h["ticker"]
+            names = ", ".join(x for x, _ in sorted(plan, key=lambda p: -p[1]))
+            sell(t, w[t], "7 forced sale", f"below the bar: portfolio P10 {p10a:.1f}% -> {p10b:.1f}% ({rise:+.1f} "
+                                            f"pts), P50 {p50a:.1f}% -> {p50b:.1f}%, after tax and fees; into {names}")  # fmt: skip
+            sold.add(t)
+            room.pop(t, None)
+            place_derisk(pool, "7 forced sale", f"proceeds of {t}", sold, -math.inf)
+        else:
+            cands = switches(set(buys), gated=False)
+            if not cands:
+                break
+            _, adv, h, plan, p50, p10, flat, port = cands[0]
+            t = h["ticker"]
+            sell(t, w[t], "7 forced sale", "below the bar: " + why_of(adv, h, plan, p50, p10, flat, port))
+            sold.add(t)
+            room.pop(t, None)
+            place(pool, "7 forced sale", f"proceeds of {t}", sold)
+        actions[t] = ("SELL (forced)", "7 forced sale")
+        n_sells += 1
+
     # what the sale limit holds back: switches that clear the bar on their own (fresh buys), for the next review
     waiting = []
     for _, adv, h, plan, p50, p10, flat, port in [] if derisk else switches(set(), fresh=True):
@@ -793,7 +833,7 @@ def robustness(
     import random
 
     rng = random.Random(seed)
-    sells = {t["ticker"] for t in res["trades"] if t["side"] == "sell"}
+    sells = {t["ticker"] for t in res["trades"] if t["side"] == "sell" and t["rule"] != "7 forced sale"}
     count: dict[str, int] = {}
     for _ in range(draws):
         hs, us = [dict(x) for x in holdings], [dict(x) for x in universe]  # each moved field is replaced, not edited
@@ -807,13 +847,13 @@ def robustness(
             for f in ("draws_hold", "draws_new"):
                 if x.get(f) is not None:
                     x[f] = x[f] + e
-        r = decide(hs, cash, us, meta, fixed=fixed)
+        r = decide(hs, cash, us, meta, fixed=fixed, force=False)
         for t in {t["ticker"] for t in r["trades"] if t["side"] == "sell"}:
             count[t] = count.get(t, 0) + 1
     fires = {t: count.get(t, 0) / draws for t in sorted(sells, key=lambda t: -count.get(t, 0))}
     bars = {}
     for b in (SWITCH_BAR_PTS + 1, SWITCH_BAR_PTS + 2):
-        r = decide(holdings, cash, universe, meta, bar=b, fixed=fixed)
+        r = decide(holdings, cash, universe, meta, bar=b, fixed=fixed, force=False)
         bars[f"{b:g}"] = {"sells": sorted({t["ticker"] for t in r["trades"] if t["side"] == "sell"}),
                           "tax": r["tax"], "after": r["after"]}  # fmt: skip
     return {"noise_pts": sd, "draws": draws, "fires": fires,
@@ -1021,7 +1061,8 @@ def print_report(results: dict[str, dict], holdings: list[dict], universe: list[
 
 
 def print_option(title: str, res: dict, by: dict) -> None:
-    print(f"\n# {title} (at most {MAX_SELLS} sales and {MAX_BUYS} buys; fee {TRADE_COST_PCT:g}% a side)")
+    print(f"\n# {title} ({MAX_SELLS} sales, rule 7 filling the rest; at most {MAX_BUYS} buys; "
+          f"fee {TRADE_COST_PCT:g}% a side)")  # fmt: skip
     if res.get("derisk_fallback"):
         print("NOTE: a name has no simulation draws, so this option fell back to the return rules (option A's).")
     elif res.get("objective") == "derisk":

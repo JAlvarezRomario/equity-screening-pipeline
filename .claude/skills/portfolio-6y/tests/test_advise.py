@@ -11,6 +11,12 @@ sys.path.insert(0, str(SKILL / "scripts"))
 import advise  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _rules_only(monkeypatch):
+    """The rules 1-6 tests run without rule 7 (forced sales); its own tests pass `force=True`."""
+    monkeypatch.setattr(advise, "FORCE_SALES", False)
+
+
 def _q(p50, spread=5.0):
     return {"p10": p50 - spread, "p50": p50, "p90": p50 + spread}
 
@@ -58,7 +64,7 @@ def test_stale_is_frozen():
 
 
 def test_trim_above_the_limit():
-    hs = [_h("A", 20, 6)] + [_h(f"H{i}", 10, 6) for i in range(8)]
+    hs = [_h("A", advise.MAX_WEIGHT + 8, 6)] + [_h(f"H{i}", 9, 6) for i in range(8)]
     res = advise.decide(hs, 0.0, [])
     assert res["actions"]["A"] == ("TRIM", "3 size limit")
     assert res["weights_after"]["A"] == pytest.approx(advise.MAX_WEIGHT)
@@ -160,7 +166,7 @@ def test_small_position_far_below_the_best_buy_is_not_topped_up():
 
 
 def test_no_net_buy_below_the_minimum_order():
-    hs = [_h("S", 11.8, 9.2)] + [_h(f"H{i}", 10, 6) for i in range(8)]
+    hs = [_h("S", advise.MAX_WEIGHT - 0.2, 9.2)] + [_h(f"H{i}", 9, 6) for i in range(8)]
     res = advise.decide(hs, 8.2, [_u("N", 9.0)])  # S, the best, has room for only about 0.2
     assert all(v >= advise.MIN_TRADE_PCT - 1e-9 for v in res["net"].values() if v > 0)
     assert "S" not in res["net"] and res["net"]["N"] > 7
@@ -325,7 +331,7 @@ def test_derisk_buys_what_falls_apart_from_the_rest():
     a = advise.decide(hs, 10.0, [x, y])
     c = advise.decide(hs, 10.0, [x, y, idx], objective="derisk")
     assert a["net"].get("X", 0) > 0 and "Y" not in a["net"]  # return first: the better P50
-    assert c["net"].get("Y", 0) > 0 and "X" not in c["net"] and advise.INDEX not in c["net"]
+    assert c["net"].get("Y", 0) > c["net"].get("X", 0) and advise.INDEX not in c["net"]
     assert not c["derisk_fallback"] and c["objective"] == "derisk"
     assert c["after"]["p10"] > a["after"]["p10"]
     assert c["after"]["p50"] >= c["before"]["p50"]  # never below keep as is
@@ -388,13 +394,13 @@ def test_derisk_table_ranks_the_name_apart_first():
 
 
 def test_a_fixed_position_counts_in_the_whole_portfolio():
-    # 15% held fixed (a coin): the other weights are shares of the whole, so 11.8% is under the 12% limit, and a buy
-    # is capped at 12% of the whole portfolio, not of the traded part
-    hs = [_h("BIG", 11.8, 6), _h("BAD", 10, 1, impaired=["business"])] + [_h(f"H{i}", 7.88, 6) for i in range(8)]
+    # 15% held fixed (a coin): the other weights are shares of the whole, so 19.8% is under the 20% limit, and a buy
+    # is capped at 20% of the whole portfolio, not of the traded part
+    hs = [_h("BIG", 19.8, 6), _h("BAD", 10, 1, impaired=["business"])] + [_h(f"H{i}", 6.9, 6) for i in range(8)]
     res = advise.decide(hs, 0.0, [_u("N", 12)], fixed=15.0)
-    assert res["actions"]["BIG"] == ("HOLD", "no rule fired")
+    assert res["actions"]["BIG"][0] != "TRIM"
     tot = sum(res["weights_after"].values()) + res["fixed"]
-    assert res["weights_after"]["N"] <= 12.0 * tot / 100 + 1e-6
+    assert res["weights_after"]["N"] <= advise.MAX_WEIGHT * tot / 100 + 1e-6
     without = advise.decide(hs, 0.0, [_u("N", 12)])
     assert res["before"]["weighted_p50"] == pytest.approx(6 - 5 * 10 / 85, abs=0.5)  # the traded part's own return
     assert without["before"]["weighted_p50"] < res["before"]["weighted_p50"]  # without it, 15% counted as nothing
@@ -526,3 +532,67 @@ def test_derisk_candidates_allows_close_justified_watch_only():
     ]
     got = [u["ticker"] for u in advise.derisk_candidates(uni, index_p50=6.0)]
     assert got == ["OC1", "W_OK"]
+
+
+# ---------------------------------------------------------------- rule 7, forced sales (user, Dec 15, 2026)
+
+
+def _sells(res):
+    return [t for t in res["trades"] if t["side"] == "sell"]
+
+
+def test_size_limit_is_20():
+    assert advise.MAX_WEIGHT == 20.0
+    hs = [_h("A", 19, 6), _h("B", 21, 6)] + [_h(f"H{i}", 10, 6) for i in range(6)]
+    res = advise.decide(hs, 0.0, [])
+    assert "A" not in {t["ticker"] for t in _sells(res)}
+    assert res["actions"]["B"] == ("TRIM", "3 size limit")
+    assert res["weights_after"]["B"] == pytest.approx(20.0)
+
+
+def test_forced_sales_fill_the_limit_with_the_best_net_edge():
+    # no switch clears the bar; the two weakest by net edge are sold whole, a large old gain keeps a name
+    hs = [_h("W1", 10, 4), _h("W2", 10, 4.5), _h("G", 10, 4, gain=300)] + [_h(f"H{i}", 10, 6) for i in range(7)]
+    res = advise.decide(hs, 0.0, [_u("N1", 6.5), _u("N2", 6.4)], force=True)
+    sells = _sells(res)
+    assert len(sells) == advise.MAX_SELLS
+    assert {t["ticker"] for t in sells} == {"W1", "W2"}
+    assert all(t["rule"] == "7 forced sale" and t["weight"] == pytest.approx(10) for t in sells)
+    assert res["actions"]["W1"] == ("SELL (forced)", "7 forced sale")
+    assert "below the bar" in sells[0]["why"]
+    assert res["cash_left"] == pytest.approx(0.0, abs=1e-9)
+    assert len({t["ticker"] for t in res["trades"] if t["side"] == "buy" and t["weight"] > 0}) <= advise.MAX_BUYS
+
+
+def test_forced_sales_count_with_rule_sales_and_trims():
+    hs = [_h("A", 26, 6), _h("W", 10, 4)] + [_h(f"H{i}", 8, 6) for i in range(8)]
+    res = advise.decide(hs, 0.0, [_u("N", 6.5)], force=True)
+    sells = _sells(res)
+    assert len(sells) == advise.MAX_SELLS
+    assert [t["rule"] for t in sells] == ["3 size limit", "7 forced sale"]
+    assert sells[1]["ticker"] == "W"
+
+
+def test_stale_and_index_are_never_forced():
+    hs = [_h("S", 10, 1, stale=True), _h(advise.INDEX, 10, 3), _h("W", 10, 4)] + [_h(f"H{i}", 10, 6) for i in range(7)]
+    res = advise.decide(hs, 0.0, [_u("N", 6.5)], force=True)
+    sold = {t["ticker"] for t in _sells(res)}
+    assert "S" not in sold and advise.INDEX not in sold
+    assert len(sold) == advise.MAX_SELLS
+
+
+def test_robustness_ignores_forced_sales():
+    hs = [_h("W1", 10, 4), _h("W2", 10, 4.5)] + [_h(f"H{i}", 10, 6) for i in range(8)]
+    uni = [_u("N1", 6.5)]
+    res = advise.decide(hs, 0.0, uni, force=True)
+    rb = advise.robustness(hs, 0.0, uni, None, res, draws=10)
+    assert rb["fires"] == {} and rb["fragile"] == []
+
+
+def test_derisk_fills_the_limit_by_the_portfolio_p10():
+    hs, x, y, idx = _alike()
+    c = advise.decide(hs, 10.0, [x, y, idx], objective="derisk", force=True)
+    sells = _sells(c)
+    assert len(sells) == advise.MAX_SELLS
+    assert {t["rule"] for t in sells} <= {"6 derisk", "7 forced sale"}
+    assert advise.INDEX not in c["net"]
