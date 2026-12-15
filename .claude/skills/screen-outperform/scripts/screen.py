@@ -5,8 +5,8 @@
 Ranks the pipeline's universe by an explicit 15-year outperformance prior combining:
   1. Entry cheapness (equity-level `EPV_Per_Share_Yield` + haircut excess-cash cushion for operating
      companies; `Effective_NAV_to_Price` / `NAV_to_Price` for holdings/financials),
-  2. Year-10 real compounding runway (`Revenue_Per_Share_CAGR`, `Per_Share_Compounding`,
-     `Share_Reduction_Rate`, or `NAV_Compounding`), and
+  2. Year-10 runway (`Revenue_Per_Share_CAGR`, `Per_Share_Compounding`, `Share_Reduction_Rate`, or
+     `Book_Per_Share_Compounding`), gated by the return identity (yield + real growth, see RETURN_*), and
   3. Durability & forensic cleanliness (`Quality_Score`, `ROIC_Norm`, Moat/Management grades,
      clean Beneish/FCF/leverage, and penalties for `Peak_Margin` / `Cyclical`), and
   4. A soft owner-alignment bonus (`heldPercentInsiders` between 10% and 60%; operating firms only).
@@ -37,14 +37,30 @@ ANALYSES_DIR = ROOT / "output" / "analyses"
 # 1.5x real NAV per share in 10 years (the Year-10 gate) at about 3% US inflation needs about 7.3% a year nominal,
 # ex-dividend: `Book_Per_Share_Compounding` (book per share, US terms, R²-shrunk); the NAV arm's runway gate.
 NAV_MIN_GROWTH = 7.0
-# The NAV arm was shut by a units bug until Dec 11, 2026, so none of the calibration runs tested it: it may fill at most
-# this share of the picks until NAV-lens appraisals exist to calibrate it.
-MAX_NAV_SHARE = 0.3
-# The cash-cow route (Dec 11, 2026, with outperform-15y's Year-10 gate turned from growth to durability): a business
-# that holds its earnings power after inflation returns its yield plus inflation, so at a high enough yield it needs no
-# growth. It must be cheap, steady and not shrinking: these replace the runway gate for it.
-CASH_COW_MIN_YIELD = 12.0  # EPV_Per_Share_Yield, %: flat real earnings then return about 15% a year
-CASH_COW_MIN_SMOOTHNESS = 0.45  # Owner_Smoothness: lumpy earnings are the trap a flat business hides
+# The NAV arm was shut by a units bug until Dec 11, 2026; it was capped at 30% of the picks until NAV-lens appraisals
+# existed. By Dec 15, 2026 there were 32: 3 OUTPERFORM CANDIDATEs (9%), as the growth route's 5 of 66 (8%). Raised to
+# half, still a cap so one lens cannot fill a batch.
+MAX_NAV_SHARE = 0.5
+# The return identity (Dec 15, 2026; replaces the growth route, revenue/share >= 8%, and the cash-cow route, yield >=
+# 12%, which left a 8-12% yield growing 3-8% in neither, though outperform-15y's Year-10 gate has tested durability,
+# not growth, since Dec 11). Held at a steady multiple, a share returns its owner yield plus nominal growth: yield +
+# real growth + about 3% US inflation, against a 10% base hurdle plus a point for the exit multiple's drift:
+RETURN_MIN = 8.0  # EPV_Per_Share_Yield + real per-share growth (capped at RETURN_GROWTH_CAP), %
+RETURN_GROWTH_CAP = 12.0  # past growth above this rarely lasts (outperform-15y/references/base-rates.md)
+# Durability: the Year-10 gate wants the base case's earnings per share kept in real terms; a past real decline beyond
+# measurement noise fails it.
+MIN_REAL_GROWTH = -1.5
+# Below this real growth the yield carries the return, so the earnings must be steady and not falling (the old cash
+# cow's tests): lumpy earnings are the trap a flat business hides.
+STEADY_BELOW_GROWTH = 3.0
+STEADY_MIN_SMOOTHNESS = 0.45  # Owner_Smoothness
+US_INFLATION_DEFAULT = 0.03  # when `Inflation_US_Mean` is missing
+# Grades (Dec 15, 2026): the average of Moat and Management at least GRADE_MIN_AVG and neither below GRADE_MIN_EACH.
+# One grade at 3.0 used to exclude: 0151.HK (Management 3.0) and 0900.HK (Moat 3.0) became OUTPERFORM CANDIDATEs.
+GRADE_MIN_EACH, GRADE_MIN_AVG = 3.0, 3.25
+# A failed earnings or book check costs prior points instead of excluding (3998.HK failed it and still became an
+# OUTPERFORM CANDIDATE); the appraisal reads the check and judges it. `Data_Suspect` still excludes.
+FAILED_CHECK_PENALTY = 0.08
 # Owner alignment (Dec 12, 2026, from REFERENCES/Screening Long-Term Market Outperformers.pdf, Pillar 6): founder-led
 # firms beat by about 4.4% a year after controls (Fahlenbrach 2009); family-controlled firms by about 3% a year, 5.4%
 # among small caps (Credit Suisse Family 1000). A soft bonus, never a gate (the user's choice): 0 below 10% held by
@@ -64,7 +80,7 @@ NEEDED_COLS = [
     "ROIC_Norm", "ROIC_Trend", "Per_Share_Compounding", "Revenue_Per_Share_CAGR",
     "Owner_Earnings_Compounding", "Owner_Smoothness", "Owner_Trend",
     "Share_Reduction_Rate", "NAV_Compounding", "Book_Per_Share_Compounding",
-    "Excess_Inflation_10Y", "Peak_Margin_Ratio",
+    "Excess_Inflation_10Y", "Inflation_US_Mean", "Peak_Margin_Ratio",
     "Beneish_M", "FCF_Conversion", "NetDebt_to_EBIT",
     "Data_Suspect", "Accounting_Flag", "Cyclical", "Peak_Margin", "Distress",
     "heldPercentInsiders",
@@ -101,15 +117,44 @@ def _nav_ratio(df: pd.DataFrame) -> pd.Series:
     return eff.combine_first(raw) / 100.0
 
 
-def _cash_cow(df: pd.DataFrame, epv: pd.Series) -> pd.Series:
-    """Cheap, steady and not shrinking: owner yield >= CASH_COW_MIN_YIELD (and <= 45%), per-share earnings trend not
-    falling, revenue per share flat or better in real terms (`Per_Share_Compounding` >= 0, real and R²-shrunk), and
-    smooth owner earnings."""
-    trend = pd.to_numeric(df.get("Owner_Trend"), errors="coerce")
-    psc = pd.to_numeric(df.get("Per_Share_Compounding"), errors="coerce")
-    smooth = pd.to_numeric(df.get("Owner_Smoothness"), errors="coerce")
-    return ((epv >= CASH_COW_MIN_YIELD) & (epv <= 45.0) & (trend >= 0) & (psc >= 0)
-            & (smooth >= CASH_COW_MIN_SMOOTHNESS)).fillna(False)  # fmt: skip
+def _num(df: pd.DataFrame, col: str) -> pd.Series:
+    """A column as floats; all NaN when absent."""
+    if col not in df:
+        return pd.Series(np.nan, index=df.index, dtype=float)
+    return pd.to_numeric(df[col], errors="coerce")
+
+
+def _real_growth(df: pd.DataFrame) -> pd.Series:
+    """Real per-share growth, % a year: `Per_Share_Compounding` (owner earnings per share in US terms, nominal,
+    R²-shrunk; `metrics/valuation.py`), else `Revenue_Per_Share_CAGR` (US terms, nominal), less US inflation over the
+    same years (`Inflation_US_Mean`, a fraction)."""
+    nominal = _num(df, "Per_Share_Compounding").combine_first(_num(df, "Revenue_Per_Share_CAGR"))
+    return nominal - _num(df, "Inflation_US_Mean").fillna(US_INFLATION_DEFAULT) * 100.0
+
+
+def _steady(df: pd.DataFrame) -> pd.Series:
+    """Smooth owner earnings (`Owner_Smoothness` >= STEADY_MIN_SMOOTHNESS) whose trend is not falling."""
+    return ((_num(df, "Owner_Smoothness") >= STEADY_MIN_SMOOTHNESS) & (_num(df, "Owner_Trend") >= 0)).fillna(False)
+
+
+def _return_ok(df: pd.DataFrame, epv: pd.Series, min_epv_yield: float) -> pd.Series:
+    """The operating arm's runway gate (see RETURN_*): owner yield in [min_epv_yield, 45], real growth at least
+    MIN_REAL_GROWTH, yield + real growth (capped) at least RETURN_MIN, and steady earnings where real growth is below
+    STEADY_BELOW_GROWTH."""
+    g = _real_growth(df)
+    ok = (epv >= min_epv_yield) & (epv <= 45.0) & (g >= MIN_REAL_GROWTH)
+    ok &= epv + g.clip(upper=RETURN_GROWTH_CAP) >= RETURN_MIN
+    ok &= (g >= STEADY_BELOW_GROWTH) | _steady(df)
+    return ok.fillna(False)
+
+
+def _grades_ok(moat: pd.Series, mgmt: pd.Series, graded_only: bool) -> pd.Series:
+    """GRADE_MIN_EACH on each grade and GRADE_MIN_AVG on their average; ungraded passes unless `graded_only`."""
+    graded = moat.notna() & mgmt.notna()
+    ok = (moat >= GRADE_MIN_EACH) & (mgmt >= GRADE_MIN_EACH) & ((moat + mgmt) / 2.0 >= GRADE_MIN_AVG)
+    if graded_only:
+        return ok.fillna(False)
+    return (~graded & (moat.isna() | (moat >= GRADE_MIN_EACH)) & (mgmt.isna() | (mgmt >= GRADE_MIN_EACH))) | ok
 
 
 def _insiders(df: pd.DataFrame) -> pd.Series:
@@ -147,8 +192,9 @@ def score_universe(
     max_per_country: int = 5,
     max_per_industry: int = 3,
     max_nav_share: float = MAX_NAV_SHARE,
-    top: int = 25,
+    top: int | None = 25,
 ) -> pd.DataFrame:
+    """The picks, best prior first (all that pass when `top` is None), after the diversification caps."""
     path = ROOT / "data" / f"ranked_{set_name}.parquet"
     if not path.exists():
         sys.exit(f"{path} not found.")
@@ -195,28 +241,26 @@ def score_universe(
     if "Effective_MarketCap" in df and min_mcap_m > 0:
         ok &= pd.to_numeric(df["Effective_MarketCap"], errors="coerce").fillna(0) >= min_mcap_m * 1e6
 
-    # Operating-company forensic, quality & Year-10 runway gates (v3 calibrated on 73 analyses)
+    # Operating-company forensic, quality & Year-10 runway gates
     rev_cagr_raw = pd.to_numeric(df.get("Revenue_Per_Share_CAGR"), errors="coerce")
     psc_raw = pd.to_numeric(df.get("Per_Share_Compounding"), errors="coerce")
     roic_raw = pd.to_numeric(df.get("ROIC_Norm"), errors="coerce")
     acct_ok = (df["Accounting_Flag"] != True) if "Accounting_Flag" in df else pd.Series(True, index=df.index)  # noqa: E712
     nav_ratio = _nav_ratio(df)
     epv = pd.to_numeric(df.get("EPV_Per_Share_Yield"), errors="coerce")
-    epv_cheap = (epv >= min_epv_yield) & (epv <= 45.0)  # above 45%: distressed or a data glitch
     dual = df["Business_Model"].isin(DUAL_CHEAP_MODELS) if "Business_Model" in df else pd.Series(False, index=df.index)
-    cheap_ok = epv_cheap | (dual & (nav_ratio >= min_nav_to_price) & (nav_ratio <= 3.5))
-    growth_route = (rev_cagr_raw >= min_rev_cagr) | (psc_raw >= min_rev_cagr + 2.0)
-    cow_route = _cash_cow(df, epv)
+    # `asset_heavy` may instead be cheap on NAV, then with the growth a NAV needs: revenue per share at least
+    # min_rev_cagr or owner earnings per share at least 2 points more (both US terms, nominal).
+    nav_growth_route = (rev_cagr_raw >= min_rev_cagr) | (psc_raw >= min_rev_cagr + 2.0)
+    dual_nav = dual & (nav_ratio >= min_nav_to_price) & (nav_ratio <= 3.5) & nav_growth_route
     op_ok = (
         (pd.to_numeric(df["Quality_Score"], errors="coerce") >= min_quality)
         & (roic_raw >= min_roic)
-        & (growth_route | cow_route)
+        & (_return_ok(df, epv, min_epv_yield) | dual_nav)
         & acct_ok
         & (pd.to_numeric(df.get("Beneish_M"), errors="coerce").isna() | (pd.to_numeric(df.get("Beneish_M"), errors="coerce") <= -1.78))
         & (pd.to_numeric(df.get("FCF_Conversion"), errors="coerce").fillna(0) >= 0.65)
         & (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce").isna() | (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce") <= 4.0))
-        & cheap_ok
-        & (df["Earn_Pass"] != False)  # noqa: E712
     )
 
     # NAV-lens gates (nav_ratio is a ratio: 1.0 = priced at NAV)
@@ -225,18 +269,12 @@ def score_universe(
         & (nav_ratio >= min_nav_to_price)
         & (nav_ratio <= 3.5)
         & (pd.to_numeric(df.get("Book_Per_Share_Compounding"), errors="coerce") >= min_nav_growth)
-        & (df["Book_Pass"] != False)  # noqa: E712
     )
 
     ok &= np.where(is_nav, nav_ok, op_ok)
 
-    # Grade gates: reject known low grades; optionally require grades to exist
-    moat = pd.to_numeric(df["Moat"], errors="coerce")
-    mgmt = pd.to_numeric(df["Management"], errors="coerce")
-    if graded_only:
-        ok &= (moat >= 3.25) & (mgmt >= 3.25)
-    else:
-        ok &= (moat.isna() | (moat >= 3.25)) & (mgmt.isna() | (mgmt >= 3.25))
+    ok &= _grades_ok(pd.to_numeric(df["Moat"], errors="coerce"), pd.to_numeric(df["Management"], errors="coerce"),
+                     graded_only)  # fmt: skip
 
     cand = df[ok].copy()
     if cand.empty:
@@ -280,11 +318,9 @@ def score_universe(
     # Ex-dividend book growth per share, the figure the Year-10 gate tests (NAV_Compounding adds dividends back)
     nav_g = pd.to_numeric(cand.get("Book_Per_Share_Compounding"), errors="coerce")
     nav_growth = _clip_norm(nav_g, min_nav_growth, 16.0).fillna(0.3)
-    # Cash cows (in only by the cash-cow route) are judged on steadiness, not growth, and weigh cheapness more
-    c_rev = pd.to_numeric(cand.get("Revenue_Per_Share_CAGR"), errors="coerce")
-    c_psc = pd.to_numeric(cand.get("Per_Share_Compounding"), errors="coerce")
-    grows = ((c_rev >= min_rev_cagr) | (c_psc >= min_rev_cagr + 2.0)).fillna(False)
-    is_cow = (~is_nav_c) & (~grows) & _cash_cow(cand, epv_y.where(epv_y != 0))
+    # Steady names (real growth below STEADY_BELOW_GROWTH: the yield carries the return) are judged on steadiness, not
+    # growth, and weigh cheapness more
+    is_cow = ((~is_nav_c) & ~(_real_growth(cand) >= STEADY_BELOW_GROWTH)).to_numpy()
     cow_growth = 0.45 * smooth_s + 0.30 * trend_s + 0.25 * buyback
     growth_score = np.where(is_nav_c, nav_growth, np.where(is_cow, cow_growth, op_growth))
 
@@ -301,8 +337,11 @@ def score_universe(
     vet_bonus += np.where(grade_avg >= 3.5, 0.06, 0.0)
     vet_bonus += np.where((cand["Earn_Pass"] == True) | (cand["Book_Pass"] == True), 0.04, 0.0)  # noqa: E712
 
-    # Penalties: peak margins, cyclicality, extreme idle cash hoarding (>35%), and high-inflation FX drag (>5%)
+    # Penalties: peak margins, cyclicality, extreme idle cash hoarding (>35%), high-inflation FX drag (>5%), and a
+    # failed earnings check (operating) or book check (NAV lens)
     penalty = np.zeros(len(cand), dtype=float)
+    failed = np.where(is_nav_c, cand["Book_Pass"] == False, cand["Earn_Pass"] == False)  # noqa: E712
+    penalty += np.where(failed, FAILED_CHECK_PENALTY, 0.0)
     if "Peak_Margin" in cand:
         penalty += np.where(cand["Peak_Margin"] == True, 0.06, 0.0)  # noqa: E712
     if "Cyclical" in cand:
@@ -321,7 +360,7 @@ def score_universe(
         w_cheap * cheap_score + w_growth * growth_score + 0.22 * qual_score + vet_bonus + owner - penalty
     ) * 100.0
     cand["Insiders_Pct"] = (_insiders(cand) * 100.0).round(1)
-    cand["Route"] = np.where(is_nav_c, "nav", np.where(is_cow, "cash_cow", "growth"))
+    cand["Route"] = np.where(is_nav_c, "nav", np.where(is_cow, "steady", "growth"))
     cand["Lens_Hint"] = np.where(is_nav_c, "nav", "earnings")
     cand["Cash_Pct"] = (cash_pct * 100.0).round(1)
     cand = cand.sort_values("Prior_Score", ascending=False)
@@ -330,6 +369,8 @@ def score_universe(
     picked = []
     country_counts: dict[str, int] = {}
     industry_counts: dict[str, int] = {}
+    if top is None:
+        top = len(cand)
     nav_cap = math.floor(top * max_nav_share) if max_nav_share < 1 else top
     nav_picked = 0
     for _, row in cand.iterrows():
@@ -352,6 +393,40 @@ def score_universe(
     return pd.DataFrame(picked)
 
 
+def calibrate(set_name: str = "benchmark", **gates) -> str:
+    """HUMAN REVIEW ONLY: how the prior ranks the tickers already appraised (`output/analyses/history.json`), on
+    today's data with no caps. Aggregates only, no ticker beside a score. The appraisals' verdicts are the yardstick,
+    not price returns: this checks that the screen agrees with `outperform-15y`."""
+    import json
+
+    hist_path = ANALYSES_DIR / "history.json"
+    if not hist_path.exists():
+        return f"{hist_path} not found."
+    hist = pd.DataFrame(json.loads(hist_path.read_text(encoding="utf-8")))
+    if "set" in hist:
+        hist = hist[hist["set"].fillna(set_name) == set_name]
+    res = score_universe(set_name, exclude_done=False, max_per_country=0, max_per_industry=0, max_nav_share=1.0,
+                         top=None, **gates)  # fmt: skip
+    cols = ["Ticker", "Prior_Score", "Route"]
+    m = hist.merge(res[cols] if not res.empty else pd.DataFrame(columns=cols), left_on="ticker", right_on="Ticker",
+                   how="left")  # fmt: skip
+    m["passes"] = m["Prior_Score"].notna()
+    out = [f"Screen pool today: {len(res)}; appraised: {len(m)}; appraised and passing: {int(m['passes'].sum())}; "
+           f"left to appraise: {len(res) - int(m['passes'].sum())}", ""]  # fmt: skip
+    out += ["Verdict by screen pass:", pd.crosstab(m["verdict"], m["passes"]).to_string(), ""]
+    p = m[m["passes"]].copy()
+    if len(p) >= 8:
+        p["Quartile"] = pd.qcut(p["Prior_Score"].rank(method="first"), 4, labels=["Q1 low", "Q2", "Q3", "Q4 high"])
+        out += ["Verdict by prior quartile (passing names):", pd.crosstab(p["Quartile"], p["verdict"]).to_string(), ""]
+        med = [c for c in ("diff_vs_sp", "p_edge_shrunk_pct", "price_to_max") if c in p]
+        out += ["Medians by quartile:", p.groupby("Quartile", observed=True)[med].median().round(2).to_string(), ""]
+        out += ["Verdict by route:", pd.crosstab(p["Route"], p["verdict"]).to_string(), ""]
+        for c in med[:2]:
+            rho = p[["Prior_Score", c]].apply(pd.to_numeric, errors="coerce").corr("spearman").iloc[0, 1]
+            out.append(f"Spearman prior vs {c}: {rho:.3f}")
+    return "\n".join(out)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Price-aware, blind-output screener for outperform-15y.")
     ap.add_argument("--set", default="benchmark", help="Pipeline dataset (benchmark, portfolio, test)")
@@ -364,12 +439,20 @@ def main() -> None:
     ap.add_argument("--include-done", action="store_true", help="Do not exclude tickers already in output/analyses/")
     ap.add_argument("--max-per-country", type=int, default=5, help="Max tickers per country (0 = unlimited)")
     ap.add_argument("--max-nav-share", type=float, default=MAX_NAV_SHARE,
-                    help="Most of the picks that may be NAV-lens (banks, insurers, holdings; default 0.3, 1 = no cap)")
+                    help="Most of the picks that may be NAV-lens (banks, insurers, holdings; default 0.5, 1 = no cap)")
     ap.add_argument("--max-per-industry", type=int, default=3, help="Max tickers per industry (0 = unlimited)")
     ap.add_argument("--seed", type=int, default=None, help="Random seed for shuffling blind ticker output")
     ap.add_argument("--line", action="store_true", help="Print blind tickers space-separated on one line")
     ap.add_argument("--explain", action="store_true", help="HUMAN REVIEW ONLY: print scoring table (DO NOT pass to outperform-15y)")
+    ap.add_argument("--calibrate", action="store_true",
+                    help="HUMAN REVIEW ONLY: how the prior ranks the tickers already appraised (aggregates only)")
     args = ap.parse_args()
+
+    if args.calibrate:
+        print(calibrate(args.set, min_quality=args.min_quality, min_epv_yield=args.min_epv_yield,
+                        min_nav_to_price=args.min_nav_to_price, min_mcap_m=args.min_mcap,
+                        graded_only=args.graded_only))  # fmt: skip
+        return
 
     res = score_universe(
         args.set,

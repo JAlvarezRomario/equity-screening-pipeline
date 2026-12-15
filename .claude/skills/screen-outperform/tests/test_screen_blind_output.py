@@ -1,8 +1,10 @@
 """screen.py on a synthetic universe (no real data, no network): the blind output carries tickers only; NAV/Price
-is read in percent; `asset_heavy` keeps the operating gates; the NAV arm needs book growth and is capped."""
+is read in percent; `asset_heavy` keeps the operating gates; the NAV arm needs book growth and is capped; the return
+identity, the grade rule and the failed-check penalty; `--calibrate` prints aggregates only."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -80,20 +82,42 @@ def test_asset_heavy_keeps_operating_gates(root):
 def test_nav_share_cap(root):
     _write(root, [*[_bank(f"B{i}", 130.0) for i in range(8)], *[_op(f"O{i}") for i in range(2)]])
     res = screen.score_universe("benchmark", top=10, max_per_country=0, max_per_industry=0)
-    assert (res["Lens_Hint"] == "nav").sum() == 3 and (res["Lens_Hint"] == "earnings").sum() == 2
+    assert (res["Lens_Hint"] == "nav").sum() == 5 and (res["Lens_Hint"] == "earnings").sum() == 2
 
 
-def test_cash_cow_route(root):
-    flat = {"Revenue_Per_Share_CAGR": 2.0, "Per_Share_Compounding": 1.0}  # no growth to speak of
+def test_return_identity(root):
+    # US inflation 3%: owner earnings per share at 3.5% nominal is +0.5% real
+    flat = {"Revenue_Per_Share_CAGR": 3.0, "Per_Share_Compounding": 3.5, "Inflation_US_Mean": 0.03}
+    steady = {"Owner_Trend": 0.2, "Owner_Smoothness": 0.7}
     _write(root, [
-        _op("COW", EPV_Per_Share_Yield=15.0, Owner_Trend=0.2, Owner_Smoothness=0.7, **flat),
-        _op("NOT_CHEAP", EPV_Per_Share_Yield=10.0, Owner_Trend=0.2, Owner_Smoothness=0.7, **flat),
-        _op("SHRINKS", EPV_Per_Share_Yield=15.0, Owner_Trend=-0.5, Owner_Smoothness=0.7, **flat),
-        _op("LUMPY", EPV_Per_Share_Yield=15.0, Owner_Trend=0.2, Owner_Smoothness=0.2, **flat),
-        _op("GROWER"),
+        _op("STEADY", EPV_Per_Share_Yield=9.0, **flat, **steady),  # 9 + 0.5 >= 8, steady
+        _op("THIN", EPV_Per_Share_Yield=8.2, Per_Share_Compounding=1.8, Revenue_Per_Share_CAGR=1.8,
+            Inflation_US_Mean=0.03, **steady),  # -1.2% real: 8.2 - 1.2 < 8
+        _op("SHRINKS", EPV_Per_Share_Yield=15.0, Per_Share_Compounding=-1.0, Inflation_US_Mean=0.03, **steady),
+        _op("FALLING", EPV_Per_Share_Yield=15.0, **flat, Owner_Trend=-0.5, Owner_Smoothness=0.7),
+        _op("LUMPY", EPV_Per_Share_Yield=15.0, **flat, Owner_Trend=0.2, Owner_Smoothness=0.2),
+        _op("DEAR", EPV_Per_Share_Yield=6.0),  # grows, but below the 8% yield floor
+        _op("GROWER"),  # 12% nominal: lumpiness does not matter at real growth >= 3
     ])  # fmt: skip
     res = screen.score_universe("benchmark", max_per_country=0, max_per_industry=0)
-    assert dict(zip(res["Ticker"], res["Route"], strict=True)) == {"COW": "cash_cow", "GROWER": "growth"}
+    assert dict(zip(res["Ticker"], res["Route"], strict=True)) == {"STEADY": "steady", "GROWER": "growth"}
+
+
+def test_grade_rule(root):
+    _write(root, [_op("ONE_AT_3", Moat=3.0), _op("LOW", Moat=2.75), _op("BOTH_3", Moat=3.0), _op("UNGRADED")])
+    pd.DataFrame({"Ticker": ["ONE_AT_3", "LOW", "BOTH_3"], "Moat": [3.0, 2.75, 3.0],
+                  "Management": [3.5, 4.0, 3.0]}).to_parquet(root / "data" / "grades.parquet")  # fmt: skip
+    assert _picked() == {"ONE_AT_3", "UNGRADED"}  # average 3.25 with none below 3.0
+    assert _picked(graded_only=True) == {"ONE_AT_3"}
+
+
+def test_failed_check_costs_points(root):
+    _write(root, [_op("FAILED"), _op("PASSED"), _op("UNCHECKED")])
+    pd.DataFrame({"Ticker": ["FAILED", "PASSED"], "Kind": ["earnings", "earnings"],
+                  "Pass": [False, True]}).to_parquet(root / "data" / "checks.parquet")  # fmt: skip
+    prior = screen.score_universe("benchmark", max_per_country=0, max_per_industry=0).set_index("Ticker")["Prior_Score"]
+    assert prior["UNCHECKED"] - prior["FAILED"] == pytest.approx(100 * screen.FAILED_CHECK_PENALTY)
+    assert prior["PASSED"] > prior["UNCHECKED"]
 
 
 def test_owner_alignment_is_a_soft_bonus(root):
@@ -136,3 +160,16 @@ def test_line_mode_is_tickers_only(root):
     assert len(lines) == 1
     tokens = lines[0].split()
     assert len(tokens) == 5 and all(TICKER_RE.match(t) for t in tokens)
+
+
+def test_calibrate_prints_aggregates_only(root):
+    tickers = [f"T{i}" for i in range(10)]
+    _write(root, [_op(t, EPV_Per_Share_Yield=8.0 + i) for i, t in enumerate(tickers)])
+    hist = root / "output" / "analyses"
+    hist.mkdir(parents=True)
+    rows = [{"ticker": t, "set": "benchmark", "verdict": "WATCH" if i % 3 else "REJECT", "diff_vs_sp": float(i),
+             "p_edge_shrunk_pct": 10.0 + i, "price_to_max": 1.2} for i, t in enumerate(tickers)]  # fmt: skip
+    (hist / "history.json").write_text(json.dumps(rows), encoding="utf-8")
+    out = "\n".join(_run(root, "--calibrate"))
+    assert "Spearman prior vs diff_vs_sp" in out and "left to appraise: 0" in out
+    assert not any(re.search(rf"\b{t}\b", out) for t in tickers)  # no ticker beside a score
