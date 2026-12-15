@@ -3,6 +3,24 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 15, 2026 (later): surplus cash compounds at the cash yield; dossier real growth and equity spread aligned
+A cross-skill and pipeline audit found three first-principles misalignments:
+- **Surplus cash in `returns.py`.** Since Dec 14, `returns.py` compounded newly retained cash at the after-tax corporate
+  cash yield (`CASH_YIELD_PCT` × (1 − `CASH_TAX`), 2.25%/yr) into the year-15 exit, while `portfolio-6y/scripts/horizon.py`
+  did the same for existing `surplus_cash_ps_usd` (Dec 15). `returns.py` still deducted `surplus_cash_ps_usd` from `price`,
+  implicitly compounding idle cash at the stock's operating IRR (12–15%+). `returns.flows`, `case_irr`, `simulate`, and
+  `max_price` now carry `surplus_cash_ps_usd` explicitly at the corporate cash yield into the year-15 exit on full `price`,
+  with the operating entry multiple net of surplus, matching `horizon.py` and the retained-cash rule. Locked appraisals
+  keep their figures and re-reveal under the new `method_version` at the next `history.py refresh`.
+- **Real vs. nominal growth base rates in `dossier.py`.** `fq.metrics.common.us_terms` deflates only by excess inflation
+  over the US, so `Per_Share_Compounding`, `Owner_Earnings_Compounding`, and `Revenue_Per_Share_CAGR` are nominal in
+  US-inflation terms. `dossier.py` now subtracts `Inflation_US_Mean * 100` in `outside_view_block` so `peer_growth_p90_pct_real`
+  and the outside-view table are genuinely real and no longer double-count US inflation (~3.6–4.3 pp/yr).
+- **Country equity spread and pipeline coverage in `dossier.py` / `reveal.py`.** `dossier.py` now uses
+  `reveal.country_spread(row)` (1.5× the riskier of HQ and reporting economy) instead of raw HQ-only default spread,
+  surfaces `Owner_Trend` (and `Owner_Smoothness` on the anonymous sheet to match `ledger.SHEET_NUMBERS`), reads periods
+  from `Settings().chronological`, and `reveal.py` stores `financial_currency` and prints `Traded_Value_USD`.
+
 ## Dec 15, 2026: the verdict on the shrunk odds
 The day before, the verdict moved onto the shrunk base IRR. That left four candidates (2869.HK, 6061.T, 2020.HK,
 MAB1.L) with shrunk P(beat the bar) of 43–48%: a base exactly at the bar gives only about 43–48% odds (measured on six

@@ -12,9 +12,10 @@ currency against the dollar, + = local currency gains). Each year pays `payout` 
 and receiving that stream is the annual total return (dividends reinvested at that same rate). The index is the same
 engine with earnings per share = 1 / P/E per unit of price and payout = dividend yield x P/E.
 
-Surplus cash (`surplus_cash_ps_usd`, earnings lens only, already haircut) is an equity bridge: it comes off the price
-paid today, as `intrinsic.py` adds it at present value (Dec 11, 2026; it was once added undiscounted to year 15, which
-credited about a fifth of it).
+Surplus cash (`surplus_cash_ps_usd`, earnings lens only, already haircut) is carried explicitly at the corporate cash
+yield (`CASH_YIELD_PCT` after `CASH_TAX`) into the year-15 exit on full `price`, with the operating entry multiple
+net of surplus (Dec 15, 2026, matching `portfolio-6y/scripts/horizon.py` and the retained-cash rule below, so cash-heavy
+companies do not compound idle cash at their operating IRR).
 
 Buybacks (Dec 12, 2026): a case may give `buyback`, the share of owner earnings spent on repurchases. `g*` is then
 the growth of the business per share before buybacks, and the engine retires shares at each year's price: the entry
@@ -128,26 +129,33 @@ def flows(
     wht_pct: float = 0.0,
     price0: float | None = None,
     retained: dict | None = None,
+    surplus: float = 0.0,
 ) -> list[float]:
     """Cash per share received in years 1..15 (USD), the exit in year 15 included. With `buyback` in the
     case and the price paid (`price0`), each year retires `buyback` / that year's multiple of the shares; owner earnings
     per remaining share rise by as much. With `retained` (see the module's docstring), the owner earnings not paid,
-    not bought back and not needed for growth pile up as cash, and `keep` of it is added to the exit."""
+    not bought back and not needed for growth pile up as cash, and `keep` of it is added to the exit. With `surplus`
+    (`surplus_cash_ps_usd`, already haircut), the operating entry multiple is net of it while the surplus itself
+    compounds at the corporate cash yield into the year-15 exit (Dec 15, 2026, matching `horizon.flows_h`)."""
     oe, shares, out, cash = oe_ps0, 1.0, [], 0.0
     b = case.get("buyback") or 0.0
-    path = multiple_path(price0 / oe_ps0, case["exit_multiple"]) if b > 0 and price0 and oe_ps0 > 0 else None
+    surplus_cash = max(0.0, float(surplus or 0.0))
+    eff = max(price0 - surplus_cash, MIN_PRICE) if price0 and surplus_cash > 0 else price0
+    path = multiple_path(eff / oe_ps0, case["exit_multiple"]) if b > 0 and eff and oe_ps0 > 0 else None
     roic, keep, bb_record = retained_terms(retained)
     gs = growth_path(case)
     cash_rate = CASH_YIELD_PCT * (1 - CASH_TAX) / 100
     for t, g in enumerate(gs):
         oe *= (1 + g / 100) * (1 + fx_drift_pct / 100)  # per original share, before buybacks
         out.append(case["payout"] * oe / shares * (1 - wht_pct / 100))
+        if surplus_cash > 0:
+            surplus_cash *= (1 + cash_rate) * (1 + fx_drift_pct / 100)
         if keep > 0:  # cash per original share, in dollars: last year's pile earns its yield, this year's adds
             g_next = gs[t + 1] if t + 1 < len(gs) else g
             cash = cash * (1 + cash_rate) * (1 + fx_drift_pct / 100) + oe * retained_share(case, g_next, roic, bb_record)
         if path:
             shares *= 1 - min(b / path[t], MAX_RETIRE)
-    out[-1] += case["exit_multiple"] * oe / shares + keep * cash / shares
+    out[-1] += (case["exit_multiple"] * oe + keep * cash + surplus_cash) / shares
     return out
 
 
@@ -229,9 +237,9 @@ def _is_num(v) -> bool:
 def case_irr(app: dict, name: str, price_usd: float) -> float:
     case = app["cases"][name]
     oe0 = case.get("oe_ps0_usd", app["oe_ps0_usd"])
-    paid = effective_price(app, price_usd)
-    return irr(paid, flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), paid,
-                           app.get("retained")))
+    surplus = _surplus(app)
+    return irr(price_usd, flows(case, oe0, app.get("fx_drift_pct", 0.0), app.get("wht_pct", 0.0), price_usd,
+                                app.get("retained"), surplus))
 
 
 def required_roiic(case: dict) -> float:
@@ -388,10 +396,10 @@ def simulate(
     eps0 = sp_cases["base"][1]
     c = app["cases"]
     oe0s = [c[k].get("oe_ps0_usd", app["oe_ps0_usd"]) for k in CASES]
-    paid = effective_price(app, price_usd)
+    surplus = _surplus(app)
     drift, drift_sd = app.get("fx_drift_pct", 0.0), _fx_sd(app)
     p_ruin = ruin(app)[0]
-    recovered = ruin_cash(app, paid)
+    recovered = ruin_cash(app, price_usd)
     keys =CASE_KEYS + (("buyback",) if any(c[k].get("buyback") for k in CASES) else ())
     w = math.sqrt(1 - EXIT_RHO**2)
     beat = edge = 0
@@ -407,12 +415,12 @@ def simulate(
         idx = {k: _draw(*(sp_cases[x][0][k] for x in CASES), z2) for k in CASE_KEYS}
         idx["exit_multiple"] = max(idx["exit_multiple"], 1.0)
         fx = drift + drift_sd * rng.gauss(0, 1) if drift_sd > 0 else drift
-        cash = flows(stock, oe0, fx, app.get("wht_pct", 0.0), paid, app.get("retained"))
+        cash = flows(stock, oe0, fx, app.get("wht_pct", 0.0), price_usd, app.get("retained"), surplus)
         if p_ruin > 0 and rng.random() < p_ruin:
             year = rng.randrange(YEARS)
             stock_cash = cash[:year] + [recovered]
             cash = stock_cash + [0.0] * (YEARS - len(stock_cash))
-        a = irr(paid, cash)
+        a = irr(price_usd, cash)
         b = irr(1.0, flows(idx, eps0, 0.0, sp.get("wht_pct", 0.0)))
         d = a - b
         diffs.append(d)
@@ -442,19 +450,17 @@ def ruin_cash(app: dict, paid: float) -> float:
 
 
 def max_price(app: dict, target_irr: float, case: str = "base") -> float:
-    """The price (USD) at which `case` returns exactly `target_irr` %: higher price, lower return. Solved on the
-    price net of surplus cash, then the surplus is added back (the buyer pays for the cash too)."""
-    bare = {**app, "surplus_cash_ps_usd": 0.0}
+    """The price (USD) at which `case` returns exactly `target_irr` %: higher price, lower return."""
     lo, hi = 1e-9, 1e9
-    if not case_irr(bare, case, lo) > target_irr:  # even near zero it falls short: no price works
+    if not case_irr(app, case, lo) > target_irr:  # even near zero it falls short: no price works
         return math.nan
     for _ in range(200):
         mid = math.sqrt(lo * hi)
-        if case_irr(bare, case, mid) > target_irr:
+        if case_irr(app, case, mid) > target_irr:
             lo = mid
         else:
             hi = mid
-    return lo + _surplus(app)
+    return lo
 
 
 def exit_sensitivity(app: dict, price_usd: float, factors=(0.75, 1.5, 2.0)) -> dict[float, float]:
@@ -650,7 +656,10 @@ def _check(path: str) -> None:
             continue
         mark = " (governs)" if lname in governing(app) else " (shown only)"
         surplus = _surplus(view)
-        extra = f"; surplus cash ${surplus:.4g}/share, deducted from the price at the reveal" if surplus > 0 else ""
+        extra = (
+            f"; surplus cash ${surplus:.4g}/share, compounded at {CASH_YIELD_PCT * (1 - CASH_TAX):.2g}% into year 15"
+            if surplus > 0 else ""
+        )
         print(f"  {lname} lens{mark}: {unit}/share today ${view['oe_ps0_usd']:.4g}{extra}")
         for name in CASES:
             c = view["cases"][name]

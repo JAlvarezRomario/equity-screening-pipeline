@@ -30,9 +30,10 @@ Read it before the first run of a session.
   (the worst hold P50 first; any beyond the limit shows as "SELL next review"), trims, then the switches worth most
   (edge x weight moved). Buys: at most 2 names bought or added to, top-ups included.
 - **Three options every run**: **A** buys from the full universe (holdings and buyable names); **B** only adds to
-  existing positions; **C, derisk** (user, Dec 14, 2026) buys from the same outperform candidates as A (never the
-  index fund) the names that lower the risk of the **portfolio as a whole**. All are printed, saved and logged; the
-  user chooses.
+  existing positions; **C, derisk** (user, Dec 14–15, 2026) buys from `OUTPERFORM CANDIDATE`s plus close, justified
+  `WATCH` names (`price_to_max <= 1.15` and spread-adjusted new-money P50 beating `INDEX` by `INDEX_MARGIN_PTS`,
+  never the index fund) the names that lower the risk of the **portfolio as a whole**. All are printed, saved and
+  logged; the user chooses.
 - **Option C, derisk** (Dec 14, 2026): the measure is the portfolio's own simulated 6-year after-tax **P10** (names
   drawn together on the shared factors below), and the portfolio's P50 is never lower. Rules 1–4 are as in A. Rule 5
   places the money in rounds of **1%** (`DERISK_STEP`; a new name's first round 2%), each to the name that raises the
@@ -128,7 +129,8 @@ are the portfolio's own and give credit for spreading the money only as far as t
   draws of two names correlate 0.16 sharing nothing, 0.32 sharing a sector or a country, 0.48 both; their 6-year
   IRRs about 0.18, 0.30, 0.33 and 0.49.
 - **Exit multiples** share the 15-year engine's market factor.
-- **FX** is drawn per trading currency (pegs on their anchor: DKK as EUR, HKD as USD), half the dollar's own cycle.
+- **FX** is drawn per reporting currency (`financialCurrency`, normalized for minor units like `GBp` -> `GBP`, with
+  pegs on their anchor: DKK as EUR, HKD as USD), half the dollar's own cycle.
 - **Ruin** keeps each appraisal's odds but bunches in bad worlds (a copula at 0.5).
 - Each name's own distribution is unchanged. The weighted P10 (no credit) is printed beside the portfolio's.
 - Two approximations: wealth is (1 + IRR)^6, as if dividends were reinvested at the name's own return; a loss is

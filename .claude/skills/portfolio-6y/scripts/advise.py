@@ -62,6 +62,7 @@ WORK = ROOT / "output" / "analyses" / ".work"
 HISTORY = ROOT / "output" / "analyses" / "history.csv"
 OUT = ROOT / "output" / "analyses" / "portfolio"
 TICKERS = OUT / "tickers.json"
+PIPELINE_PARQUETS = [ROOT / "data" / f"ranked_{s}.parquet" for s in ("benchmark", "portfolio")]
 PIPELINE_CSVS = [ROOT / "output" / s / "full_analysis.csv" for s in ("benchmark", "portfolio")]
 
 SWITCH_BAR_PTS = 3.0  # after-tax P50 points a year a switch must add (user, Dec 13, 2026)
@@ -86,10 +87,12 @@ FRAGILE = 0.7  # a sale that fires in fewer draws than this is fragile
 BUYABLE = ("OUTPERFORM CANDIDATE", "WATCH")
 INDEX = "INDEX"  # the index fund (Dec 14, 2026): the default a single name must beat with new money
 INDEX_MARGIN_PTS = FLAT_BAR_PTS  # new-money P50 points a single name must add over the index fund
-# Option C, derisk (user, Dec 14, 2026): buys from the same outperform candidates, chosen to raise the portfolio's own
-# simulated P10 most, never leaving its P50 lower.
+# Option C, derisk (user, Dec 14–15, 2026): buys from OUTPERFORM CANDIDATEs plus close, justified WATCH names
+# (`price_to_max <= DERISK_WATCH_MAX_RATIO` and beating the index fund by `INDEX_MARGIN_PTS + spread`), chosen to
+# raise the portfolio's own simulated P10 most, never leaving its P50 lower.
 DERISK_STEP = 1.0  # %: the round size in which the derisk option places money
 DERISK_BAR_PTS = 0.5  # portfolio P10 points a derisk switch must add (twice the ~0.2-point noise of the difference)
+DERISK_WATCH_MAX_RATIO = 1.15  # max price / max buy for a WATCH name to enter Option C (must also beat INDEX hurdle)
 LIVE_TOP = 25  # buy-universe names priced live, chosen on the stored price first
 EPS = 1e-9
 
@@ -129,14 +132,25 @@ def norm_name(s: str) -> str:
 
 
 def known_tickers() -> dict[str, str]:
-    """Pipeline ticker -> name, from the outperform-15y history and the pipeline's tables."""
+    """Pipeline ticker -> name, from the pipeline's ranked parquets (with CSV fallback) and outperform-15y history."""
     out: dict[str, str] = {}
+    for p in PIPELINE_PARQUETS:
+        if p.is_file():
+            import pandas as pd
+
+            try:
+                df = pd.read_parquet(p, columns=["Ticker", "shortName"])
+                for t, n in zip(df["Ticker"], df["shortName"], strict=False):
+                    out.setdefault(str(t), str(n))
+            except Exception:
+                pass
     for p in PIPELINE_CSVS:
         if p.is_file():
             import pandas as pd
 
             df = pd.read_csv(p, usecols=["Ticker", "shortName"])
-            out.update({str(t): str(n) for t, n in zip(df["Ticker"], df["shortName"], strict=False)})
+            for t, n in zip(df["Ticker"], df["shortName"], strict=False):
+                out.setdefault(str(t), str(n))
     for r in history_rows().values():
         out.setdefault(r["ticker"], r.get("name") or "")
     return out
@@ -873,6 +887,27 @@ def sector_country() -> dict[str, dict]:
     import pandas as pd
 
     out: dict[str, dict] = {}
+    want = ["Ticker", "sector", "country", "industry", "financialCurrency"]
+    for p in PIPELINE_PARQUETS:
+        if p.is_file():
+            try:
+                import pyarrow.parquet as pq
+
+                have = set(pq.read_schema(p).names)
+                cols = [c for c in want if c in have]
+                df = pd.read_parquet(p, columns=cols)
+                for rec in df.to_dict("records"):
+                    out.setdefault(
+                        rec["Ticker"],
+                        {
+                            "sector": _s(rec.get("sector")),
+                            "country": _s(rec.get("country")),
+                            "industry": _s(rec.get("industry")),
+                            "financialCurrency": _s(rec.get("financialCurrency")),
+                        },
+                    )
+            except Exception:
+                pass
     for p in PIPELINE_CSVS:
         if p.is_file():
             df = pd.read_csv(p, usecols=["Ticker", "sector", "country", "industry"])
@@ -969,11 +1004,16 @@ def print_report(results: dict[str, dict], holdings: list[dict], universe: list[
             tags = list(h.get("due") or []) + (["unverified"] if h.get("unverified") else [])
             print(f"- {h['ticker']} ({h['symbol']}): {', '.join(tags)}")
     print("\n## Buy universe (best new-money P50, priced live)")
-    print("| Ticker | Name | 15y verdict | New P10/P50/P90 | Price / max buy | Price |")
-    print("|---|---|---|---|---|---|")
+    print("| Ticker | Name | 15y verdict | New P10/P50/P90 | Price / max buy | Due | Price |")
+    print("|---|---|---|---|---|---|---|")
     for u in sorted(universe, key=lambda u: -u["new"]["p50"])[:12]:
+        due_s = ", ".join(u.get("due") or []) or "—"
         print(f"| {u['ticker']} | {u['name']} | {u['verdict']} | {_f(u['new']['p10'])} / {_f(u['new']['p50'])} / "
-              f"{_f(u['new']['p90'])} | {u['price_to_max']} | {u['price_src']} |")  # fmt: skip
+              f"{_f(u['new']['p90'])} | {u['price_to_max']} | {due_s} | {u['price_src']} |")  # fmt: skip
+    due_buy = [u for u in universe if u.get("due")]
+    if due_buy:
+        print("Note: buyable names with pending interim/since-record checks (verify before buying): "
+              + ", ".join(f"{u['ticker']} ({'/'.join(u['due'])})" for u in due_buy))  # fmt: skip
     if table:
         print_derisk_table(table)
     for key, res in results.items():
@@ -1069,17 +1109,59 @@ def _due_info() -> tuple[dict[str, list[str]], set[str]]:
         return {}, set()
 
 
-def _factors(ticker: str, currency: str | None, spread_country: str | None = None) -> dict:
+def _fx_currency(ticker: str, financial_currency: str | None, trading_currency: str | None) -> str | None:
+    """Normalized reporting currency for FX correlation shocks: prefers `financial_currency` (reveal, else pipeline
+    `financialCurrency`), falling back to `trading_currency` with minor units (e.g. `GBp` -> `GBP`) resolved."""
+    m = sector_country().get(ticker, {})
+    raw = financial_currency or m.get("financialCurrency") or trading_currency
+    if not raw or not isinstance(raw, str):
+        return None
+    raw = raw.strip()
+    if not raw:
+        return None
+    try:
+        from fq.fx import MINOR_UNITS
+
+        if raw in MINOR_UNITS:
+            return MINOR_UNITS[raw][0]
+    except ImportError:
+        pass
+    return raw.upper()
+
+
+def _factors(ticker: str, currency: str | None, spread_country: str | None = None,
+             financial_currency: str | None = None) -> dict:  # fmt: skip
     """The keyword arguments that place a name on the run's shared factors: its sector, its country group (preferring
-    the reveal's `spread_country`, the riskier of HQ and reporting economy) and its trading currency (the reveal's)."""
+    the reveal's `spread_country`, the riskier of HQ and reporting economy) and its reporting currency (normalized,
+    so HK-listed CNY earners correlate on CNY and `GBp` maps to `GBP`)."""
     m = sector_country().get(ticker, {})
     country = spread_country or m.get("country")
     return {
         "key": ticker,
         "sector": m.get("sector"),
         "country": country_group(country) if country else None,
-        "currency": currency,
+        "currency": _fx_currency(ticker, financial_currency, currency),
     }
+
+
+def derisk_candidates(universe: list[dict], index_p50: float) -> list[dict]:
+    """Option C buy universe: all OUTPERFORM CANDIDATEs, plus any WATCH name close to candidate
+    (`price_to_max <= DERISK_WATCH_MAX_RATIO`) that also clears the index hurdle (`_adj_p50 >= index_p50 + INDEX_MARGIN_PTS`)."""
+    out = []
+    for u in universe:
+        if u["ticker"] == INDEX:
+            continue
+        v = u.get("verdict")
+        if v == "OUTPERFORM CANDIDATE":
+            out.append(u)
+        elif v == "WATCH":
+            try:
+                ratio = float(u.get("price_to_max"))
+            except (TypeError, ValueError):
+                ratio = math.inf
+            if ratio <= DERISK_WATCH_MAX_RATIO and _adj_p50(u) >= index_p50 + INDEX_MARGIN_PTS:
+                out.append(u)
+    return out
 
 
 def build_index(shocks: horizon.Shocks | None = None, gain: float = 0.0) -> dict:
@@ -1109,7 +1191,8 @@ def build_holding(row: dict, ticker: str, hist: dict, offline: bool, today: date
     app, rev = loaded
     price, src = price_of(ticker, rev, offline)
     x = horizon.assess(app, price, row["gain"], shocks=shocks,
-                       **_factors(ticker, rev.get("currency"), rev.get("spread_country")))  # fmt: skip
+                       **_factors(ticker, rev.get("currency"), rev.get("spread_country"),
+                                  rev.get("financial_currency")))  # fmt: skip
     gov = x["lenses"][x["governing"]]
     h = hist.get(ticker, {})
     d = shrink_pts(rev, x["governing"])
@@ -1169,7 +1252,8 @@ def build_universe(held: set[str], hist: dict, offline: bool, today: datetime, l
     for _, t, app, rev, r in picked:
         price, src = price_of(t, rev, offline)
         x = horizon.assess(app, price, 0.0, shocks=shocks,
-                           **_factors(t, rev.get("currency"), rev.get("spread_country")))  # fmt: skip
+                           **_factors(t, rev.get("currency"), rev.get("spread_country"),
+                                      rev.get("financial_currency")))  # fmt: skip
         d = shrink_pts(rev, x["governing"])
         out.append({"ticker": t, "name": r.get("name", ""), "gain": 0.0, "verdict": r.get("verdict"),
                     "spread": float(rev.get("sovereign_spread_pct") or 0.0), "spread_country": rev.get("spread_country"),
@@ -1242,7 +1326,8 @@ def main() -> None:
         if x.get("spread_country"):
             meta.setdefault(x["ticker"], {})["country"] = x["spread_country"]
     results = {}
-    names = [u for u in universe if u["ticker"] != INDEX]  # option C picks from the outperform candidates only
+    idx_p50 = next((u["new"]["p50"] for u in holdings + universe if u["ticker"] == INDEX), -math.inf)
+    names = derisk_candidates(universe, idx_p50)  # option C: OCs + close, index-beating WATCHes
     for key, uni, objective in (("full", universe, "return"), ("held", [], "return"), ("derisk", names, "derisk")):
         res = decide(holdings, cash, uni, meta, fixed=fixed, objective=objective)
         res["concentration"] = concentration(res["weights_after"], meta)
@@ -1262,6 +1347,7 @@ def main() -> None:
                            "max_sells": MAX_SELLS, "max_buys": MAX_BUYS, "index_margin": INDEX_MARGIN_PTS,
                            "fund_tax": horizon.FUND_TAX_PCT, "fund_ter": horizon.FUND_TER_PCT,
                            "derisk_step": DERISK_STEP, "derisk_bar": DERISK_BAR_PTS,
+                           "derisk_watch_max_ratio": DERISK_WATCH_MAX_RATIO,
                            "years": horizon.YEARS, "offline": a.offline},
               "holdings": [_no_draws(h) for h in holdings], "universe": [_no_draws(u) for u in universe],
               "derisk_table": table,

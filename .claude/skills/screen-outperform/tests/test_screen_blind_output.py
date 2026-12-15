@@ -173,3 +173,29 @@ def test_calibrate_prints_aggregates_only(root):
     out = "\n".join(_run(root, "--calibrate"))
     assert "Spearman prior vs diff_vs_sp" in out and "left to appraise: 0" in out
     assert not any(re.search(rf"\b{t}\b", out) for t in tickers)  # no ticker beside a score
+
+
+def test_client_cash_uses_operating_gates(root):
+    # client_cash (payroll/clearing/payments) is an operating model, not NAV
+    _write(root, [_op("PAY", Business_Model="client_cash", Effective_NAV_to_Price=20.0, NAV_to_Price=20.0)])
+    res = screen.score_universe("benchmark", max_per_country=0, max_per_industry=0)
+    assert list(res["Ticker"]) == ["PAY"] and list(res["Lens_Hint"]) == ["earnings"]
+
+
+def test_country_grouping_and_spread_in_screen(root):
+    # China + Hong Kong share one country cap via spread_country; high spread raises the return-identity bar
+    rows = [
+        _op("CN1", country="China", financialCurrency="CNY", EPV_Per_Share_Yield=14.0),
+        _op("HK1", country="Hong Kong", financialCurrency="CNY", EPV_Per_Share_Yield=13.5),
+        _op("HK2", country="Hong Kong", financialCurrency="HKD", EPV_Per_Share_Yield=13.0),
+        _op("US1", country="United States", financialCurrency="USD", EPV_Per_Share_Yield=12.0),
+        # Brazil has high equity spread (~5%+): 8.5% yield + 0% real growth fails 8 + spread
+        _op("BR_THIN", country="Brazil", financialCurrency="BRL", EPV_Per_Share_Yield=8.5,
+            Per_Share_Compounding=3.0, Revenue_Per_Share_CAGR=3.0, Inflation_US_Mean=0.03),
+    ]
+    _write(root, rows)
+    res = screen.score_universe("benchmark", max_per_country=2, max_per_industry=0)
+    picked = set(res["Ticker"])
+    assert "BR_THIN" not in picked
+    assert "US1" in picked
+    assert len(picked & {"CN1", "HK1", "HK2"}) == 2  # China/HK grouped under cap=2

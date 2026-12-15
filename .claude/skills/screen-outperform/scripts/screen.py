@@ -30,13 +30,17 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
+OUTPERFORM_SCRIPTS = Path(__file__).resolve().parents[2] / "outperform-15y" / "scripts"
+if str(OUTPERFORM_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(OUTPERFORM_SCRIPTS))
+import reveal  # noqa: E402  country_spread (riskier of HQ and reporting economy x 1.5)
+
 ROOT = Path(os.environ.get("FQ_SKILL_ROOT") or Path(__file__).resolve().parents[4])  # tests point it at a tmp dir
 ANALYSES_DIR = ROOT / "output" / "analyses"
-# Scored on NAV only: their earnings, capex and debt are not an operating company's. `asset_heavy` stays on the
-# operating gates (ROIC, Beneish, FCF, leverage) and may be cheap on either yardstick (Dec 11, 2026).
-# 1.5x real NAV per share in 10 years (the Year-10 gate) at about 3% US inflation needs about 7.3% a year nominal,
-# ex-dividend: `Book_Per_Share_Compounding` (book per share, US terms, R²-shrunk); the NAV arm's runway gate.
-NAV_MIN_GROWTH = 7.0
+# Scored on NAV only: their earnings, capex and debt are not an operating company's. `client_cash` (payroll,
+# clearing, payments) is an operating model per `fq/settings.py`. `asset_heavy` stays on the operating gates
+# (ROIC, Beneish, FCF, leverage) and may be cheap on either yardstick (Dec 11, 2026).
+NAV_MIN_GROWTH = 3.0  # normalization floor for `Book_Per_Share_Compounding` in the prior (the gate uses the return identity)
 # The NAV arm was shut by a units bug until Dec 11, 2026; it was capped at 30% of the picks until NAV-lens appraisals
 # existed. By Dec 15, 2026 there were 32: 3 OUTPERFORM CANDIDATEs (9%), as the growth route's 5 of 66 (8%). Raised to
 # half, still a cap so one lens cannot fill a batch.
@@ -69,11 +73,11 @@ FAILED_CHECK_PENALTY = 0.08
 # a parent's included, so the appraisal's business gate still says who the owner is. Operating firms only.
 OWNER_MIN, OWNER_FULL, OWNER_MAX = 0.10, 0.20, 0.60
 OWNER_BONUS = 0.05  # 5 prior points
-NAV_MODELS = frozenset({"holding", "bank", "insurer", "float", "client_cash"})
+NAV_MODELS = frozenset({"holding", "bank", "insurer", "float"})
 DUAL_CHEAP_MODELS = frozenset({"asset_heavy"})
 
 NEEDED_COLS = [
-    "Ticker", "shortName", "country", "sector", "industry", "Business_Model",
+    "Ticker", "shortName", "country", "financialCurrency", "sector", "industry", "Business_Model",
     "Quality_Score", "Value_Score", "Rank",
     "EPV_Per_Share_Yield", "Owner_Yield", "Effective_NAV_to_Price", "NAV_to_Price",
     "Dividend_Yield", "Excess_Cash", "Effective_MarketCap",
@@ -125,11 +129,33 @@ def _num(df: pd.DataFrame, col: str) -> pd.Series:
 
 
 def _real_growth(df: pd.DataFrame) -> pd.Series:
-    """Real per-share growth, % a year: `Per_Share_Compounding` (owner earnings per share in US terms, nominal,
-    R²-shrunk; `metrics/valuation.py`), else `Revenue_Per_Share_CAGR` (US terms, nominal), less US inflation over the
-    same years (`Inflation_US_Mean`, a fraction)."""
+    """Real per-share growth, % a year: `Per_Share_Compounding` (revenue per share for operating firms, book per share
+    for financials, in US terms, nominal, R²-shrunk; `metrics/valuation.py`), else `Revenue_Per_Share_CAGR` (US terms,
+    nominal), less US inflation over the same years (`Inflation_US_Mean`, a fraction)."""
     nominal = _num(df, "Per_Share_Compounding").combine_first(_num(df, "Revenue_Per_Share_CAGR"))
     return nominal - _num(df, "Inflation_US_Mean").fillna(US_INFLATION_DEFAULT) * 100.0
+
+
+def _country_group(c: str | None) -> str:
+    """Group China, Hong Kong and Macau as one risk bucket (matching `history.py` and `portfolio-6y`)."""
+    s = str(c or "Unknown")
+    return "China / Hong Kong" if s in ("China", "Hong Kong", "Macau") else s
+
+
+def _spread_and_country(df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """(equity country spread %, riskier country) per row via `reveal.country_spread`, cached by (country, currency)."""
+    hq = df["country"] if "country" in df else pd.Series(None, index=df.index)
+    ccy = df["financialCurrency"] if "financialCurrency" in df else pd.Series(None, index=df.index)
+    cache: dict[tuple, tuple[float, str | None]] = {}
+    spreads, countries = [], []
+    for c, f in zip(hq, ccy, strict=True):
+        key = (c if isinstance(c, str) else None, f if isinstance(f, str) else None)
+        if key not in cache:
+            cache[key] = reveal.country_spread({"country": key[0], "financialCurrency": key[1]})
+        sp, where = cache[key]
+        spreads.append(sp)
+        countries.append(where or key[0] or "Unknown")
+    return pd.Series(spreads, index=df.index, dtype=float), pd.Series(countries, index=df.index, dtype=object)
 
 
 def _steady(df: pd.DataFrame) -> pd.Series:
@@ -137,13 +163,13 @@ def _steady(df: pd.DataFrame) -> pd.Series:
     return ((_num(df, "Owner_Smoothness") >= STEADY_MIN_SMOOTHNESS) & (_num(df, "Owner_Trend") >= 0)).fillna(False)
 
 
-def _return_ok(df: pd.DataFrame, epv: pd.Series, min_epv_yield: float) -> pd.Series:
+def _return_ok(df: pd.DataFrame, epv: pd.Series, min_epv_yield: float, spread: pd.Series | float = 0.0) -> pd.Series:
     """The operating arm's runway gate (see RETURN_*): owner yield in [min_epv_yield, 45], real growth at least
-    MIN_REAL_GROWTH, yield + real growth (capped) at least RETURN_MIN, and steady earnings where real growth is below
-    STEADY_BELOW_GROWTH."""
+    MIN_REAL_GROWTH, yield + real growth (capped) - country equity spread at least RETURN_MIN, and steady earnings
+    where real growth is below STEADY_BELOW_GROWTH."""
     g = _real_growth(df)
     ok = (epv >= min_epv_yield) & (epv <= 45.0) & (g >= MIN_REAL_GROWTH)
-    ok &= epv + g.clip(upper=RETURN_GROWTH_CAP) >= RETURN_MIN
+    ok &= epv + g.clip(upper=RETURN_GROWTH_CAP) - spread >= RETURN_MIN
     ok &= (g >= STEADY_BELOW_GROWTH) | _steady(df)
     return ok.fillna(False)
 
@@ -241,6 +267,11 @@ def score_universe(
     if "Effective_MarketCap" in df and min_mcap_m > 0:
         ok &= pd.to_numeric(df["Effective_MarketCap"], errors="coerce").fillna(0) >= min_mcap_m * 1e6
 
+    # Country equity risk spread (1.5x default spread of riskier of HQ and reporting economy)
+    country_spread, spread_country = _spread_and_country(df)
+    df["Country_Spread"] = country_spread
+    df["Spread_Country"] = spread_country
+
     # Operating-company forensic, quality & Year-10 runway gates
     rev_cagr_raw = pd.to_numeric(df.get("Revenue_Per_Share_CAGR"), errors="coerce")
     psc_raw = pd.to_numeric(df.get("Per_Share_Compounding"), errors="coerce")
@@ -256,19 +287,24 @@ def score_universe(
     op_ok = (
         (pd.to_numeric(df["Quality_Score"], errors="coerce") >= min_quality)
         & (roic_raw >= min_roic)
-        & (_return_ok(df, epv, min_epv_yield) | dual_nav)
+        & (_return_ok(df, epv, min_epv_yield, country_spread) | dual_nav)
         & acct_ok
         & (pd.to_numeric(df.get("Beneish_M"), errors="coerce").isna() | (pd.to_numeric(df.get("Beneish_M"), errors="coerce") <= -1.78))
         & (pd.to_numeric(df.get("FCF_Conversion"), errors="coerce").fillna(0) >= 0.65)
         & (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce").isna() | (pd.to_numeric(df.get("NetDebt_to_EBIT"), errors="coerce") <= 4.0))
     )
 
-    # NAV-lens gates (nav_ratio is a ratio: 1.0 = priced at NAV)
+    # NAV-lens gates (nav_ratio is a ratio: 1.0 = priced at NAV): durability + return identity (matching operating arm)
+    real_book_g = _num(df, "Book_Per_Share_Compounding") - _num(df, "Inflation_US_Mean").fillna(US_INFLATION_DEFAULT) * 100.0
+    div_y_all = _num(df, "Dividend_Yield").fillna(0.0)
+    nav_return_ok = (real_book_g >= MIN_REAL_GROWTH) & (
+        div_y_all + real_book_g.clip(upper=RETURN_GROWTH_CAP) - country_spread >= RETURN_MIN
+    )
     nav_ok = (
         (pd.to_numeric(df["Quality_Score"], errors="coerce").fillna(50) >= max(45.0, min_quality - 15.0))
         & (nav_ratio >= min_nav_to_price)
         & (nav_ratio <= 3.5)
-        & (pd.to_numeric(df.get("Book_Per_Share_Compounding"), errors="coerce") >= min_nav_growth)
+        & nav_return_ok.fillna(False)
     )
 
     ok &= np.where(is_nav, nav_ok, op_ok)
@@ -350,6 +386,8 @@ def score_universe(
     if "Excess_Inflation_10Y" in cand:
         exc_inf = pd.to_numeric(cand["Excess_Inflation_10Y"], errors="coerce").fillna(0.0)
         penalty += np.where(exc_inf > 0.05, 0.06, 0.0)
+    # Country equity spread raises outperform-15y's bar directly: penalize prior modestly (1.5 pts per 1% spread, cap 8)
+    penalty += (cand["Country_Spread"].fillna(0.0) * 0.015).clip(0.0, 0.08).to_numpy()
 
     # Operating firms only: a bank's or insurer's insider block is mostly a state, a parent or a foundation (China
     # Construction Bank's 58% is Central Huijin), which is control, not the founder or family the evidence measures.
@@ -374,7 +412,7 @@ def score_universe(
     nav_cap = math.floor(top * max_nav_share) if max_nav_share < 1 else top
     nav_picked = 0
     for _, row in cand.iterrows():
-        ctry = str(row.get("country") or "Unknown")
+        ctry = _country_group(row.get("Spread_Country") or row.get("country"))
         ind = str(row.get("industry") or "Unknown")
         if max_per_country > 0 and country_counts.get(ctry, 0) >= max_per_country:
             continue

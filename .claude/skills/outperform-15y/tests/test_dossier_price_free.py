@@ -345,3 +345,29 @@ def test_the_statements_are_the_same_whatever_the_price(tmp_path):
     assert texts[0] == texts[1] and "Behind the earnings" in texts[0]
     for word in ("Value_Score", "Cheapest", "Rank"):
         assert word not in texts[0]
+
+
+def test_outside_view_subtracts_us_inflation_for_real_base_rates():
+    uni = _universe()
+    uni["Inflation_US_Mean"] = 0.04
+    row = pd.Series({"Ticker": "T3", "industry": "Widgets", "sector": "Industrials", "Rank_Group": "ranked",
+                     "Quality_Score": 61.0, "Quality_Rank": 4, "Pct_ROIC_Norm": 70.0, "ROIC_Norm": 12.0,
+                     "Per_Share_Compounding": 10.0, "Inflation_US_Mean": 0.04})  # fmt: skip
+    lines, p90 = dossier.outside_view_block(row, uni)
+    expected_p90 = pd.Series(range(30), dtype=float).quantile(0.9) - 4.0
+    assert p90 == pytest.approx(expected_p90)
+    assert "| Per-share growth used by Quality, %/yr (real, R²-shrunk) | 6.0 |" in "\n".join(lines)
+
+
+def test_anonymous_sheet_includes_owner_trend_smoothness_and_equity_spread():
+    uni = _universe()
+    row = pd.Series({"Ticker": "HKCN", "country": "Hong Kong", "financialCurrency": "CNY", "industry": "Widgets",
+                     "sector": "Industrials", "Rank_Group": "ranked", "Business_Model": "operating",
+                     "Quality_Score": 80.0, "ROIC_Norm": 18.0, "Owner_Trend": 4.2, "Owner_Smoothness": 0.81,
+                     "Ordinary Shares Number_TTM": 100e6, "Owner_Earnings_TTM": 50e6})  # fmt: skip
+    sheet = dossier.anonymous_sheet(row, "C1234567", uni)
+    eq_spread, where = reveal.country_spread(row)
+    assert where == "China"
+    assert f"Country equity spread over the US (China): {eq_spread:.2f}%" in sheet
+    assert "Owner earnings per share, real trend" in sheet and "+4.2%/yr" in sheet
+    assert "smoothness (R², 1 = smooth): 0.81" in sheet

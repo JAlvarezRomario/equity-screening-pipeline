@@ -180,12 +180,15 @@ def test_nav_simulation_respects_sub_one_exit_floor():
     assert unclamped["p_beat"] <= clamped["p_beat"]
 
 
-def test_surplus_cash_is_deducted_from_the_price():
+def test_surplus_cash_compounds_at_cash_yield():
     base, with_cash = _app(), _app(surplus_cash_ps_usd=5.0)
-    # buying at 20 with 5 of surplus cash is buying the operations for 15
-    assert returns.case_irr(with_cash, "base", 20.0) == pytest.approx(returns.case_irr(base, "base", 15.0))
-    assert returns.max_price(with_cash, 9.0) == pytest.approx(returns.max_price(base, 9.0) + 5.0)
-    assert returns.case_irr(with_cash, "base", 3.0) > 100  # cash above the price: a near-free business, no crash
+    # surplus cash earns the corporate cash yield into year 15: raises IRR over no-cash at the same price,
+    # but does not compound at the operating IRR (strictly below buying operations alone for 15)
+    assert returns.case_irr(base, "base", 20.0) < returns.case_irr(with_cash, "base", 20.0) < returns.case_irr(base, "base", 15.0)
+    p_base, p_cash = returns.max_price(base, 9.0), returns.max_price(with_cash, 9.0)
+    assert returns.case_irr(with_cash, "base", p_cash) == pytest.approx(9.0, abs=1e-4)
+    assert p_base < p_cash < p_base + 5.0
+    assert returns.case_irr(with_cash, "base", 3.0) > 15  # cash above the price: high return, no crash
     assert returns.effective_price(with_cash, float("nan")) != returns.effective_price(with_cash, float("nan"))
 
 

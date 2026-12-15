@@ -503,3 +503,26 @@ def test_build_universe_keeps_all_outperform_candidates_and_skips_unverified(mon
     got = {u["ticker"] for u in uni}
     assert {"OC1", "OC2", "OC3"} <= got  # all 3 OCs kept even though live_top=2
     assert "UNV" not in got and "DUE" not in got and "W1" not in got
+
+
+def test_fx_currency_prefers_reporting_currency_and_normalizes_minor_units(monkeypatch):
+    monkeypatch.setattr(advise, "sector_country", lambda: {
+        "0151.HK": {"sector": "Consumer", "country": "Hong Kong", "financialCurrency": "CNY"},
+        "UK.L": {"sector": "Industrials", "country": "United Kingdom", "financialCurrency": None},
+    })
+    assert advise._factors("0151.HK", "HKD", "China")["currency"] == "CNY"
+    assert advise._factors("UK.L", "GBp", "United Kingdom")["currency"] == "GBP"
+    assert advise._factors("OTHER", "HKD", "China", financial_currency="CNY")["currency"] == "CNY"
+
+
+def test_derisk_candidates_allows_close_justified_watch_only():
+    uni = [
+        {"ticker": advise.INDEX, "verdict": "INDEX", "new": {"p50": 6.0}, "spread": 0.0},
+        {"ticker": "OC1", "verdict": "OUTPERFORM CANDIDATE", "price_to_max": 0.90, "new": {"p50": 10.0}, "spread": 0.0},
+        {"ticker": "W_OK", "verdict": "WATCH", "price_to_max": 1.10, "new": {"p50": 9.0}, "spread": 0.0},
+        {"ticker": "W_FAR", "verdict": "WATCH", "price_to_max": 1.30, "new": {"p50": 9.0}, "spread": 0.0},
+        {"ticker": "W_WEAK", "verdict": "WATCH", "price_to_max": 1.05, "new": {"p50": 7.0}, "spread": 0.0},
+        {"ticker": "W_SPREAD", "verdict": "WATCH", "price_to_max": 1.05, "new": {"p50": 8.5}, "spread": 2.0},
+    ]
+    got = [u["ticker"] for u in advise.derisk_candidates(uni, index_p50=6.0)]
+    assert got == ["OC1", "W_OK"]

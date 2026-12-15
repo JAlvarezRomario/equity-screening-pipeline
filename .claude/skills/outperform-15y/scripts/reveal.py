@@ -436,7 +436,8 @@ def main() -> None:
     book_ratios = {k: _num(row.get(k)) for k in ("BV_to_Price", "NAV_to_Price", "Dividend_Yield")}
     todo = dossier.pending(t, grade, checks, "nav" in app)
     after = {"peer_multiples": multiples, "ranks": ranks, "rank_group": row.get("Rank_Group"),
-             "on_lists": cross.get("On_Lists"), "thematic_flags": thematic, "book_ratios": book_ratios}  # fmt: skip
+             "on_lists": cross.get("On_Lists"), "thematic_flags": thematic, "book_ratios": book_ratios,
+             "traded_value_usd": _num(row.get("Traded_Value_USD"))}  # fmt: skip
     from fq import intrinsic
 
     shares_m = intrinsic.newest_shares(row)
@@ -452,7 +453,8 @@ def main() -> None:
            "spread_basis": f"equity: default spread x {EQUITY_TO_DEBT_VOL:g}", "year10": y10_detail, "year10_overridden": bool(y10_warns),
            "regated": regated, "year10_written": app["gates"].get("year10"),
            "price_source": price_source, "stored_price_usd": stored_price,
-           "currency": row.get("currency"), "market_cap_usd_bn": _num(row.get("Market Cap")),
+           "currency": row.get("currency"), "financial_currency": row.get("financialCurrency"),
+           "market_cap_usd_bn": _num(row.get("Market Cap")),
            "owner_yield_pipeline_pct": _num(row.get("Owner_Yield")),
            "epv_per_share_yield_pct": _num(row.get("EPV_Per_Share_Yield")),
            "excess_cash_ps_usd": round(excess_ps, 4),
@@ -587,6 +589,9 @@ def main() -> None:
             sig_parts.append(f"{label} {book_ratios[k]:.2f}x")
     if not math.isnan(book_ratios["Dividend_Yield"]):
         sig_parts.append(f"stored dividend yield {book_ratios['Dividend_Yield']:.1f}%")
+    tv = after.get("traded_value_usd", math.nan)
+    if not math.isnan(tv) and tv > 0:
+        sig_parts.append(f"daily traded value ${tv / 1e6:,.2f}m" if tv >= 1e6 else f"daily traded value ${tv / 1e3:,.0f}k")
     if sig_parts:
         print("Pipeline signals: " + "; ".join(sig_parts))
 

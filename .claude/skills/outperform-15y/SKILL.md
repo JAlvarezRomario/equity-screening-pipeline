@@ -212,18 +212,21 @@ All commands run from the project root.
        `returns.py check` prints the multiple each case's years 11–15 justify, (1 − g/ROIC)(1 + g) / (9% − g) on
        the record's ROIC faded halfway to the median, and warns above 1.25x it or when `g11_15` reaches 9%. Argue the
        exit against that figure; a warned exit needs a named reason in `lens_notes`, or comes down.
-     - A base `g1_5` whose **real** rate (nominal `g1_5` less home inflation) sits above the peers' P90 of per-share
-       growth (`peer_growth_p90_pct_real` in the dossier's JSON, which is real, US-terms, R²-shrunk) needs a stated
-       runway in `lens_notes`; so does a base that stays above the peers' P50 for all 15 years.
+     - A base `g1_5` whose **real** rate (nominal `g1_5` less home inflation) sits above the peers' P90 of real
+       per-share growth (`peer_growth_p90_pct_real` in the dossier's JSON: pipeline US-terms nominal minus historical
+       US inflation, R²-shrunk) needs a stated runway in `lens_notes`; so does a base that stays above the peers' P50
+       for all 15 years.
      - Retained cash is the reveal's, not yours (Dec 14, 2026; method.md): owner earnings beyond payout, buyback and
        the reinvestment `g` needs pile up and part reaches the exit. Write `payout` and `buyback` as the record and
        the owner suggest; do not raise `payout` to stand in for cash kept. Growth is in percent (5 for 5%): rates all
        below 0.2 are refused as fractions.
      - Optional `surplus_cash_ps_usd` (earnings lens only; ignored on `nav` where cash is already inside NAV): excess
        cash per share beyond operating needs, haircut by management quality (the dossier suggests 50% when
-       management ≥ 3.5, 0% below, 0 for lenders/holdings, matching `intrinsic.py`). It is deducted from the price
-       paid (an equity bridge, as `intrinsic.py` adds it at present value); owner earnings must then exclude its
-       interest. Set `0.0` (or omit) when cash is trapped or needed.
+       management ≥ 3.5, 0% below, 0 for lenders, holdings and `client_cash`, matching `intrinsic.py`). It compounds
+       explicitly at the corporate cash yield (`CASH_YIELD_PCT` after `CASH_TAX`) into the year-15 exit on full
+       `price`, with the operating entry multiple net of surplus (Dec 15, 2026, matching `portfolio-6y`'s `horizon.py`
+       and the retained-cash rule so cash-heavy companies do not compound idle cash at their operating IRR); owner
+       earnings must then exclude its interest. Set `0.0` (or omit) when cash is trapped or needed.
      - Start from the dossier's two normal years (the record's and the earnings check's). Say which one you use and
        why. The check's normal year is an AI estimate. Where the dossier also gives a through-cycle figure
        (`oe_ps0_usd_through_cycle`, after growth capex), weigh all three by the step 2b reasoning. "The lower of the

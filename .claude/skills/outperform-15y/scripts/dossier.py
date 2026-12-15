@@ -24,14 +24,16 @@ from fq import fx, grading, intrinsic
 from fq.metrics.common import DA_CONCEPTS, _row_years
 from fq.report import dividend_record
 from fq.settings import Settings
-from fq.universe import dividend_wht, financial_currency_overrides, sovereign_spread
+from fq.universe import dividend_wht, financial_currency_overrides
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clock  # noqa: E402  same folder: the report clock
+import reveal  # noqa: E402  same folder: country_spread (price-free)
 
 ROOT = Path(__file__).resolve().parents[4]
 WORK = ROOT / "output" / "analyses" / ".work"
-PERIODS = ("Y4", "Y3", "Y2", "Y1", "Y0", "TTM")
+_CFG = Settings()
+PERIODS = tuple(_CFG.chronological)
 QUARTERS = ("Q4", "Q3", "Q2", "Q1", "Q0")
 
 # label, column, format, suffix; all read from the statements (no price). Checked with the price doubled where it matters.
@@ -51,8 +53,9 @@ GATES = (
 ECONOMICS = (
     ("ROIC excluding goodwill", "ROIC_Ex_Goodwill", ".1f", "%"),
     ("Gross margin, standard deviation", "Gross_Margin_StdDev", ".2f", " pp"),
-    ("Per-share growth used by Quality (real, US terms, R²-shrunk)", "Per_Share_Compounding", "+.1f", "%/yr"),
-    ("Revenue per share, CAGR", "Revenue_Per_Share_CAGR", "+.1f", "%/yr"),
+    ("Per-share growth used by Quality (nominal, US-inflation terms, R²-shrunk)", "Per_Share_Compounding", "+.1f", "%/yr"),
+    ("Revenue per share, CAGR (nominal, US-inflation terms)", "Revenue_Per_Share_CAGR", "+.1f", "%/yr"),
+    ("Owner earnings per share, real trend (x adj. R²)", "Owner_Trend", "+.1f", "%/yr"),
     ("Share count, yearly reduction rate", "Share_Reduction_Rate", "+.2f", "%/yr"),
 )
 TEXT_FLAGS = (("Data_Suspect", "Suspect_Reasons"), ("Accounting_Flag", "Accounting_Reasons"))
@@ -268,10 +271,10 @@ def fx_drift_sd(currency, spread: float, ppp: float) -> float:
     return 1.0 if calm else 2.0
 
 
-def ruin_prior(row: pd.Series, spread: float) -> tuple[float, str]:
+def ruin_prior(row: pd.Series, spread: float, spread_country: str | None = None) -> tuple[float, str]:
     """A starting point for `p_ruin_15y` (Dec 12, 2026), for the analyst to judge: the 15-year cumulative default rate
     of the credit grade the balance sheet resembles (S&P's default studies, `references/base-rates.md`), plus a
-    state risk by the sovereign spread (expropriation, capital controls, delisting). A heuristic, not a measurement."""
+    state risk by the sovereign default spread (expropriation, capital controls, delisting). A heuristic, not a measurement."""
     nd, z = _num(row.get("NetDebt_to_EBIT")), _num(row.get("Altman_Z"))
     if row.get("Distress") == True or (not math.isnan(nd) and nd > 4):  # noqa: E712
         p, why = 0.20, "leverage like a B/BB issuer"
@@ -281,9 +284,10 @@ def ruin_prior(row: pd.Series, spread: float) -> tuple[float, str]:
         p, why = 0.02, "net cash, like an A issuer"
     else:
         p, why = 0.05, "moderate leverage, like a BBB issuer"
-    state = 0.05 if spread >= 3 else 0.03 if spread >= 1 else 0.02 if row.get("country") in ("China", "Hong Kong") else 0.0
+    where = spread_country or row.get("country")
+    state = 0.05 if spread >= 3 else 0.03 if spread >= 1 else 0.02 if where in ("China", "Hong Kong") else 0.0
     if state:
-        why += f"; state risk +{state:.0%} (sovereign spread {spread:.2f}%)"
+        why += f"; state risk +{state:.0%} (default spread {spread:.2f}%, {where})"
     return round(p + state, 3), why
 
 
@@ -412,7 +416,7 @@ def book_record(row: pd.Series) -> list[str]:
     return out
 
 
-ANNUAL = ("Y4", "Y3", "Y2", "Y1", "Y0")
+ANNUAL = tuple(p for p in _CFG.chronological if p != "TTM")
 NCAV_RECOVERY = 0.67  # Graham's two-thirds of net current assets: what a liquidation of the current assets yields
 TANGIBLE_RECOVERY = 0.33  # else a third of tangible book: plant sells far below its carrying value
 RECURRING_CHARGES = 3  # years of 5 with charges booked as unusual: they are operating costs (Tyco)
@@ -464,8 +468,12 @@ def buyback_share(row: pd.Series) -> float:
 def cash_kept(row: pd.Series, mgmt: float) -> float:
     """The share of surplus or retained cash a holder is credited (the dossier's surplus-cash rule, shared with the
     reveal's retained cash): `intrinsic.SURPLUS_COUNTED` with management >= `intrinsic.GOOD_MGMT`, none below it, none
-    for NAV models and lenders (their cash is inside NAV, or clients')."""
-    if row.get("Business_Model") in NAV_MODELS or row.get("Business_Model") in intrinsic.LENDERS:
+    for NAV models, lenders, and `client_cash` (their cash is inside NAV, or clients')."""
+    if (
+        row.get("Business_Model") in NAV_MODELS
+        or row.get("Business_Model") in intrinsic.LENDERS
+        or row.get("Business_Model") == "client_cash"
+    ):
         return 0.0
     return intrinsic.SURPLUS_COUNTED if mgmt >= intrinsic.GOOD_MGMT else 0.0
 
@@ -566,7 +574,7 @@ def nav_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str],
 STATEMENT_FACTS = (
     ("Return on capital: trend, points", "ROIC_Trend", "+.1f"),
     ("Return on capital: variability", "ROIC_Variability", ".2f"),
-    ("Owner earnings per share: yearly real growth", "Owner_Earnings_Compounding", "+.1f"),
+    ("Owner earnings per share: yearly growth (nominal, US-inflation terms, R²-shrunk)", "Owner_Earnings_Compounding", "+.1f"),
     ("Owner earnings per share: smoothness (R², 1 = smooth)", "Owner_Smoothness", ".2f"),
     ("Share of earnings kept in the business", "Retention_Rate", ".2f"),
     ("Revenue growth a year, US dollars, %", "Revenue_Growth_USD", "+.1f"),
@@ -654,14 +662,16 @@ QUALITY_PCTS = (
     ("Equity / assets", "Pct_Equity_to_Assets"),
 )
 BASE_RATES = (
-    ("Per-share growth used by Quality, %/yr (real, US terms, R²-shrunk)", "Per_Share_Compounding"),
-    ("Owner earnings per share, %/yr (real, US terms, R²-shrunk)", "Owner_Earnings_Compounding"),
-    ("Revenue per share, CAGR %/yr (real, US terms)", "Revenue_Per_Share_CAGR"),
+    ("Per-share growth used by Quality, %/yr (real, R²-shrunk)", "Per_Share_Compounding"),
+    ("Owner earnings per share, %/yr (real, R²-shrunk)", "Owner_Earnings_Compounding"),
+    ("Revenue per share, CAGR %/yr (real)", "Revenue_Per_Share_CAGR"),
     ("ROIC, normal level, %", "ROIC_Norm"),
     ("Operating margin, average, %", "operatingMargins_Avg"),
 )
+# Stored in US-inflation nominal terms (`metrics.common.us_terms`); subtract `Inflation_US_Mean * 100` for real rates.
+US_TERMS_GROWTH = frozenset({"Per_Share_Compounding", "Owner_Earnings_Compounding", "Revenue_Per_Share_CAGR"})
 UNIVERSE_COLUMNS = ("Ticker", "industry", "sector", "Business_Model", "Rank_Group", "Quality_Score", "Quality_Rank",
-                    *(c for _, c in QUALITY_PCTS), *(c for _, c in BASE_RATES))  # fmt: skip
+                    "Inflation_US_Mean", *(c for _, c in QUALITY_PCTS), *(c for _, c in BASE_RATES))  # fmt: skip
 MIN_PEERS = 15
 ROIC_BAND = 5.0  # points either side, for "companies with a similar ROIC"
 
@@ -697,10 +707,29 @@ def _dist(s: pd.Series) -> tuple[float, float, float, int]:
     return float(q.iloc[0]), float(q.iloc[1]), float(q.iloc[2]), len(s)
 
 
+def _real_col(df: pd.DataFrame, col: str) -> pd.Series:
+    """Column values in real terms: subtracts `Inflation_US_Mean * 100` for `US_TERMS_GROWTH` columns (which
+    `fq.metrics.common.us_terms` stores in nominal US-inflation terms), leaving others untouched."""
+    s = pd.to_numeric(df.get(col, pd.Series(dtype=float)), errors="coerce")
+    if col in US_TERMS_GROWTH and "Inflation_US_Mean" in df:
+        us_inf = pd.to_numeric(df["Inflation_US_Mean"], errors="coerce").fillna(0.0) * 100.0
+        return s - us_inf
+    return s
+
+
+def _real_val(row: pd.Series, col: str) -> float:
+    v = _num(row.get(col))
+    if col in US_TERMS_GROWTH and not math.isnan(v):
+        us_inf = _num(row.get("Inflation_US_Mean"))
+        if not math.isnan(us_inf):
+            return v - us_inf * 100.0
+    return v
+
+
 def outside_view_block(row: pd.Series, universe: pd.DataFrame) -> tuple[list[str], float]:
     """Where the company stands among its peers, and the base rates a 15-year case is checked against (user's choice,
     Dec 10, 2026). Price-free: `universe` holds `UNIVERSE_COLUMNS` only. Returns the lines and the peers' P90 of
-    per-share growth (NaN without peers)."""
+    real per-share growth (NaN without peers)."""
     lines = ["", "## Outside view (benchmark universe, price-free)"]
     q_rank = _num(row.get("Quality_Rank"))
     q_n = (
@@ -723,16 +752,16 @@ def outside_view_block(row: pd.Series, universe: pd.DataFrame) -> tuple[list[str
               "|---|---|---|---|"]  # fmt: skip
     p90_growth = math.nan
     for lab, c in BASE_RATES:
-        a, b = _dist(group.get(c, pd.Series(dtype=float))), _dist(similar.get(c, pd.Series(dtype=float)))
+        a, b = _dist(_real_col(group, c)), _dist(_real_col(similar, c))
         if c == "Per_Share_Compounding":
             p90_growth = a[2]
         fmt = lambda d: f"{_fmt(d[0], '.1f')} / {_fmt(d[1], '.1f')} / {_fmt(d[2], '.1f')} ({d[3]})"  # noqa: E731
-        lines.append(f"| {lab} | {_fmt(_num(row.get(c)), '.1f')} | {fmt(a)} | {fmt(b)} |")
+        lines.append(f"| {lab} | {_fmt(_real_val(row, c), '.1f')} | {fmt(a)} | {fmt(b)} |")
     pl = _num(row.get("Inflation_Local"))
     infl_note = f" (add home inflation ~{pl:.1f}%/yr when comparing nominal local `g1_5`)" if not math.isnan(pl) else ""
     lines += [f"- These records span about 5 years (the statement archive began Dec 4, 2026): they bound growth for "
-              f"years 1–5, not 15. Growth base rates above are **real (US terms, R²-shrunk)**{infl_note}. A base-case "
-              f"real growth above the peers' P90 needs a stated runway (SKILL.md, step 4)."]  # fmt: skip
+              f"years 1–5, not 15. Growth base rates above are **real** (pipeline US-terms nominal minus historical US "
+              f"inflation){infl_note}. A base-case real growth above the peers' P90 needs a stated runway (SKILL.md, step 4)."]  # fmt: skip
     return lines, p90_growth
 
 
@@ -999,11 +1028,12 @@ def dossier(
     fresh_flags = [*fresh_flags, *([wht_flag] if wht_flag else [])]
     latest = clock.latest_held(row, (live or {}).get("latest_quarter"))
     out_end = clock.probably_out(latest, clock.cadence_months(row))
-    spread = sovereign_spread(country)
+    eq_spread, spread_country = reveal.country_spread(row)
+    default_spread = eq_spread / reveal.EQUITY_TO_DEBT_VOL
     pl, pu = _num(row.get("Inflation_Local")), _num(row.get("Inflation_US"))
     ppp = ((1 + pu / 100) / (1 + pl / 100) - 1) * 100 if not (math.isnan(pl) or math.isnan(pu)) else math.nan
-    fx_sd = fx_drift_sd(row.get("financialCurrency"), spread, ppp)
-    ruin_p, ruin_why = ruin_prior(row, spread)
+    fx_sd = fx_drift_sd(row.get("financialCurrency"), default_spread, ppp)
+    ruin_p, ruin_why = ruin_prior(row, default_spread, spread_country)
     backing = asset_backing(row, shares_m)
     anchors = book_check_anchors(checks.get(grading.BOOK), shares_m)
     recovery_basis = f"{NCAV_RECOVERY:g}x NCAV, else {TANGIBLE_RECOVERY:g}x tangible book"
@@ -1043,7 +1073,8 @@ def dossier(
              "", "## Cross-border frictions",
              f"- Statutory dividend withholding: {_fmt(wht, '.0f')}% (lists/dividend_wht.txt; before treaties)",
              *([f"- **Flag:** {wht_flag}"] if wht_flag else []),
-             f"- Sovereign spread over the US: {spread:.2f}% (added to the reveal's bar and bear floor)",
+             f"- Country equity spread over the US ({spread_country or 'US'}; default spread {default_spread:.2f}% × "
+             f"{reveal.EQUITY_TO_DEBT_VOL:g}): {eq_spread:.2f}% (added to the reveal's bar and bear floor)",
              f"- Suggested FX drift uncertainty (`fx_drift_sd_pct`, sd of the 15-year average drift): {fx_sd:g} points",
              f"- Suggested ruin over 15 years (`p_ruin_15y`, a starting point to judge): {ruin_p:.0%} ({ruin_why})",
              f"- Asset backing per share: net current assets (Graham's NCAV, plant at nothing) ${_fmt(backing['ncav_ps'], '.4g')}; "
@@ -1087,7 +1118,8 @@ def dossier(
                 "tangible_book_ps_usd": round(backing["tangible_ps"], 4)
                 if backing["tangible_ps"] == backing["tangible_ps"]
                 else None,
-                "sovereign_spread_pct": spread,
+                "sovereign_spread_pct": round(eq_spread, 4),
+                "spread_country": spread_country,
                 "oe_ps0_usd_suggested": round(normal_m / shares_m, 6)
                 if shares_m > 0 and normal_m == normal_m
                 else None,
@@ -1172,6 +1204,7 @@ def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame) -> str:
                      f"| {pct(gp, rev)} | {pct(ebit, rev)} | {pct(div, oe)} | {pct(bb, oe)} |")  # fmt: skip
     lines += ["", "## Economics and forensic ratios",
               *[f"- {lab}: {_fmt(_num(row.get(c)), sp, suf)}" for lab, c, sp, suf in (*ECONOMICS, *GATES)],
+              f"- Owner earnings per share: smoothness (R², 1 = smooth): {_fmt(_num(row.get('Owner_Smoothness')), '.2f')}",
               f"- ROIC, normal level: {_fmt(_num(row.get('ROIC_Norm')), '.1f', '%')}",
               f"- Return on incremental capital: {_fmt(_num(row.get('Incremental_ROIC')), '.1f', '%')}",
               f"- Book value per share, yearly growth, ex-dividend: {_fmt(_num(row.get('Book_Per_Share_Compounding')), '+.1f', '%')}",
@@ -1194,10 +1227,10 @@ def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame) -> str:
     country = row.get("country")
     pl, pu = _num(row.get("Inflation_Local")), _num(row.get("Inflation_US"))
     ppp = ((1 + pu / 100) / (1 + pl / 100) - 1) * 100 if not (math.isnan(pl) or math.isnan(pu)) else math.nan
-    spread = sovereign_spread(country)
+    eq_spread, spread_country = reveal.country_spread(row)
     lines += [*outside, "", "## Cross-border",
               f"- Inflation: home {_fmt(pl, '.1f')}%, US {_fmt(pu, '.1f')}%; relative-PPP drift {_fmt(ppp, '+.2f')}%/yr",
-              f"- Sovereign spread over the US {spread:.2f}%; statutory withholding {_fmt(dividend_wht(ticker, country), '.0f')}%",
+              f"- Country equity spread over the US ({spread_country or 'US'}): {eq_spread:.2f}%; statutory withholding {_fmt(dividend_wht(ticker, country), '.0f')}%",
               "", "## Your task",
               f"Write `output/analyses/.work/anon/{code}_numbers.json` and nothing else. Read no other file and search "
               "nothing: the point is that you do not know which company this is. If you believe you recognise it, say "

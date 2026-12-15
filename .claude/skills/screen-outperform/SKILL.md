@@ -15,14 +15,13 @@ EV-based `Owner_Yield`, because excess cash does not compound.
 
 ## How well it works (Dec 15, 2026; `--calibrate`)
 On today's data, against the 366 verdicts in `output/analyses/history.json` (the appraisals, not price returns):
-- 10 of the 14 OUTPERFORM CANDIDATEs pass the screen; the OC rate is about 9% among names that pass and about 1.5%
-  among those that fail. About a quarter of the passing names that were appraised are REJECTs.
-- The prior ranks them: by quartile of `Prior_Score`, OCs 0 / 3 / 4 / 3, median p_edge 25 / 35 / 37 / 40%;
-  Spearman 0.32 with p_edge (0.38 on the narrower pool before the Dec 15 gates; on that same pool the prior still
-  scores 0.385, so the drop is the wider pool, not the weights).
+- 7 of the 9 OUTPERFORM CANDIDATEs pass the screen; the OC rate is about 6.7% among names that pass (12.5% on the NAV
+  route) and under 1% among those that fail. About a quarter of the passing names that were appraised are REJECTs.
+- The prior ranks them: by quartile of `Prior_Score`, OCs 0 / 2 / 2 / 3, median p_edge 29 / 37 / 37 / 42%,
+  median diff_vs_sp 2.7 / 4.3 / 4.4 / 5.3 pts; Spearman 0.30 with p_edge and 0.29 with diff_vs_sp.
 - An expected-return core (yield + faded growth) in place of the cheapness and runway blocks ranked worse (Spearman
   about 0.2) and was not adopted.
-- Pool: 195 names pass, 108 of them already appraised: about 87 left.
+- Pool: 172 names pass, 105 of them already appraised: about 67 left.
 Re-run `--calibrate` after each batch; change a gate or weight only when the reasoning holds and the figures do not
 get worse.
 
@@ -78,18 +77,18 @@ Ungraded names were rejected about 70% of the time against 25–30% for graded a
    `NetDebt_to_EBIT <= 4.0`, `Quality_Score >= 65`; grades: neither Moat nor Management below 3.0 and their average
    at least 3.25 (ungraded passes unless `--graded-only`); every ticker in `output/analyses/` is left out.
    - **Return identity** (operating firms; replaces the growth and cash-cow routes): owner yield in `[8%, 45%]`, real
-     per-share growth (`Per_Share_Compounding`, owner earnings per share in US terms, nominal, less US inflation over
-     the same years; else revenue per share) at least −1.5% a year, and yield + real growth (capped at 12) at least 8:
-     yield + real growth + about 3% inflation against the 10% base hurdle plus a point for the exit multiple. Below 3%
-     real growth the yield carries the return, so owner earnings must be smooth (`Owner_Smoothness >= 0.45`) and not
-     falling (`Owner_Trend >= 0`): `Route = steady`, else `growth`. The routes left an 8–12% yield growing 3–8% in
-     neither (`DNLM.L`, `0151.HK`, both OUTPERFORM CANDIDATEs), though the Year-10 gate has tested durability, not
-     growth, since Dec 11.
+     per-share growth (`Per_Share_Compounding`, revenue per share in US terms, nominal, less US inflation over
+     the same years; else revenue per share CAGR) at least −1.5% a year, and yield + real growth (capped at 12) minus
+     the country equity spread (`reveal.country_spread`, 1.5× the riskier of HQ and reporting economy) at least 8:
+     yield + real growth + about 3% inflation against the 10% base hurdle + spread plus a point for the exit multiple.
+     Below 3% real growth the yield carries the return, so owner earnings must be smooth (`Owner_Smoothness >= 0.45`)
+     and not falling (`Owner_Trend >= 0`): `Route = steady`, else `growth`.
    - `asset_heavy` may pass on `NAV/Price` in `[0.85, 3.5]` instead, with revenue per share >= 8% or owner earnings
      per share >= 10% (US terms).
-   - NAV-lens models (`holding`, `bank`, `insurer`, `float`, `client_cash`): `NAV/Price` in `[0.85, 3.5]` (stored in
-     %; the script converts) and ex-dividend book growth per share >= 7%; at most half the picks (`--max-nav-share`;
-     30% until Dec 15, when 32 NAV appraisals had an OC rate like the growth route's).
+   - NAV-lens models (`holding`, `bank`, `insurer`, `float`; `client_cash` stays operating per `fq/settings.py`):
+     `NAV/Price` in `[0.85, 3.5]` (stored in %; the script converts), real ex-dividend book growth per share >= −1.5%,
+     and `Dividend_Yield + real book growth (capped at 12) - country equity spread >= 8`; at most half the picks
+     (`--max-nav-share`). `max_per_country` groups China, Hong Kong and Macau using `spread_country`.
 2. **Composite prior (0–100):** (steady names: 55% cheapness, 23% steadiness — smoothness, trend, buybacks — and 22%
    quality)
    - **40% Cheapness:** `EPV_Per_Share_Yield` (8%–18%+), `Value_Score`, and a modest cushion bonus for healthy net
@@ -109,7 +108,8 @@ Ungraded names were rejected about 70% of the time against 25–30% for graded a
      58% is Central Huijin). Shown as `Insiders_Pct` under `--explain`.
    - **Penalties:** a failed earnings check (operating) or book check (NAV lens) (−8 pts; it excluded until Dec 15:
      `3998.HK` failed it and became an OUTPERFORM CANDIDATE), `Peak_Margin` (−6), `Cyclical` (−5), idle cash
-     `Excess_Cash / MarketCap > 35%` (−6), high-inflation FX drag `Excess_Inflation_10Y > 5%` (−6).
+     `Excess_Cash / MarketCap > 35%` (−6), high-inflation FX drag `Excess_Inflation_10Y > 5%` (−6), and country equity
+     spread (−1.5 pts per 1% spread, capped at −8).
 3. **Closed-loop workflow with `history.py`:**
    - `screen.py --top 20 --line` → select only **new** tickers blindly (graded/checked rise to the top automatically; pass `--graded-only` to restrict strictly to graded firms).
    - Run `outperform-15y` on the new batch.
