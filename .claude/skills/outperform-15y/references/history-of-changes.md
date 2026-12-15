@@ -3,6 +3,18 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 15, 2026 (latest): the cycle mix, after Warrior Met Coal (HCC)
+The user asked whether HCC's appraisal counts a couple of good years in 15 and Blue Creek's volume. It did not,
+although step 2b said it should: the re-appraisal started at $4.50, below the dossier's own record mean of $6.02, and
+that mean was taken before Blue Creek roughly doubled volume. The start leaned on the earnings check's 16% "normal"
+margin, which is a median, so the 48% and 33% boom years weighed nothing. The bear started at the TTM $2.11 (a year
+near the trough) and declined for 15 years: 0.23x at year 10, the Year-10 fail. The rule was in prose only. Across
+the stored appraisals, about 30 cyclicals started more than 15% below their through-cycle mean.
+The fix, argued from what a cyclical is worth and not from how many names pass: a required `cycle` block (states,
+years in 15 for base and bear, a capacity factor with its source). The dossier suggests it (`cycle_suggested`, also
+on the anonymous sheet), and `returns.py check` warns when a start sits more than 15% from the mix. The engine and
+the bar are unchanged. Cyclicals that started more than 15% below their mean are re-appraised (`--reason method`).
+
 ## Dec 15, 2026 (later still): the screen → appraise firewall in code (bookkeeping, not a method change)
 A review against `REFERENCES/Best Practices for Building Agent Skills...md` found one blindness rule still in prose
 only: screen-outperform's "never run `--explain` and then appraise the same tickers". `screen.py --explain` now

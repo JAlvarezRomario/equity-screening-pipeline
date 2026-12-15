@@ -38,6 +38,10 @@ written by the appraiser) the rest piles up as cash at `CASH_YIELD_PCT` after `C
 the exit, the haircut surplus cash takes (`intrinsic.SURPLUS_COUNTED` with management >= 3.5, none below it, none for
 NAV models and lenders, whose retained earnings are inside NAV). Without `retained` nothing changes.
 
+The cycle mix (Dec 15, 2026): a cyclical's appraisal writes `cycle` (trough, normal and boom owner earnings per share
+at the record's capacity, their years in 15 for the base and the bear, and a capacity factor); `check` prints the
+level the mix gives and warns when a start sits more than `CYCLE_TOL` from it. The engine is unchanged.
+
 The index (Dec 14, 2026): its scenarios give growth per period and a faded ROE, and its exit P/E comes from the same
 `implied_exit` the stocks' exits are checked against, so the two sides are valued on one rule (`sp500.json`).
 """
@@ -638,7 +642,84 @@ def validate_new(app: dict) -> list[str]:
         bad.append("watch_signals missing (2-4 testable signals)")
     bad += [f"watch signal not testable (needs a figure and a direction such as below/above): {s!r}"
             for s in vague_signals(signals)]  # fmt: skip
+    if "cycle" in app or cycle_required(app):
+        bad += validate_cycle(app.get("cycle")) if "cycle" in app else [
+            "cycle missing (SKILL.md step 2b): the dossier showed the cycle block; write states_ps_usd, years_in_15, "
+            "bear_years_in_15, capacity_factor and capacity_source"]  # fmt: skip
     return bad
+
+
+# The cycle mix (Dec 15, 2026, after Warrior Met Coal): a cyclical's start is the 15-year average of its trough, normal
+# and boom years at today's capacity, not the median year or the check's normal margin, which give the booms no
+# weight. HCC's re-appraisal started at $4.50 against a $6.02 record mean taken before its new mine roughly doubled
+# volume, and its bear at the trough year declining for 15 years. The block makes the frequency of booms and the
+# capacity step explicit and checkable; the bear reads as the P10 of 15-year averages, which still hold cycles.
+CYCLE_STATES = ("trough", "normal", "boom")
+CYCLE_TOL = 0.15  # a start this far from the mix needs a named reason in `cycle_notes`
+CYCLE_WORK = Path(__file__).resolve().parents[4] / "output" / "analyses" / ".work"
+
+
+def cycle_level(cycle: dict, years_key: str = "years_in_15") -> float:
+    """Owner earnings per share (USD) the mix gives: sum of state x years / 15, times `capacity_factor`."""
+    states, years = cycle["states_ps_usd"], cycle[years_key]
+    return sum(states[s] * years[s] for s in CYCLE_STATES) / YEARS * cycle["capacity_factor"]
+
+
+def validate_cycle(cycle) -> list[str]:
+    """What is missing or impossible in a `cycle` block; empty when usable."""
+    if not isinstance(cycle, dict):
+        return ["cycle must be an object (SKILL.md step 2b)"]
+    bad = []
+    states = cycle.get("states_ps_usd")
+    if not isinstance(states, dict) or not all(_is_num(states.get(s)) for s in CYCLE_STATES):
+        bad.append("cycle: states_ps_usd needs trough, normal and boom (USD per share at the record's capacity)")
+    elif not states["trough"] <= states["normal"] <= states["boom"] or states["normal"] <= 0:
+        bad.append("cycle: states must run trough <= normal <= boom, normal above zero")
+    for key in ("years_in_15", "bear_years_in_15"):
+        y = cycle.get(key)
+        if not isinstance(y, dict) or not all(_is_num(y.get(s)) and y[s] >= 0 for s in CYCLE_STATES):
+            bad.append(f"cycle: {key} needs trough, normal and boom years (non-negative numbers)")
+        elif abs(sum(y[s] for s in CYCLE_STATES) - YEARS) > 1e-6:
+            bad.append(f"cycle: {key} must sum to {YEARS}")
+    if not (_is_num(cycle.get("capacity_factor")) and cycle["capacity_factor"] > 0):
+        bad.append("cycle: capacity_factor must be a number above zero (today's capacity / the record's)")
+    if not str(cycle.get("capacity_source") or "").strip():
+        bad.append("cycle: capacity_source empty (the report figures behind the capacity factor)")
+    return bad
+
+
+def _dossier_through_cycle(ticker: str, work: Path = CYCLE_WORK) -> float:
+    """The dossier's through-cycle owner earnings per share (NaN when its cycle block was not shown or no dossier)."""
+    try:
+        text = (work / f"{ticker}_dossier.md").read_text(encoding="utf-8")
+    except OSError:
+        return math.nan
+    m = re.search(r'"oe_ps0_usd_through_cycle": (-?[0-9.]+(?:e-?\d+)?)', text)
+    return float(m.group(1)) if m else math.nan
+
+
+def cycle_required(app: dict, work: Path = CYCLE_WORK) -> bool:
+    """A new appraisal with an earnings lens writes `cycle` when the dossier showed the cycle block (SKILL.md step 2b),
+    seen through its `cycle_notes` or the dossier's through-cycle figure."""
+    if lens(app, "earnings") is None:
+        return False
+    return bool(str(app.get("cycle_notes") or "").strip()) or _is_num(_dossier_through_cycle(app.get("ticker", ""), work))
+
+
+def cycle_warnings(app: dict) -> list[str]:
+    """Starts more than `CYCLE_TOL` from the mix: the base start against `years_in_15`, the bear's against
+    `bear_years_in_15`. Each needs a named reason in `cycle_notes`."""
+    cycle = app.get("cycle")
+    if lens(app, "earnings") is None or validate_cycle(cycle):
+        return []
+    out = []
+    bear = app["cases"]["bear"].get("oe_ps0_usd", app["oe_ps0_usd"])
+    for label, have, key in (("start", app["oe_ps0_usd"], "years_in_15"), ("bear start", bear, "bear_years_in_15")):
+        want = cycle_level(cycle, key)
+        if want > 0 and abs(have / want - 1) > CYCLE_TOL:
+            out.append(f"{label} ${have:.4g} is {have / want - 1:+.0%} from the mix's ${want:.4g}: name the reason in "
+                       "`cycle_notes` (a capacity, cost or demand fact the mix lacks) or move it")  # fmt: skip
+    return out
 
 
 def _check(path: str) -> None:
@@ -693,6 +774,12 @@ def _check(path: str) -> None:
                 print(f"    Funding: base needs {need:.0f}% on new capital; record: {shown or 'n/a'}")
     for line in anonymous_drift(app):
         print(f"  {line}")
+    cycle = app.get("cycle")
+    if isinstance(cycle, dict) and lens(app, "earnings") is not None:
+        print(f"  Cycle mix at capacity x{cycle['capacity_factor']:g}: base ${cycle_level(cycle):.4g}, "
+              f"bear ${cycle_level(cycle, 'bear_years_in_15'):.4g} (start ${app['oe_ps0_usd']:.4g})")
+        for w in cycle_warnings(app):
+            print(f"    Cycle: {w}")
     p_ruin, rec = ruin(app)
     rps = app.get("ruin_recovery_ps_usd")
     rec_s = f"${rps:.4g}/share (capped at the price)" if _is_num(rps) else f"{rec:.0%} of the price"

@@ -300,7 +300,41 @@ def _check_topics(checks: dict) -> dict[str, str]:
         return {}
 
 
-def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float]:
+BOOM_MAX_IN_15 = 4  # a 5-year record may sit in a boom: its share of boom years is not a 15-year frequency
+
+
+def suggest_cycle(per_share: list[float], margins: list[float]) -> dict | None:
+    """A starting `cycle` block for the appraisal (Dec 15, 2026), from the distinct periods' owner earnings per share
+    at today's count and their operating margins. Each period is tagged: boom above the mean margin, trough at or below
+    halfway from the lowest margin to the median, normal between. A state is the mean of its periods (empty: the
+    lowest, median or highest per-share figure). Years in 15 follow the record's shares, booms capped at
+    `BOOM_MAX_IN_15`; the bear moves one boom and one normal year to trough. A suggestion: the analyst judges the
+    frequency over 15 years and sets the capacity factor from the reports. None with fewer than 3 periods."""
+    pairs = [(p, m) for p, m in zip(per_share, margins, strict=True) if not (math.isnan(p) or math.isnan(m))]
+    if len(pairs) < 3:
+        return None
+    ms = pd.Series([m for _, m in pairs])
+    ps = pd.Series([p for p, _ in pairs])
+    mean, median, low = ms.mean(), ms.median(), ms.min()
+    tag = ["boom" if m > mean else "trough" if m <= low + (median - low) / 2 else "normal" for _, m in pairs]
+    fallback = {"trough": ps.min(), "normal": ps.median(), "boom": ps.max()}
+    states = {s: float(pd.Series([p for (p, _), t in zip(pairs, tag, strict=True) if t == s] or [fallback[s]]).mean())
+              for s in ("trough", "normal", "boom")}  # fmt: skip
+    states["normal"] = min(max(states["normal"], states["trough"]), states["boom"])
+    n = len(pairs)
+    boom = min(round(15 * tag.count("boom") / n), BOOM_MAX_IN_15)
+    trough = round(15 * tag.count("trough") / n)
+    normal = 15 - boom - trough
+    if normal < 0:
+        trough, normal = trough + normal, 0
+    bear = {"trough": trough + (boom > 0) + (normal > 0), "normal": normal - (normal > 0), "boom": boom - (boom > 0)}
+    return {"states_ps_usd": {k: round(v, 4) for k, v in states.items()},
+            "years_in_15": {"trough": trough, "normal": normal, "boom": boom},
+            "bear_years_in_15": bear, "capacity_factor": 1.0,
+            "capacity_source": "to confirm from the reports (volume, fleet or plant today against the record's)"}  # fmt: skip
+
+
+def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str], float, dict | None]:
     """The skill's own reading of growth capex and the cycle; the pipeline is not changed (Dec 10, 2026, after HCC).
 
     Owner earnings should add back the capex that bought growth. Where the pipeline could not judge it, capex above
@@ -312,13 +346,14 @@ def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str
     add-back applies only to cyclicals, other models, or a period without D&A. Then the margin record and the
     through-cycle average at today's share
     count, for the analyst's reasoning on where the cycle stands and what 15 years of it may bring. Returns the lines
-    and the through-cycle owner earnings per share (NaN when the block is not shown).
+    and the through-cycle owner earnings per share (NaN when the block is not shown), and the suggested `cycle` block
+    for the appraisal (`suggest_cycle`; None when the block is not shown).
     """
     if row.get("Business_Model") in NAV_MODELS or _num(row.get("Parent_Share")) < LOW_PARENT_SHARE:
-        return [], math.nan  # group capex is not the parent's: the NAV lens reads these
+        return [], math.nan, None  # group capex is not the parent's: the NAV lens reads these
     distinct = set(_row_years(row, "Owner_Earnings", list(PERIODS), "Y0"))
     eligible = row.get("Business_Model") in Settings().organic_capex_models and row.get("Cyclical") != True  # noqa: E712
-    rows, adj, margins_distinct = [], [], []
+    rows, adj, margins_distinct, pairs = [], [], [], []
     for p in PERIODS:
         oe, rev, ebit = (
             _num(row.get(f"Owner_Earnings_{p}")),
@@ -338,13 +373,14 @@ def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str
         rows.append((p, rev, mg, capex, da, added, extra, oe + extra, in_avg))
         if in_avg:
             adj.append(oe + extra)
+            pairs.append(((oe + extra) / 1e6 / shares_m if shares_m > 0 else math.nan, mg))
             if not math.isnan(mg):
                 margins_distinct.append(mg)
     topics = _check_topics(checks)
     cyclical = row.get("Cyclical") == True or topics.get("Cycle") not in (None, "ok")  # noqa: E712
     adds = any(r[6] > 0 for r in rows)  # the skill changes the pipeline's owner earnings somewhere
     if not rows or not (cyclical or adds):
-        return [], math.nan
+        return [], math.nan, None
     m = 1e6
     lines = ["", "## Cycle and growth capex (the skill's reading; the pipeline is unchanged)",
              "| Period | Revenue, $m | Operating margin, % | Capex, $m | D&A, $m | Growth capex the pipeline added, $m | Capex above D&A added here, $m | Owner earnings, adjusted, $m | Per share now, $ |",
@@ -374,7 +410,17 @@ def cycle_block(row: pd.Series, checks: dict, shares_m: float) -> tuple[list[str
               "level; one taken mostly in a boom overstates it. Read the dividend long record for past booms (specials).",
               "- **Write the cycle reasoning** (SKILL.md, step 2b): where the cycle stands today, what 15 years of it "
               "may bring, and the start you choose from it."]  # fmt: skip
-    return lines, s.mean()
+    suggestion = suggest_cycle([p for p, _ in pairs], [m for _, m in pairs])
+    if suggestion is not None:
+        st, yr = suggestion["states_ps_usd"], suggestion["years_in_15"]
+        lines += [f"- Cycle mix suggested (tags by margin: boom above the mean, trough at or below halfway from the "
+                  f"lowest to the median): trough ${st['trough']:.3g}, normal ${st['normal']:.3g}, boom "
+                  f"${st['boom']:.3g} a share at the record's capacity; years in 15: {yr['trough']} / {yr['normal']} / "
+                  f"{yr['boom']} (booms capped at {BOOM_MAX_IN_15}); bear {suggestion['bear_years_in_15']['trough']} / "
+                  f"{suggestion['bear_years_in_15']['normal']} / {suggestion['bear_years_in_15']['boom']}. "
+                  "Judge the frequency over 15 years and set `capacity_factor` (today's capacity / the record's "
+                  "average) from the reports; the `cycle` block is in the JSON below."]  # fmt: skip
+    return lines, s.mean(), suggestion
 
 
 def nav_lens_reasons(row: pd.Series, checks: dict) -> list[str]:
@@ -1017,7 +1063,7 @@ def dossier(
     record_m = intrinsic.facts(full.drop(labels=["Check_Earnings_Normal_Owner_Earnings"]))["cap"]
     nav_reasons = nav_lens_reasons(row, checks)
     nav_lines, nav_ps = nav_block(row, checks, shares_m)
-    cycle_lines, cycle_m = cycle_block(row, checks, shares_m)
+    cycle_lines, cycle_m, cycle_mix = cycle_block(row, checks, shares_m)
     div_lines = dividend_record_block(row)
     universe = load_universe() if universe is None else universe
     outside_lines, peer_p90 = outside_view_block(row, universe)
@@ -1130,6 +1176,7 @@ def dossier(
                 "oe_ps0_usd_through_cycle": round(cycle_m / shares_m, 6)
                 if shares_m > 0 and cycle_m == cycle_m
                 else None,
+                "cycle_suggested": cycle_mix,
                 "surplus_cash_ps_usd_suggested": surplus_ps_suggested,
                 "nav_ps0_usd_suggested": round(nav_ps, 4) if nav_ps == nav_ps else None,
                 "nav_bear_ps0_usd_suggested": anchors["bear_ps"] if anchors["bear_ps"] == anchors["bear_ps"] else None,
@@ -1181,7 +1228,7 @@ def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame) -> str:
     record = intrinsic.facts(full.drop(labels=["Check_Earnings_Normal_Owner_Earnings"]))["cap"] * 1e6
     check = _num(full.get("Check_Earnings_Normal_Owner_Earnings")) * 1e6
     base_ps = record / shares if shares > 0 else math.nan
-    _, cycle_m = cycle_block(row, checks, shares / 1e6)
+    _, cycle_m, cycle_mix = cycle_block(row, checks, shares / 1e6)
     lines = [f"# Company {code}: anonymous numbers sheet", "",
              f"Country: {row.get('country')}. Industry: {row.get('industry')}. Model: {row.get('Business_Model')}. "
              f"Cyclical flag: {bool(row.get('Cyclical'))}.", "",
@@ -1190,6 +1237,12 @@ def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame) -> str:
              "- Record's normal level: 100",
              f"- Earnings check's normal year (AI estimate): {_idx(check / shares if shares > 0 else math.nan, base_ps)}",
              f"- Through-cycle mean after growth capex: {_idx(cycle_m * 1e6 / shares if shares > 0 else math.nan, base_ps)}",
+             *([f"- Cycle mix suggested (index): trough {_idx(cycle_mix['states_ps_usd']['trough'], base_ps)}, normal "
+                f"{_idx(cycle_mix['states_ps_usd']['normal'], base_ps)}, boom {_idx(cycle_mix['states_ps_usd']['boom'], base_ps)}; "
+                f"years in 15 (trough / normal / boom): base {'/'.join(str(cycle_mix['years_in_15'][k]) for k in ('trough', 'normal', 'boom'))}, "
+                f"bear {'/'.join(str(cycle_mix['bear_years_in_15'][k]) for k in ('trough', 'normal', 'boom'))}. A cyclical "
+                "starts at the mix, not at the median year; write your `cycle` (states as indices) in the JSON."]
+               if cycle_mix else []),
              "", "## Record by period (oldest first)",
              "| Period | OE / share | Revenue / share | Book / share | Gross margin | Operating margin | Dividends / OE | Buybacks / OE |",
              "|---|---|---|---|---|---|---|---|"]  # fmt: skip
@@ -1241,6 +1294,10 @@ def anonymous_sheet(row: pd.Series, code: str, universe: pd.DataFrame) -> str:
                           "cases": {k: {"g1_5": 0, "g6_10": 0, "g11_15": 0, "payout": 0.5, "buyback": 0.0,
                                         "exit_multiple": 12} for k in ("bear", "base", "bull")},
                           "peer_growth_p90_pct_real": round(peer_p90, 2) if peer_p90 == peer_p90 else None,
+                          **({"cycle": {"states_index": {k: round(v / base_ps * 100) if base_ps > 0 else None
+                                                         for k, v in cycle_mix["states_ps_usd"].items()},
+                                        "years_in_15": cycle_mix["years_in_15"],
+                                        "bear_years_in_15": cycle_mix["bear_years_in_15"]}} if cycle_mix else {}),
                           "notes": "the start chosen and why; the cases' reasoning; any recognition"}, indent=1),
               "```",
               "Rules: SKILL.md step 4 (growth nominal in the home currency, per share before buybacks; payout and "

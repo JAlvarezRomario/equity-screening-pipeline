@@ -114,7 +114,7 @@ def test_cycle_block_drops_overlapping_y0_from_averages():
         "EBIT_Y0": 300e6,
         "EBIT_TTM": 300e6,
     })
-    lines, mean_m = dossier.cycle_block(row, {}, 10.0)
+    lines, mean_m, _ = dossier.cycle_block(row, {}, 10.0)
     text = "\n".join(lines)
     assert "Y0*" in text
     assert mean_m == pytest.approx(200.0)  # mean of Y1 (100) and TTM (300), not (100+300+300)/3
@@ -173,13 +173,13 @@ def _capex_row(cyclical: bool, model: str = "operating", da: bool = True) -> pd.
 
 
 def test_growth_capex_zero_stands_where_the_pipeline_judged():
-    lines, _ = dossier.cycle_block(_capex_row(cyclical=False), {}, 100.0)
+    lines, _, _ = dossier.cycle_block(_capex_row(cyclical=False), {}, 100.0)
     assert lines == []  # eligible with D&A: the pipeline's 0 is a finding, nothing added, no block
 
 
 def test_growth_capex_added_where_the_pipeline_could_not_judge():
     for row in (_capex_row(cyclical=True), _capex_row(cyclical=False, da=False)):
-        lines, _ = dossier.cycle_block(row, {}, 100.0)
+        lines, _, _ = dossier.cycle_block(row, {}, 100.0)
         text = "\n".join(lines)
         if row["Cyclical"]:
             assert "| 200 |" in text  # capex 300 above D&A 100, in $m

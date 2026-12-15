@@ -1,26 +1,27 @@
 # outperform-15y: the ten nearest to beating the S&P 500
 
-Every **`OUTPERFORM CANDIDATE`** (10: the gates pass, P(beat the bar) *after the winner's-curse correction* ≥ 50%, the bar being `max(S&P base + 4, 10%) + country spread`, and bear IRR ≥ `max(S&P bear, 4%) + spread`; the maximum buy price is the most at which both still hold), then the **`WATCH`** names whose price stands nearest their maximum buy price, to 10 (out of 366 analysed). Market data from the pipeline's ranked set; withholding is the statutory rate on a non-resident individual before treaties, keyed on the payer's tax residence where a dividend announcement confirmed it (`incorporation.txt`), else on the headquarters (marked HQ).
+Every **`OUTPERFORM CANDIDATE`** (11: the gates pass, P(beat the bar) *after the winner's-curse correction* ≥ 50%, the bar being `max(S&P base + 4, 10%) + country spread`, and bear IRR ≥ `max(S&P bear, 4%) + spread`; the maximum buy price is the most at which both still hold), then the **`WATCH`** names whose price stands nearest their maximum buy price, to 10 (out of 366 analysed). Market data from the pipeline's ranked set; withholding is the statutory rate on a non-resident individual before treaties, keyed on the payer's tax residence where a dividend announcement confirmed it (`incorporation.txt`), else on the headquarters (marked HQ).
 
 **Blind record** says whether the verdict stands on the first blind appraisal or came after the price was seen (an appraisal edited after its reveal, or a gate recomputed under a later rule): only the first kind is a blind result. **P(≥bar), shrunk** corrects for the winner's curse: the top of many noisy appraisals is where the noise ran most in their favour (`ledger.shrink`); the list is ordered by it. **Headroom** is how far the price may rise before the maximum buy price; **Bear − floor** how far the bear IRR clears its floor; the exit column shows whether the base case still clears the bar with the exit multiple cut by a quarter.
 
-- **Blind:** 1 of 10 OUTPERFORM CANDIDATEs stand on their first blind appraisal (3998.HK).
-- **Odds:** shrunk P(≥bar) runs 50–60% across the 10; 10 above even odds.
+- **Blind:** 1 of 11 OUTPERFORM CANDIDATEs stand on their first blind appraisal (3998.HK).
+- **Odds:** shrunk P(≥bar) runs 50–60% across the 11; 11 above even odds.
 
-- **Where:** China / Hong Kong 6, Singapore 1, Malaysia 1, Netherlands 1, United Kingdom 1. **China / Hong Kong holds more than 35% of them: an error in judging that country is shared by all of them, so they are fewer independent chances than they look.**
+- **Where:** China / Hong Kong 6, Singapore 1, Malaysia 1, United States 1, Netherlands 1, United Kingdom 1. **China / Hong Kong holds more than 35% of them: an error in judging that country is shared by all of them, so they are fewer independent chances than they look.**
 
 ## Summary
 | Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap | Div. yield (trailing 12m) | WHT (payer) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar | P(≥bar), shrunk |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [H02.SI](#h02si) | Haw Par | OUTPERFORM | re-appraised on the pipeline's new research | Singapore | $2.2bn | n/a | 3.2% | 0% (Singapore, HQ) | $9.401 / $10.97 | +17% | +2.92 pts | 11.0% / 10.0% (holds) | 60% |
+| [H02.SI](#h02si) | Haw Par | OUTPERFORM | re-appraised on the pipeline's new research | Singapore | $2.2bn | n/a | 3.2% | 0% (Singapore, HQ) | $9.4 / $10.97 | +17% | +2.92 pts | 11.0% / 10.0% (holds) | 60% |
 | [1082.KL](#1082kl) | HLFG | OUTPERFORM | re-appraised on the pipeline's new research | Malaysia | $4.6bn | n/a | 4.4% | 0% (Malaysia, HQ) | $4.062 / $4.547 | +12% | +2.59 pts | 11.9% / 11.2% (holds) | 57% |
 | [3998.HK](#3998hk) | BOSIDENG | OUTPERFORM | first appraisal | Cayman Islands | $6.8bn | +28% | 6.7% | 0% (Hong Kong, HQ) | $0.6147 / $0.7031 | +14% | +3.22 pts | 12.4% / 10.6% (holds) | 57% |
-| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.4bn | n/a | 0.4% | 15% (Netherlands, HQ) | $76.87 / $84.29 | +10% | +0.67 pts | 9.7% / 10.0% (fails) | 57% |
+| [DECK](#deck) | Deckers Outdoor Corporation | OUTPERFORM | re-appraised on a method change | United States (Delaware) | $10.7bn | +10% | 0.0% | 30% (United States, HQ) | $73.74 / $80.84 | +10% | +3.40 pts | 11.9% / 10.0% (holds) | 57% |
+| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.4bn | n/a | 0.4% | 15% (Netherlands, HQ) | $77.17 / $84.29 | +9% | +0.64 pts | 9.7% / 10.0% (fails) | 57% |
 | [3306.HK](#3306hk) | JNBY | OUTPERFORM | edited after reveal | Cayman Islands | $1.4bn | +13% | 7.1% | 10% (China, HQ) | $2.824 / $3.092 | +9% | +1.58 pts | 11.9% / 10.6% (holds) | 56% |
-| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.3% | 0% (United Kingdom, HQ) | $10.6 / $11.35 | +7% | +3.66 pts | 12.0% / 10.4% (holds) | 54% |
+| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.3% | 0% (United Kingdom, HQ) | $10.52 / $11.35 | +8% | +3.74 pts | 12.1% / 10.4% (holds) | 55% |
 | [2161.HK](#2161hk) | JBM HEALTHCARE | OUTPERFORM | edited after reveal | Cayman Islands | $164m | -19% | 13.5% | 0% (Hong Kong, HQ) | $0.1864 / $0.195 | +5% | +2.22 pts | 11.0% / 10.4% (holds) | 53% |
 | [0837.HK](#0837hk) | CARPENTER TAN | OUTPERFORM | edited after reveal | Cayman Islands | $152m | +14% | 8.8% | 0% (Hong Kong, HQ) | $0.6319 / $0.6498 | +3% | +2.37 pts | 11.0% / 10.6% (holds) | 52% |
-| [0900.HK](#0900hk) | AEON CREDIT | OUTPERFORM | re-appraised on the pipeline's new research | Hong Kong | $454m | n/a | 6.8% | 0% (Hong Kong, HQ) | $1.081 / $1.088 | +0.6% | +1.73 pts | 11.0% / 10.4% (holds) | 50% |
+| [0900.HK](#0900hk) | AEON CREDIT | OUTPERFORM | re-appraised on the pipeline's new research | Hong Kong | $454m | n/a | 6.8% | 0% (Hong Kong, HQ) | $1.081 / $1.088 | +0.7% | +1.73 pts | 11.0% / 10.4% (holds) | 50% |
 | [1882.HK](#1882hk) | HAITIAN INT'L | OUTPERFORM | edited after reveal | Cayman Islands | $3.5bn | +38% | 4.8% | 0% (Hong Kong, HQ) | $2.267 / $2.274 | +0.3% | +1.17 pts | 10.3% / 10.6% (fails) | 50% |
 
 ## Theses
@@ -29,7 +30,7 @@ Every **`OUTPERFORM CANDIDATE`** (10: the gates pass, P(beat the bar) *after the
 **Haw Par** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.57%** (bar 10.00%; +7.58 pts/yr vs S&P 4.99%), Bear IRR **6.92%** (floor 4.00%), P(≥bar) **67%** (shrunk 60%). Price **$9.401** vs Max Buy **$10.97** (0.86x).
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.57%** (bar 10.00%; +7.58 pts/yr vs S&P 4.99%), Bear IRR **6.92%** (floor 4.00%), P(≥bar) **67%** (shrunk 60%). Price **$9.4** vs Max Buy **$10.97** (0.86x).
 - **Exit multiple × 0.75:** base IRR 11.02%: the verdict holds on a lower exit.
 - **Thesis:** Haw Par is a Wee-family holding of UOB and UOL shares plus the Tiger Balm brand, nearly all in cash and listed equities; NAV grows with Singapore banking and the dividend is reliable, but the family will never release the NAV, so the return is NAV growth plus dividends at a lasting discount.
 - **Lens & anchor (`nav`):** Re-appraised on the pipeline's new research (Dec 12, 2026), after the first reveal: not blind to the price. NAV lens governs and is unchanged: the research added no NAV fact (the book check passed before and still does). (more in the memo)
@@ -95,12 +96,37 @@ Every **`OUTPERFORM CANDIDATE`** (10: the gates pass, P(beat the bar) *after the
 - **Pending:** none
 - **Full memo:** [2026-12-13_3998.HK.md](2026-12-13_3998.HK.md)
 
+### DECK
+**Deckers Outdoor Corporation** — OUTPERFORM CANDIDATE · re-appraised on a method change · appraised 2026-12-15
+
+- **Moat & Management grades:** Moat **3.50/5** · Management **4.50/5**
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.59%** (bar 10.00%; +7.60 pts/yr vs S&P 4.99%), Bear IRR **7.40%** (floor 4.00%), P(≥bar) **68%** (shrunk 57%). Price **$73.74** vs Max Buy **$80.84** (0.91x).
+- **Exit multiple × 0.75:** base IRR 11.85%: the verdict holds on a lower exit.
+- **Thesis:** Deckers is an elite, asset-light footwear brand manager (UGG and HOKA) with 38.9% normal ROIC, zero financial debt, and disciplined management that has retired 31% of shares since 2015. Although current 23.6% operating margins reflect a simultaneous two-brand peak and US growth has stalled, through-cycle earnings power (~$5.50/sh at ~17% EBIT margin) should still compound at ~6.5-8% nominal via international HOKA/UGG growth and steady buybacks.
+- **Lens & anchor (`earnings`):** Earnings lens (operating company, Parent_Share 1.00). Re-appraised on the method change (cycle mix, Dec 15, 2026): not blind. (more in the memo)
+- **Gate (forensic):** Beneish M -2.77, Altman Z 8.49, accruals -2.2%, FCF conversion 0.95x, 100% positive FCF years, net cash $1.21B (zero financial debt), SBC 0.8% of revenue. Earnings check failed only on Cycle (peak margins), not accounting.
+- **Gate (business):** Moat 3.5/5, management 4.5/5. Asset-light pull-model with two scaled brands (UGG 20+ yr durability, HOKA >$2.5B), 38.9% normal ROIC (39.4% ex-goodwill), 64% ROIIC, immune to AI. Exemplary per-share allocation: -31% shares since 2015, zero vanity M&A, Sanuk divested. Zero switching costs, two-brand concentration (~95%), Vietnam/China tariff risk, and recent US/DTC slowdown are real but manageable.
+- **Gate (year10, computed):** earnings: base 1.14x, bear 0.74x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Main risks:**
+  - Simultaneous brand fatigue in HOKA (facing On, Brooks, New Balance, Nike) and UGG compressing operating margins toward 12-14%.
+  - US import tariffs on Vietnam and China footwear manufacturing eroding gross margins or consumer demand.
+  - Loss of pull-model discipline or over-distribution into off-price channels under CEO Stefano Caroti.
+  - Zero consumer switching costs and ~95% revenue concentration in two brands.
+- **Since the record (to 2026-09-30):** results: Net sales $1.481bn (+3.5%); HOKA $677m (+6.8%), UGG $786m (+3.5%), other brands -54% (Koolaburra wind-down); diluted EPS $2.31 (+27%, incl. $0.28 IEEPA tariff refunds); dividend declared: none (no dividend paid); capital actions: none found beyond regular buybacks; FY27 revenue guidance cut to $5.70-5.725bn from $5.86-5.91bn
+- **What would break it (re-check each report, annual and interim):**
+  - HOKA revenue growth below 3% for a fiscal year: deterioration (the growth brand stalls)
+  - Operating margin below 14% for a fiscal year: analytical error (below the trough state)
+  - Gross margin falls below 52%: deterioration (pricing power lost)
+  - Share count rises more than 1% in a fiscal year: deterioration (buybacks stop)
+- **Pending:** none
+- **Full memo:** [2026-12-15r2_DECK.md](2026-12-15r2_DECK.md)
+
 ### EXO.AS
 **EXOR** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **11.71%** (bar 10.00%; +6.72 pts/yr vs S&P 4.99%), Bear IRR **4.67%** (floor 4.00%), P(≥bar) **61%** (shrunk 57%). Price **$76.87** vs Max Buy **$84.29** (0.91x).
-- **Exit multiple × 0.75:** base IRR 9.68%: the verdict does not hold on a lower exit.
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **11.68%** (bar 10.00%; +6.69 pts/yr vs S&P 4.99%), Bear IRR **4.64%** (floor 4.00%), P(≥bar) **61%** (shrunk 57%). Price **$77.17** vs Max Buy **$84.29** (0.92x).
+- **Exit multiple × 0.75:** base IRR 9.65%: the verdict does not hold on a lower exit.
 - **Thesis:** Exor is a lean, family-controlled European holding company (4.7% LTV, ~EUR 4B dry powder) whose NAV is anchored by Ferrari's generational luxury compounding alongside Philips, CNH Industrial, and Lingotto/healthcare stakes. Despite structural headwinds at Stellantis and Agnelli super-voting control keeping regular dividends minimal, disciplined portfolio rotation and aggressive share buybacks at steep discounts to NAV support durable ~7-8% nominal EUR NAV/sh compounding.
 - **Lens & anchor (`nav`):** Primary lens is nav: Exor is an IFRS 10 investment-entity holding company whose earnings check failed on accounting and whose look-through owner earnings ($2,500m) are an unverified AI estimate, whereas NAV is directly anchored in mark-to-market IFRS 10 book value ($34,612m / EUR 32,009m as of Jun 30, 2026) and four… (more in the memo)
 - **Gate (forensic):** IFRS 10 investment-entity switch in 2024 broke multi-year earnings comparability (causing the earnings check accounting fail), not cash burn or fraud. Parent equity/assets is 89.5%, H1 2026 LTV is 4.7%, holding operating cash flow is positive ($3.1B in 2025, $480m TTM), and the book check passed (Base NAV 92.3% of book). Share-count flag settled via H1 2026 report (202.735m ordinary shares vs 316.4m including non-economic special voting shares).
@@ -139,8 +165,8 @@ Every **`OUTPERFORM CANDIDATE`** (10: the gates pass, P(beat the bar) *after the
 **DUNELM GROUP PLC ORD 1P** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.11%** (bar 10.42%; +8.12 pts/yr vs S&P 4.99%), Bear IRR **8.08%** (floor 4.42%), P(≥bar) **66%** (shrunk 54%). Price **$10.6** vs Max Buy **$11.35** (0.93x).
-- **Exit multiple × 0.75:** base IRR 12.03%: the verdict holds on a lower exit.
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.20%** (bar 10.42%; +8.21 pts/yr vs S&P 4.99%), Bear IRR **8.16%** (floor 4.42%), P(≥bar) **66%** (shrunk 55%). Price **$10.52** vs Max Buy **$11.35** (0.93x).
+- **Exit multiple × 0.75:** base IRR 12.12%: the verdict holds on a lower exit.
 - **Thesis:** Dunelm is a high-return UK homewares leader that pays out nearly all of its cash; a slow grower whose return rests on the dividend and the exit multiple.
 - **Lens & anchor (`earnings`):** Re-appraised on the pipeline's new research (grade 3.5/4.0 and an earnings check that passes: normal OE $185m, margin 12.0%), after the first reveal: not blind to the price. Fresh anonymous numbers (the agent saw the new grade and check, never the price) are kept unchanged: start 97 ($0.934) between the record… (more in the memo)
 - **Gate (forensic):** Beneish -3.49, accruals -13.1%, FCF conversion 0.93x, net debt / EBIT 0.4x (lease-adjusted), Altman Z 2.7, cover 16x. Clean.

@@ -37,3 +37,4 @@ TECOM.AE  United Arab Emirates  # TECOM Group PJSC, Dubai public joint stock com
 8066.T    Japan  # Mitani Corporation (kabushiki kaisha)
 U14.SI    Singapore  # UOL Group Ltd
 CSU.TO    Canada  # Constellation Software Inc. (Ontario)
+DECK      United States (Delaware)  # Deckers Outdoor Corporation, 10-K

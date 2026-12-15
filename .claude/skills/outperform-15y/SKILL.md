@@ -138,11 +138,24 @@ All commands run from the project root.
    - **The next 15 years of the cycle.** How many booms and busts are plausible, and how deep. Does the company
      still earn at the trough (its cost-curve position)? Is demand structural (growing, flat, shrinking), and does
      capital flow into the industry or leave it?
-   - **What to do with it.** The start is through-cycle owner earnings at today's capacity: a mean over a full cycle,
-     not a trough or a peak year. The bear case starts at a level the company can hold through a bad stretch, not at
-     the worst year. Growth is the through-cycle trend, never the recovery from a trough. Booms and specials count
-     through the average and the payout, never through a guessed timing. The exit multiple is on through-cycle
-     earnings (lower for a cyclical). Write it all in `cycle_notes`.
+   - **What to do with it: the `cycle` block** (Dec 15, 2026, after HCC; required when the block is shown).
+     ```json
+     "cycle": {"states_ps_usd": {"trough": 0.4, "normal": 2.9, "boom": 12.0},
+               "years_in_15": {"trough": 3, "normal": 8, "boom": 4},
+               "bear_years_in_15": {"trough": 5, "normal": 7, "boom": 3},
+               "capacity_factor": 1.7, "capacity_source": "2026 guidance 13-14m t against a record average of ~8m t"}
+     ```
+     States are owner earnings per share at the **record's** capacity (start from the dossier's `cycle_suggested`
+     and its tags); the years are how many of the next 15 you expect in each state (judge the frequency from the
+     industry's history, not from the record's 5 years, which may sit in a boom); `capacity_factor` is today's
+     capacity over the record's average (volume, fleet, plant), from the reports, found in the step 1c search.
+     The start (`oe_ps0_usd`) is the mix: Σ state × years / 15 × capacity factor; booms count by their frequency.
+     The median year and the check's normal margin are **not** a cyclical's start: they give the booms no weight.
+     The bear starts at the `bear_years_in_15` mix, the P10 of 15-year averages (which still hold cycles), never
+     the trough year held for 15 years. A shrinking end market goes in `g*`, not in the start. `returns.py check`
+     warns when either start sits more than 15% from its mix; keep it only for a named fact the mix lacks.
+     Growth is the through-cycle trend, never the recovery from a trough. The exit multiple is on through-cycle
+     earnings (lower for a cyclical). Write the reasoning in `cycle_notes`.
 3. **Gates.** Judge each one and write `pass` or `fail`, with one line of reason:
    - `forensic`: fail on any of these: a Data_Suspect that touches owner earnings; Beneish above −1.78 *with* a
      receivables or margin cause visible in the statements; Altman Z in distress together with a debt wall; FCF
@@ -230,7 +243,7 @@ All commands run from the project root.
        earnings must then exclude its interest. Set `0.0` (or omit) when cash is trapped or needed.
      - Start from the dossier's two normal years (the record's and the earnings check's). Say which one you use and
        why. The check's normal year is an AI estimate. Where the dossier also gives a through-cycle figure
-       (`oe_ps0_usd_through_cycle`, after growth capex), weigh all three by the step 2b reasoning. "The lower of the
+       (`oe_ps0_usd_through_cycle`, after growth capex), the start is the step 2b `cycle` mix. "The lower of the
        two" is the pipeline's default, not this skill's: for a cyclical it starts at the trough.
    - **NAV lens** (`nav`: `nav_ps0_usd` + `cases`, same keys):
      - `g*`: NAV per share growth **ex-dividend** (what the business retains, plus buybacks below NAV); the dividend

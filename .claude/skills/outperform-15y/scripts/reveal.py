@@ -292,9 +292,9 @@ def main() -> None:
     )
     ap.add_argument("--reappraise", action="store_true",
                     help="Accept an appraisal that changed after its reveal; recorded as edited_after_reveal.")  # fmt: skip
-    ap.add_argument("--reason", choices=["research", "new-report", "signal", "missed-filing", "user"], default="user",
+    ap.add_argument("--reason", choices=["research", "new-report", "signal", "missed-filing", "method", "user"], default="user",
                     help="Why an appraisal is redone after its reveal (with --reappraise): the pipeline's research "
-                         "arrived (`research.py`), a new annual report, a watch signal breached, a filing the appraisal missed (`history.py due`: since-record, interim), or the user's request. Recorded.")  # fmt: skip
+                         "arrived (`research.py`), a new annual report, a watch signal breached, a filing the appraisal missed (`history.py due`: since-record, interim), a method change that adds a field the appraisal must write, or the user's request. Recorded.")  # fmt: skip
     ap.add_argument("--regate", action="store_true",
                     help="For an appraisal written before the durability gate whose Year-10 was written as a fail: "
                          "recompute that gate from the same locked figures under today's rule; recorded as regated.")  # fmt: skip

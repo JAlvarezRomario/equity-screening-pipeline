@@ -626,6 +626,7 @@ REAPPRAISE_LABELS = {
     "new-report": "re-appraised on new report",
     "signal": "re-appraised on a breached watch signal",
     "missed-filing": "re-appraised on a filing the appraisal missed",
+    "method": "re-appraised on a method change",
 }
 
 

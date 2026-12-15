@@ -113,7 +113,7 @@ signals are tested (`history.py due`: `interim`).
 ## Reading the pipeline's columns (all price-free in the dossier)
 | Dossier line | Column | How to use it |
 |---|---|---|
-| Normal owner earnings | `intrinsic.facts()["cap"]` | Starting point: the lower of the record's normal level (median for a spike or a cyclical) and the earnings check's normal year. |
+| Normal owner earnings | `intrinsic.facts()["cap"]` | The pipeline's default: the lower of the record's normal level (median for a spike or a cyclical) and the earnings check's normal year. Not a cyclical's start here: that is the `cycle` mix (below). |
 | OE per share record | `Owner_Earnings_<P>` / `Ordinary Shares Number_<P>` | A TTM far above the years before it is often working capital or a one-off; do not start from it. |
 | ROIC normal / ex-goodwill | `ROIC_Norm`, `ROIC_Ex_Goodwill` | Over about 15% sustained suggests a moat; a gap between them points to acquisitions. |
 | ROIIC | `Incremental_ROIC` | Return on new capital; it caps the growth that is worth paying for. |
@@ -194,6 +194,15 @@ range, it rests on the exit assumption, and the memo must say so.
   cycle stands today, the capacity step, the cost-curve position at the trough, and what 15 years of the cycle and
   of demand may bring. From that, the start is the through-cycle level at today's capacity. Booms count through that
   average and through variable payouts (specials), not through a guessed timing.
+- **The cycle mix** (Dec 15, 2026). The appraisal writes it as numbers (`cycle`: trough, normal and boom owner
+  earnings per share at the record's capacity, their years in 15 for the base and the bear, and today's capacity over
+  the record's), and `returns.py check` warns when a start sits more than 15% from its mix. Why a mix and not the
+  median: a cyclical's value sits in its average year, and the booms, which the median ignores, carry much of it.
+  Why not the record's mean: five years may hold one boom or three, so the frequency is judged over 15 years (the
+  dossier caps its suggestion at 4 boom years). The bear is the P10 of 15-year averages: a bad 15 years still holds a
+  boom or two; the trough year held for 15 years is a ruin case, priced through `p_ruin_15y`. The simulation does not
+  draw the timing of booms (the user's decision): with the mean start their cash is counted, and random timing would
+  only widen the spread.
 
 ## The benchmark's other sources
 The skill stays in two phases, blind until the appraisal is written: seeing the price earlier is how growth and exit
