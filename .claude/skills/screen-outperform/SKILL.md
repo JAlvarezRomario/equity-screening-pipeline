@@ -43,6 +43,7 @@ good business at a sane price and gives up the "great business at any price" win
 - When selecting tickers to hand to `outperform-15y`, **ALWAYS run `screen.py` WITHOUT `--explain`**.
 - Default output is **shuffled ticker symbols only** — zero prices, yields, multiples, Value scores, or ranks.
 - `--explain` and `--calibrate` are strictly for human inspection or post-mortem calibration outside of an active appraisal session. Never run `--explain` and then appraise those same tickers in the same context.
+- Enforced in code (Dec 15, 2026): `--explain` records the tickers it showed in `output/analyses/.work/explained.json`, and `outperform-15y`'s `dossier.py` refuses them for 24 h unless `--force`, which is only for the user's explicit word.
 
 ## Usage
 

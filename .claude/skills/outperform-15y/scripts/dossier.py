@@ -28,6 +28,7 @@ from fq.universe import dividend_wht, financial_currency_overrides
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clock  # noqa: E402  same folder: the report clock
+import firewall  # noqa: E402  same folder: tickers shown by screen.py --explain are refused for 24 h
 import reveal  # noqa: E402  same folder: country_spread (price-free)
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -1262,9 +1263,12 @@ def main() -> None:
         action="store_true",
         help="Print full Report_1 and Report_2 to stdout even when passes agreed (always saved to .work/<T>_dossier.md).",
     )
+    ap.add_argument("--force", action="store_true",
+                    help="Appraise a ticker screen.py --explain showed within 24 h (only on the user's explicit word).")  # fmt: skip
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # report text carries non-cp1252 characters
     tickers = [t.strip().upper() for t in a.tickers]
+    firewall.refuse(tickers, a.force)
     rows = load_rows(tickers, a.set)
     WORK.mkdir(parents=True, exist_ok=True)
     universe = load_universe()  # once for all tickers; the outside view is the benchmark's

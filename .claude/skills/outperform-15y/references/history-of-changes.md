@@ -3,6 +3,12 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 15, 2026 (later still): the screen → appraise firewall in code (bookkeeping, not a method change)
+A review against `REFERENCES/Best Practices for Building Agent Skills...md` found one blindness rule still in prose
+only: screen-outperform's "never run `--explain` and then appraise the same tickers". `screen.py --explain` now
+records the tickers it showed (`output/analyses/.work/explained.json`, `scripts/firewall.py`), and `dossier.py`
+refuses them for 24 h unless `--force` (only on the user's explicit word). No verdict, gate or engine moves.
+
 ## Dec 15, 2026 (later): surplus cash compounds at the cash yield; dossier real growth and equity spread aligned
 A cross-skill and pipeline audit found three first-principles misalignments:
 - **Surplus cash in `returns.py`.** Since Dec 14, `returns.py` compounded newly retained cash at the after-tax corporate

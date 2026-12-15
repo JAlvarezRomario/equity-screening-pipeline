@@ -33,6 +33,7 @@ import pyarrow.parquet as pq
 OUTPERFORM_SCRIPTS = Path(__file__).resolve().parents[2] / "outperform-15y" / "scripts"
 if str(OUTPERFORM_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(OUTPERFORM_SCRIPTS))
+import firewall  # noqa: E402  --explain records its tickers; dossier.py refuses them for 24 h
 import reveal  # noqa: E402  country_spread (riskier of HQ and reporting economy x 1.5)
 
 ROOT = Path(os.environ.get("FQ_SKILL_ROOT") or Path(__file__).resolve().parents[4])  # tests point it at a tmp dir
@@ -510,6 +511,7 @@ def main() -> None:
         sys.exit("No candidates matched the filters.")
 
     if args.explain:
+        firewall.record(res["Ticker"])
         print("WARNING: --explain exposes valuation metrics. Do NOT pass this output into a price-blind outperform-15y appraisal.\n")
         cols = [
             c for c in [

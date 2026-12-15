@@ -199,3 +199,13 @@ def test_country_grouping_and_spread_in_screen(root):
     assert "BR_THIN" not in picked
     assert "US1" in picked
     assert len(picked & {"CN1", "HK1", "HK2"}) == 2  # China/HK grouped under cap=2
+
+
+def test_explain_records_tickers_for_the_firewall(root):
+    # --explain shows price-aware figures, so it records its tickers; dossier.py refuses them for 24 h
+    _write(root, [_op(f"T{i}") for i in range(4)])
+    explained = root / "output" / "analyses" / ".work" / "explained.json"
+    _run(root, "--top", "3", "--max-per-country", "0")
+    assert not explained.exists()  # the blind list records nothing
+    _run(root, "--top", "3", "--max-per-country", "0", "--explain")
+    assert len(json.loads(explained.read_text(encoding="utf-8"))) == 3

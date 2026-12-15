@@ -71,7 +71,8 @@ All commands run from the project root.
 1. **Dossier** (price-free): `uv run python .claude/skills/outperform-15y/scripts/dossier.py T1 T2 ...`
    Read the whole dossier (the full version, including both raw grading reports, is always saved to
    `output/analyses/.work/<T>_dossier.md`; stdout omits `Report_1`/`Report_2` when `Synthesis` exists and the two
-   passes agreed within <0.5 points — pass `--full` to print them). If a ticker is missing,
+   passes agreed within <0.5 points — pass `--full` to print them). It refuses a ticker that `screen.py --explain`
+   showed within 24 h (its figures are priced); `--force` only on the user's explicit word. If a ticker is missing,
    check the exchange suffix. It reaches Yahoo for price-free facts (use `--offline` to skip). Besides the
    statements and research it carries:
    - **Data freshness**: splits, the share count now against the statements', and newer reports than the pipeline
