@@ -39,6 +39,7 @@ docs/*.md
 !.claude/skills/outperform-15y/
 !.claude/skills/screen-outperform/
 !.claude/skills/portfolio-6y/
+!.claude/skills/test_skill_boundaries.py
 .claude/skills/portfolio-6y/settings.local.json
 deploy.bat
 monthly_update.bat

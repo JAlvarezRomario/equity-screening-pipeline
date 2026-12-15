@@ -13,6 +13,7 @@ reasons for it. The docstrings are the source of truth for each function.
 - [Data model](#data-model)
 - [Layers](#layers)
 - [The LLM boundary](#the-llm-boundary)
+- [Agent skills (decision layer)](#agent-skills-decision-layer)
 - [Quality attributes](#quality-attributes)
 - [Trade-offs](#trade-offs)
 - [Failure modes](#failure-modes)
@@ -32,13 +33,13 @@ The design rests on three choices:
 3. **Evaluation is fixed in advance.** Each run's scores are tagged with a hash of the scoring code, and a
    frozen, append-only forward test measures the lists against the market each month.
 
-| Scale (Nov 2026) | |
+| Scale (Dec 2026) | |
 |---|---|
-| Benchmark | 11k+ tickers from 50+ index and market lists, about 70 countries |
-| Raw cache | 11k+ companies × about 480 columns (under 50 MB of parquet) |
-| Ranked table | 10k+ companies × about 870 columns |
-| Code | about 17,000 lines of Python, plus about 580 offline tests |
-| LLM spend so far | about $190: 1,100 graded companies, 2,300 checks of the numbers, 120 value estimates |
+| Benchmark | 12.6k+ tickers from 50+ index and market lists, about 70 countries |
+| Raw cache | 12.6k+ companies × about 560 columns (under 60 MB of parquet) |
+| Ranked table | 12.2k+ companies × about 950 columns |
+| Code | about 17,600 lines of Python in `src/` (plus ~9,700 across the three skills), and 800+ offline tests (588 pipeline, 219 skills) |
+| LLM spend so far | about $190+: 1,200 graded companies, 2,600 checks of the numbers, 147 retired value estimates |
 
 ## System context
 
@@ -70,7 +71,8 @@ flowchart TB
 ```
 
 - No secret is stored in the repo: `GEMINI_API_KEY` comes from the environment.
-- Private inputs (`portfolio.txt`) and every store (`data/`, `output/`, `logs/`) are gitignored.
+- Private inputs (`portfolio.txt`, `settings.local.json`) and every store (`data/`, `output/`, `logs/`) are gitignored.
+- The three agent skills (`.claude/skills/`) run inside the same operator's-machine trust boundary; when run online, `outperform-15y` and `portfolio-6y` also pull live quotes from Yahoo Finance and perform targeted web searches for filings newer than the cache.
 - The bulk CSV is built locally but never deployed. Yahoo's text is untrusted, so Jinja2 autoescape stays on.
 
 [Back to contents](#contents)
@@ -83,20 +85,21 @@ pattern.
 ```mermaid
 flowchart TB
     Y(["Yahoo Finance"]) -->|"statements · quotes"| F["<code>fetch</code><br/>planner + download"]
-    F -->|"upsert, atomic"| RAW[("<code>raw.parquet</code><br/>1 row / ticker · ~480 cols")]
+    F -->|"upsert, atomic"| RAW[("<code>raw.parquet</code><br/>1 row / ticker · ~560 cols")]
     RAW --> CORE["<code>metrics</code> → <code>filters</code> → <code>ranking</code><br/>pure functions"]
     RAW -->|"copy per run date"| RA[("<code>snapshots/raw/</code><br/>dated archive")]
-    CORE -->|"overwrite"| RK[("<code>ranked_‹label›.parquet</code><br/>1 row / ticker · ~870 cols")]
+    CORE -->|"overwrite"| RK[("<code>ranked_‹label›.parquet</code><br/>1 row / ticker · ~950 cols")]
     CORE -->|"one per run date"| SN[("<code>snapshots/</code><br/>scores + method hash")]
-    RK --> HL["<code>highlights</code><br/>the 15 lists"]
+    RK --> HL["<code>highlights</code><br/>the 13 lists"]
     HL --> GR["<code>grading</code>"]
-    GR <-->|"only when due"| GM(["Gemini"])
+    GR <-->|"only when due<br/>or via fq research"| GM(["Gemini"])
     GR -->|"upsert"| GD[("<code>grades</code> · <code>checks</code><br/>parquet, 1 row / ticker (and kind)")]
     GD -->|"orders the lists,<br/>never the scores"| HL
     HL -->|"frozen once"| FW["<code>forward</code>"]
     Y -->|"month-end prices"| FW
     FW -->|"append-only"| LG[("<code>forward/</code><br/>cohort + ledger")]
     HL --> SITE["<code>report</code><br/>Jinja2 + Plotly"]
+    AP[("<code>analyses/history.json</code><br/>from outperform-15y")] -.->|"Agent's 15y picks tab"| SITE
     LG --> SITE
     SITE --> OUT[("<code>output/benchmark/</code><br/>static HTML")]
     SN --> EV["<code>evaluate</code>"]
@@ -107,7 +110,7 @@ flowchart TB
     classDef store fill:#e5e7eb,stroke:#374151,color:#111827
     class CORE,HL,EV pure
     class Y,GM,F,GR,FW ext
-    class RAW,RA,RK,SN,GD,LG,OUT store
+    class RAW,RA,RK,SN,GD,LG,OUT,AP store
 ```
 
 Blue boxes read local files and write nothing, amber boxes reach outside the machine, grey cylinders are stored
@@ -276,15 +279,15 @@ erDiagram
     }
 ```
 
-| Dataset | Path | Size (Nov 2026) | Written | Kept |
+| Dataset | Path | Size (Dec 2026) | Written | Kept |
 |---|---|---|---|---|
-| RAW | `data/raw.parquet` | 11k+ rows | upsert per fetch, atomic | rebuilt only when `SCHEMA_VERSION` changes |
-| RANKED | `data/ranked_<label>.parquet` | 10k+ rows | overwritten every rank | derived, rebuildable |
+| RAW | `data/raw.parquet` | 12.6k+ rows | upsert per fetch, atomic | rebuilt only when `SCHEMA_VERSION` changes |
+| RANKED | `data/ranked_<label>.parquet` | 12.2k+ rows | overwritten every rank | derived, rebuildable |
 | RAW_ARCHIVE | `data/snapshots/raw/<date>.parquet` | one file per date | one per run day | kept, so old dates can be rescored |
 | SNAPSHOT | `data/snapshots/<label>_<date>.parquet` | one file per date | one per day; a same-day run replaces it | kept |
-| GRADE | `data/grades.parquet` | about 1,100 rows | upsert when due, saved per company | kept: costly to rebuild |
-| CHECK | `data/checks.parquet` | about 2,300 rows (ticker, kind) | upsert when due | kept: costly to rebuild |
-| VALUE | `data/intrinsic.parquet` | about 120 rows | none since Dec 13, 2026 (the value passes were removed; nothing reads it) | kept: paid for |
+| GRADE | `data/grades.parquet` | about 1,200 rows | upsert when due (or via `fq research`), saved per company | kept: costly to rebuild |
+| CHECK | `data/checks.parquet` | about 2,600 rows (ticker, kind) | upsert when due (or via `fq research`) | kept: costly to rebuild |
+| VALUE | `data/intrinsic.parquet` | about 147 rows | none since Dec 13, 2026 (the value passes were removed; nothing reads it) | kept: paid for |
 | GRADE_GATE, CHECK_GATE, COHORT | `data/forward/` | one row per member | frozen once, Dec 30, 2026 | **never deleted** |
 | LEDGER | `data/forward/ledger.parquet` | one row per holding and month | appended each month-end | **never deleted** |
 
@@ -353,6 +356,65 @@ Gemini SDK is imported only inside the one function that calls it.
 
 [Back to contents](#contents)
 
+## Agent skills (decision layer)
+
+**The pipeline organizes facts and comparable scores; three local agent skills in `.claude/skills/` turn those facts into screening, 15-year appraisals and 6-year portfolio trades.**
+
+```mermaid
+flowchart TB
+    subgraph PIPE["fq pipeline (descriptive & comparable)"]
+        direction LR
+        RK[("<code>ranked_*.parquet</code><br/>metrics, scores, metadata")]
+        GD[("<code>grades</code> · <code>checks</code>")]
+        SITE["<code>report/agent_picks.py</code><br/>static site tab"]
+    end
+
+    Y(["Yahoo Finance<br/>live quotes &amp; share counts"])
+
+    subgraph SKILLS["Decision layer (.claude/skills/)"]
+        direction TB
+        SC["<b>1. screen-outperform</b><br/>price-aware prior<br/><code>screen.py</code>"]
+        O15["<b>2. outperform-15y</b><br/>price-blind 15y appraisal<br/><code>dossier.py</code> · <code>returns.py</code> · <code>reveal.py</code>"]
+        P6["<b>3. portfolio-6y</b><br/>6y after-tax portfolio trades<br/><code>advise.py</code> · <code>horizon.py</code> · <code>compare.py</code>"]
+        AN[("<code>output/analyses/</code><br/>locked appraisals, reveals,<br/><code>history.json</code>, <code>ledger.jsonl</code>")]
+        PF[("<code>output/analyses/portfolio/</code><br/>private holdings, tax, advice,<br/><code>ledger.jsonl</code>")]
+    end
+
+    RK --> SC
+    GD --> SC
+    RK --> O15
+    GD --> O15
+    RK -->|"tickers, sector,<br/>country, FX"| P6
+    SC -->|"shuffled tickers only<br/>(+24h explained.json firewall)"| O15
+    O15 -->|"write once, lock"| AN
+    AN -.->|"exclude done &amp; --calibrate"| SC
+    AN -->|"locked appraisals,<br/>returns.py, sp500.json"| P6
+    P6 --> PF
+    O15 -.->|"fq research (budget-capped)"| GD
+    AN -.->|"history.json"| SITE
+    Y -->|"price-free facts (dossier)<br/>&amp; live USD price (reveal)"| O15
+    Y -->|"live USD prices"| P6
+
+    classDef store fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef ext fill:#fef3c7,stroke:#b45309,color:#4a2a04
+    classDef pure fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
+    class RK,GD,AN,PF store
+    class Y ext
+    class SC,O15,P6,SITE pure
+```
+
+### Roles and invariants
+
+- **Price-blind firewall (`screen-outperform` → `outperform-15y`).** `screen.py` uses price-aware yields and multiples to surface the best candidates, but its default output is a shuffled list of ticker symbols with zero figures. Running `screen.py --explain` writes those tickers to `output/analyses/.work/explained.json`, and `dossier.py` refuses to appraise them for 24 hours. Inside `outperform-15y`, an anonymous-numbers pass sets baseline cases before the named dossier is read, and `reveal.py` applies winner's-curse shrinkage to the resulting probabilities.
+- **15-year business appraisal → 6-year after-tax portfolio (`outperform-15y` → `portfolio-6y`).** `outperform-15y` is single-stock, tax-agnostic and filters for 15-year business durability against the S&P 500 + 4 pts/yr. `portfolio-6y` intentionally does not run a separate 6-year valuation: it imports `outperform-15y`'s `returns.py` engine and `sp500.json`, slices the locked bear/base/bull cash-flow paths at year 6, layers on the owner's private tax rates and broker fees (`settings.local.json`), and simulates all holdings together on shared world/sector/country/FX/ruin factors using metadata read from `data/ranked_*.parquet`.
+- **Single writer per record.** Only `outperform-15y` writes appraisals, reveals and `output/analyses/ledger.jsonl`. `portfolio-6y` reads them as locked and never pays for a new appraisal (an unappraised holding stops the run).
+- **Controlled back-channels only.** No skill ever modifies Value, Quality or `Rank`. Two bounded links connect `outperform-15y` back to the pipeline:
+  1. `research.py` may invoke `fq research` (under a hard EUR/USD budget cap) to fill missing grades or checks for qualifying `WATCH` / `OUTPERFORM CANDIDATE` names, upserting into `data/grades.parquet` and `data/checks.parquet`.
+  2. `src/fq/report/agent_picks.py` reads `output/analyses/history.json` when building the static site to populate the *Agent's 15-year picks* list.
+- **Private data stays local.** Holdings, gain percentages, tax rates (`settings.local.json`) and portfolio advice live in gitignored directories and never enter tracked files or the published site.
+
+[Back to contents](#contents)
+
 ## Quality attributes
 
 | Attribute | How it is achieved | Where |
@@ -398,8 +460,8 @@ Gemini SDK is imported only inside the one function that calls it.
 ## Operations and testing
 
 - **Environment:** `uv` with a locked `uv.lock` (yfinance pinned); lint and format with Ruff.
-- **Tests:** about 580 tests on synthetic data, with no network. They cover method rules, extraction edge cases taken
-  from real failures, the layer rules, agreement between the front page and company pages, and forward-test
+- **Tests:** about 800+ offline tests (588 pipeline tests in `tests/`, 219 skill tests in `.claude/skills/`), with no network. They cover method rules, extraction edge cases taken
+  from real failures, the layer and skill-boundary rules, agreement between the front page and company pages, and forward-test
   accounting.
 - **Schedule:** a monthly job refreshes prices and adds the month-end to the forward test. Deploying is always by
   hand.

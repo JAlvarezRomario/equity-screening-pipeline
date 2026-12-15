@@ -32,7 +32,7 @@ Each company gets two scores:
   growing.
 
 Both are plain arithmetic, with no model inside. Profitable operating companies are ranked against each other;
-banks, insurers, holdings, REITs and utilities are scored against their own kind. Nineteen lists then pick out
+banks, insurers, holdings, REITs and utilities are scored against their own kind. Thirteen lists then pick out
 companies worth a closer look, and an LLM grades those companies' moat and management. The grade only folds a
 list's weaker members away; it never changes a score. A
 frozen forward test tracks month by month whether the lists beat the market. The output is a static website
@@ -53,11 +53,11 @@ with one page per company.
 
 | | |
 |---|---|
-| Companies scored | 10k+, from a benchmark of 11k+ tickers drawn from 50+ index and market lists; about 6,400 profitable operating companies ranked |
+| Companies scored | 12k+, from a benchmark of 12.6k+ tickers drawn from 50+ index and market lists |
 | Markets | about 70 countries; statements read in their reporting currency, returns compared in US terms |
-| Data | about 480 raw columns per company and about 870 in the ranked table, in parquet |
-| Code | about 12,000+ lines of Python, plus 500+ offline tests |
-| LLM cost | about $0.10 a graded company (two passes, one when the first fails); about 950 graded; checks of the numbers about $0.02 each, about 1,000 made; recorded per company |
+| Data | about 560 raw columns per company and about 950 in the ranked table, in parquet |
+| Code | about 17,600 lines of Python in `src/` (plus ~9,700 across the three skills) and 800+ offline tests (588 pipeline, 219 skills) |
+| LLM cost | about $0.10 a graded company (two passes, one when the first fails); about 1,200 graded; checks of the numbers about $0.02 each, about 2,600 made; recorded per company |
 
 ## Architecture at a glance
 
@@ -132,24 +132,36 @@ and grades; the skills ask one narrower question each and hand their result to t
 ```mermaid
 flowchart LR
     P["<b>fq pipeline</b><br/>statements, metrics,<br/>grades, checks"] --> S["<b>screen-outperform</b><br/>which names to appraise"]
-    S -->|"shuffled tickers only"| O["<b>outperform-15y</b><br/>price-blind 15-year appraisal"]
-    P --> O
-    O -->|"locked verdicts,<br/>max buy prices"| F["<b>portfolio-6y</b><br/>trades for a held portfolio"]
+    P --> O["<b>outperform-15y</b><br/>price-blind 15-year appraisal"]
+    P -->|"tickers, sector,<br/>country, FX"| F["<b>portfolio-6y</b><br/>trades for a held portfolio"]
+    S -->|"shuffled tickers only<br/>(+24h explain firewall)"| O
+    O -.->|"appraised list &<br/>calibration"| S
+    O -.->|"fq research (grades/checks)<br/>+ Agent's 15y picks tab"| P
+    O -->|"locked appraisals,<br/>returns engine, S&P model"| F
 ```
 
 | Skill | Question | Output |
 |---|---|---|
 | [`screen-outperform`](.claude/skills/screen-outperform/SKILL.md) | Which names are most likely to pass the appraisal? It uses price-aware measures (owner yield, NAV against price) to pick them. | A shuffled list of tickers, no figures. |
 | [`outperform-15y`](.claude/skills/outperform-15y/SKILL.md) | Bought today and held 15 years, does this company beat the S&P 500 by 4 points a year? It writes bear, base and bull cases on owner earnings or NAV per share without seeing the price, then reveals the price. | IRRs, the probability of beating the bar, a maximum buy price and a verdict (OUTPERFORM CANDIDATE, WATCH, REJECT), locked in a ledger. |
-| [`portfolio-6y`](.claude/skills/portfolio-6y/SKILL.md) | Which trades today most raise a portfolio's 6-year return after the owner's tax and fees? It cuts the locked appraisals to 6 years and simulates the portfolio as a whole. | Three options (A: any appraised name or an index fund; B: only add to holdings; C: lower the portfolio's bad case), each with 2 sales and at most 2 buys, every order tied to a written rule. |
+| [`portfolio-6y`](.claude/skills/portfolio-6y/SKILL.md) | Which trades today most raise a portfolio's 6-year return after the owner's tax and fees? It cuts the locked 15-year appraisals to 6 years and simulates the portfolio as a whole. | Three options (A: any appraised name or an index fund; B: only add to holdings; C: lower the portfolio's bad case), each with 2 sales and at most 2 buys, every order tied to a written rule. |
 
 How they cooperate:
 - **The price stays out of the appraisal.** The screen sees prices; the appraiser does not. Only ticker symbols
   cross between them, shuffled. When the screen is asked to explain its picks (showing their price-aware figures),
-  a firewall in the code refuses to appraise those tickers for a while, so the appraiser cannot have seen them.
+  a firewall in the code refuses to appraise those tickers for 24 hours, so the appraiser cannot have seen them.
+  `screen-outperform` reads `output/analyses/history.json` to exclude already-appraised tickers and to run `--calibrate`.
+- **15-year businesses, 6-year portfolio decisions.** `outperform-15y` is single-stock, tax-agnostic and filters for
+  15-year durability; `portfolio-6y` slices the same locked engine at year 6 and layers on the owner's tax, fees,
+  and cross-holding correlations, reading sector, country and reporting-currency metadata directly from the pipeline's
+  ranked parquet. Both `outperform-15y` and `portfolio-6y` fetch live quotes from Yahoo Finance when run online.
 - **One writer per record.** Only `outperform-15y` writes appraisals. `portfolio-6y` reads them as locked and never
   pays for a new one; a holding without an appraisal stops its run.
-- **Nothing flows back.** No skill changes a score, a rank or a list of the pipeline.
+- **Scores and ranks stay untouched, with two controlled back-channels.** No skill ever changes a Value score, a
+  Quality score or a `Rank`. Two bounded links do flow back to the pipeline: `outperform-15y` can invoke `fq research`
+  (under a capped budget) to populate missing grades and checks for qualifying `WATCH` / `OUTPERFORM CANDIDATE` names,
+  and the static site reads `outperform-15y`'s `history.json` (`src/fq/report/agent_picks.py`) to display the
+  *Agent's 15-year picks* list.
 - **Private data stays local.** Holdings, tax rates and advice live in gitignored files.
 
 ## Quickstart
