@@ -58,19 +58,18 @@ def test_shrink_pulls_toward_the_cohort():
     assert ledger.shrink(app, 10.0, base, base, math.nan, -2.0, 2.5) == {}
 
 
-def test_shrunk_max_price_clears_the_bar_after_the_correction():
+def test_odds_max_price_is_where_the_shrunk_odds_cross_even():
     app = _app()
-    target, med, sdx = 10.0, ledger.COHORT["median_excess"], ledger.COHORT["sd_excess"]
+    sp = json.loads((SKILL / "sp500.json").read_text(encoding="utf-8"))
+    target = 10.0
+    edge = target - returns.sp500_irr(sp, "base")
+    med, sdx, sd = ledger.COHORT["median_excess"], ledger.COHORT["sd_excess"], 0.1556
     raw = returns.max_price(app, target, "base")
-    p = ledger.shrunk_max_price(app, target, 0.1556, med, sdx)
-    assert 0 < p < raw  # a negative cohort median asks for a margin over the bar
-    k, _, shrunk = ledger._shrunk_base(app, p, returns.case_irr(app, "base", p), target, 0.1556, med, sdx)
-    assert shrunk == pytest.approx(target, abs=0.01)
-    # between the two prices the unshrunk base clears the bar but the shrunk one does not: a WATCH now
-    mid = (p + raw) / 2
-    assert returns.case_irr(app, "base", mid) > target
-    assert ledger._shrunk_base(app, mid, returns.case_irr(app, "base", mid), target, 0.1556, med, sdx)[2] < target
-    assert math.isnan(ledger.shrunk_max_price(app, target, math.nan, med, sdx))
+    p = ledger.odds_max_price(app, sp, target, edge, sd, med, sdx, n=1000)
+    assert 0 < p < raw  # the base case exactly at the bar is below even odds once corrected
+    assert ledger.shrunk_odds(app, sp, p, target, edge, sd, med, sdx, n=1000) >= ledger.ODDS_MIN
+    assert ledger.shrunk_odds(app, sp, p * 1.01, target, edge, sd, med, sdx, n=1000) < ledger.ODDS_MIN
+    assert math.isnan(ledger.odds_max_price(app, sp, target, edge, math.nan, med, sdx, n=1000))
 
 
 def test_cohort_is_frozen():

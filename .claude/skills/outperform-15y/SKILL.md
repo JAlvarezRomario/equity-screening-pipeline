@@ -307,10 +307,10 @@ All commands run from the project root.
    - **The shrunk P(beat)** (the winner's curse): picked from many noisy appraisals, the ones that look best are the
      ones whose noise ran most in their favour. The noise was measured from the stored reveals (the skill's value
      against the pipeline's AI passes) and frozen on Dec 13, 2026, when those passes were removed (`ledger.NOISE`). The base IRR's excess over the bar is pulled toward the
-     cohort's by the share of the cohort's spread that is noise. Since Dec 14, 2026 **the verdict stands on the shrunk
-     base**, against a cohort frozen that day (`ledger.COHORT`), and the maximum buy price is the most at which the
-     shrunk base still clears the bar (and the bear its floor); the memo gives both figures, and the candidates file
-     shows both. The cross-check section (after the reveal, price known) shows:
+     cohort's by the share of the cohort's spread that is noise. Since Dec 15, 2026 **the verdict stands on the shrunk
+     P(beat the bar)**, against a cohort frozen on Dec 14 (`ledger.COHORT`): at least 50% (`ledger.ODDS_MIN`). The
+     maximum buy price is the most at which the shrunk P is still 50% and the bear clears its floor
+     (`ledger.odds_max_price`); the memo gives the shrunk and unshrunk figures, and the candidates file shows both. The cross-check section (after the reveal, price known) shows:
    the peers' price / owner earnings and price / NAV today (P10 / P50 / P90) next to the exit multiples you
    chose blind; the Value score, ranks, site lists, and pipeline thematic flags (`Compounder`, `Asset_Play`, `Cannibal`,
    `Dislocation`) plus `BV/Price` and `NAV/Price`. If the cross-check is far from your base case, say so in the memo
@@ -318,8 +318,8 @@ All commands run from the project root.
    The bar: base ≥ max(S&P base + 4, 10%) + the country's equity spread over the US (the riskier of the headquarters
    and the reporting economy, default spread x 1.5; method.md); bear ≥ max(S&P bear, 4%) + the same spread (the stock's P10 against the index's P10). P(beat) is measured against the base bar. A live price more than 25% from the stored one is
    flagged `split_suspected`: settle it before trusting the verdict.
-   - **OUTPERFORM CANDIDATE**: the gates pass, the shrunk base ≥ the bar and bear ≥ the floor (on the governing
-     lens).
+   - **OUTPERFORM CANDIDATE**: the gates pass, the shrunk P(beat the bar) ≥ 50% and bear ≥ the floor (on the
+     governing lens): more likely than not to clear the bar, after the winner's-curse correction.
    - **WATCH**: the business passes, but the price is above the maximum buy price. The memo gives that price.
    - **REJECT**: a gate failed. Name it.
 7. **Memo**: write `output/analyses/<YYYY-MM-DD>_<T>.md` from the template below, then give a 3–5 line summary in

@@ -239,43 +239,58 @@ def _shrunk_base(view: dict, price: float, base_irr: float, target: float, sd_lo
     return k, sd_irr, base_irr - k * ((base_irr - target) - median_excess)
 
 
-def shrunk_max_price(view: dict, target: float, sd_log_value: float, median_excess: float, sd_excess: float) -> float:
-    """The highest price (USD) at which the *shrunk* base IRR still clears `target` (Dec 14, 2026): the base case's
-    maximum price after the winner's-curse correction. Solved, like `returns.max_price`, on the price net of surplus
-    cash, which is then added back. The search steps down from the unshrunk maximum (the shrunk one lies at or below it
-    when the cohort's median is negative) to the first price that clears, then bisects that step: near a zero price the
-    capped shrink is not monotonic, so the highest crossing is the one wanted. NaN when no price works."""
+ODDS_MIN = 0.5  # Dec 15, 2026: an OUTPERFORM CANDIDATE is more likely than not to clear the bar, after the correction
+
+
+def shrunk_odds(view: dict, sp: dict, price: float, target: float, edge: float, sd_log_value: float,
+                median_excess: float, sd_excess: float, min_exit: float = 1.0, n: int = 5000) -> float:  # fmt: skip
+    """The shrunk P(beat the bar) at `price`: the base IRR shrunk toward the cohort (`shrink`), the price at which the
+    unshrunk base returns that, and the simulation's P(stock - index >= edge) there. NaN when it cannot be had."""
+    import returns
+
+    shr = shrink(view, price, returns.case_irr(view, "base", price), target, sd_log_value, median_excess, sd_excess)
+    pe = shr.get("price_equivalent", math.nan) if shr else math.nan
+    if not (pe == pe and pe > 0):
+        return math.nan
+    return returns.simulate(view, sp, pe, edge, n=n, min_exit=min_exit)["p_edge"]
+
+
+def odds_max_price(view: dict, sp: dict, target: float, edge: float, sd_log_value: float, median_excess: float,
+                   sd_excess: float, min_exit: float = 1.0, n: int = 5000, p_min: float = ODDS_MIN) -> float:  # fmt: skip
+    """The highest price (USD) at which the shrunk P(beat the bar) is still at least `p_min` (Dec 15, 2026). The odds
+    fall as the price rises; the search starts at the price where the base case just returns the bar, steps by 5%
+    toward the crossing, then bisects that step to about 0.2%. NaN when no price within a factor of 5 works."""
     import returns
 
     if any(math.isnan(x) for x in (sd_log_value, median_excess, sd_excess)) or sd_excess <= 0:
         return math.nan
-    bare = {**view, "surplus_cash_ps_usd": 0.0}
-    top = returns.max_price(bare, target, "base")
+    top = returns.max_price(view, target, "base")
     if not top > 0:
         return math.nan
 
-    def clears(p: float) -> bool:
-        base = returns.case_irr(bare, "base", p)
-        if base == math.inf:
-            return True
-        s = _shrunk_base(bare, p, base, target, sd_log_value, median_excess, sd_excess)[2]
-        return math.isfinite(s) and s >= target
+    def ok(p: float) -> bool:
+        q = shrunk_odds(view, sp, p, target, edge, sd_log_value, median_excess, sd_excess, min_exit, n)
+        return q == q and q >= p_min
 
-    hi = top * 4  # a positive median would put it above the unshrunk price
-    if clears(hi):
-        return hi + returns._surplus(view)
-    lo, step = top, 0.98
-    while not clears(lo):
-        hi, lo = lo, lo * step
-        if lo < top * 0.05:  # a correction this large means no sensible price clears
-            return math.nan
-    for _ in range(40):
+    if ok(top):
+        lo, hi = top, top * 1.05
+        while ok(hi):
+            lo, hi = hi, hi * 1.05
+            if hi > top * 5:
+                return lo
+    else:
+        hi, lo = top, top / 1.05
+        while not ok(lo):
+            hi, lo = lo, lo / 1.05
+            if lo < top / 5:
+                return math.nan
+    for _ in range(5):
         mid = math.sqrt(lo * hi)
-        if clears(mid):
+        if ok(mid):
             lo = mid
         else:
             hi = mid
-    return lo + returns._surplus(view)
+    return lo
 
 
 # ---- leak ----

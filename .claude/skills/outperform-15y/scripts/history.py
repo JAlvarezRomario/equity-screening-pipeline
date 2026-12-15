@@ -651,9 +651,9 @@ def _write_outperform_md(rows: list[dict]) -> None:
 
     parts = [
         "# outperform-15y: the ten nearest to beating the S&P 500",
-        f"\nEvery **`OUTPERFORM CANDIDATE`** ({n_oc}: the gates pass, the base IRR *after the winner's-curse "
-        "correction* ≥ the bar `max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`; the "
-        "maximum buy price is the most that still clears both), then the **`WATCH`** "
+        f"\nEvery **`OUTPERFORM CANDIDATE`** ({n_oc}: the gates pass, P(beat the bar) *after the winner's-curse "
+        "correction* ≥ 50%, the bar being `max(S&P base + 4, 10%) + country spread`, and bear IRR ≥ `max(S&P bear, 4%) "
+        "+ spread`; the maximum buy price is the most at which both still hold), then the **`WATCH`** "
         f"names whose price stands nearest their maximum buy price, to {CANDIDATE_SLOTS} "
         f"(out of {len(rows)} analysed). Market data from the pipeline's ranked set; withholding is the statutory "
         "rate on a non-resident individual before treaties, keyed on the payer's tax residence where a dividend "

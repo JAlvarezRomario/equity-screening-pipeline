@@ -1,32 +1,27 @@
 # outperform-15y: the ten nearest to beating the S&P 500
 
-Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the winner's-curse correction* ≥ the bar `max(S&P base + 4, 10%) + country spread`, bear IRR ≥ `max(S&P bear, 4%) + spread`; the maximum buy price is the most that still clears both), then the **`WATCH`** names whose price stands nearest their maximum buy price, to 10 (out of 366 analysed). Market data from the pipeline's ranked set; withholding is the statutory rate on a non-resident individual before treaties, keyed on the payer's tax residence where a dividend announcement confirmed it (`incorporation.txt`), else on the headquarters (marked HQ).
+Every **`OUTPERFORM CANDIDATE`** (9: the gates pass, P(beat the bar) *after the winner's-curse correction* ≥ 50%, the bar being `max(S&P base + 4, 10%) + country spread`, and bear IRR ≥ `max(S&P bear, 4%) + spread`; the maximum buy price is the most at which both still hold), then the **`WATCH`** names whose price stands nearest their maximum buy price, to 10 (out of 366 analysed). Market data from the pipeline's ranked set; withholding is the statutory rate on a non-resident individual before treaties, keyed on the payer's tax residence where a dividend announcement confirmed it (`incorporation.txt`), else on the headquarters (marked HQ).
 
 **Blind record** says whether the verdict stands on the first blind appraisal or came after the price was seen (an appraisal edited after its reveal, or a gate recomputed under a later rule): only the first kind is a blind result. **P(≥bar), shrunk** corrects for the winner's curse: the top of many noisy appraisals is where the noise ran most in their favour (`ledger.shrink`); the list is ordered by it. **Headroom** is how far the price may rise before the maximum buy price; **Bear − floor** how far the bear IRR clears its floor; the exit column shows whether the base case still clears the bar with the exit multiple cut by a quarter.
 
-- **Blind:** 1 of 15 OUTPERFORM CANDIDATEs stand on their first blind appraisal (3998.HK).
-- **Odds:** shrunk P(≥bar) runs 43–59% across the 15; 10 above even odds.
+- **Blind:** 1 of 9 OUTPERFORM CANDIDATEs stand on their first blind appraisal (3998.HK).
+- **Odds:** shrunk P(≥bar) runs 48–60% across the 10; 9 above even odds.
 
-- **Where:** China / Hong Kong 9, United Kingdom 2, Singapore 1, Malaysia 1, Netherlands 1, Japan 1. **China / Hong Kong holds more than 35% of them: an error in judging that country is shared by all of them, so they are fewer independent chances than they look.**
+- **Where:** China / Hong Kong 5, Singapore 1, Malaysia 1, Netherlands 1, United Kingdom 1. **China / Hong Kong holds more than 35% of them: an error in judging that country is shared by all of them, so they are fewer independent chances than they look.**
 
 ## Summary
 | Ticker | Company | Verdict | Blind record | Incorporated | Market cap | Net cash (+) / debt (−), % of cap | Div. yield (trailing 12m) | WHT (payer) | Price / Max buy | Headroom | Bear − floor | Base IRR, exit × 0.75 / bar | P(≥bar), shrunk |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| [H02.SI](#h02si) | Haw Par | OUTPERFORM | re-appraised on the pipeline's new research | Singapore | $2.2bn | n/a | 3.2% | 0% (Singapore, HQ) | $9.419 / $11.63 | +23% | +2.90 pts | 11.0% / 10.0% (holds) | 59% |
-| [1082.KL](#1082kl) | HLFG | OUTPERFORM | re-appraised on the pipeline's new research | Malaysia | $4.6bn | n/a | 4.4% | 0% (Malaysia, HQ) | $4.055 / $4.837 | +19% | +2.60 pts | 11.9% / 11.2% (holds) | 57% |
-| [3998.HK](#3998hk) | BOSIDENG | OUTPERFORM | first appraisal | Cayman Islands | $6.8bn | +28% | 6.7% | 0% (Hong Kong, HQ) | $0.6134 / $0.8076 | +32% | +4.04 pts | 13.8% / 10.6% (holds) | 57% |
-| [3306.HK](#3306hk) | JNBY | OUTPERFORM | edited after reveal | Cayman Islands | $1.4bn | +13% | 7.1% | 10% (China, HQ) | $2.813 / $3.368 | +20% | +1.90 pts | 12.6% / 10.6% (holds) | 56% |
-| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.4bn | n/a | 0.4% | 15% (Netherlands, HQ) | $80.02 / $84.29 | +5% | +0.38 pts | 9.4% / 10.0% (fails) | 55% |
-| [1882.HK](#1882hk) | HAITIAN INT'L | OUTPERFORM | edited after reveal | Cayman Islands | $3.5bn | +38% | 4.8% | 0% (Hong Kong, HQ) | $2.26 / $2.673 | +18% | +1.92 pts | 12.0% / 10.6% (holds) | 54% |
-| [2161.HK](#2161hk) | JBM HEALTHCARE | OUTPERFORM | edited after reveal | Cayman Islands | $164m | -19% | 13.5% | 0% (Hong Kong, HQ) | $0.1845 / $0.2024 | +10% | +2.33 pts | 11.1% / 10.4% (holds) | 54% |
-| [0837.HK](#0837hk) | CARPENTER TAN | OUTPERFORM | edited after reveal | Cayman Islands | $152m | +14% | 8.8% | 0% (Hong Kong, HQ) | $0.6313 / $0.6949 | +10% | +2.70 pts | 11.6% / 10.6% (holds) | 53% |
-| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.3% | 0% (United Kingdom, HQ) | $10.83 / $12.36 | +14% | +3.42 pts | 11.8% / 10.4% (holds) | 53% |
-| [0900.HK](#0900hk) | AEON CREDIT | OUTPERFORM | re-appraised on the pipeline's new research | Hong Kong | $454m | n/a | 6.8% | 0% (Hong Kong, HQ) | $1.081 / $1.176 | +9% | +1.73 pts | 11.0% / 10.4% (holds) | 50% |
-| [2869.HK](#2869hk) | GREENTOWN SER | OUTPERFORM | edited after reveal | Cayman Islands | $1.7bn | +44% | 5.2% | 10% (China, HQ) | $0.5655 / $0.6081 | +8% | +1.63 pts | 11.0% / 10.6% (holds) | 48% |
-| [6061.T](#6061t) | UNIVERSAL ENGEISHA CO LTD | OUTPERFORM | edited after reveal | Japan | $124m | +25% | 0.6% | 15.3% (Japan, HQ) | $13.37 / $13.94 | +4% | +0.98 pts | 9.7% / 10.6% (fails) | 48% |
-| [2020.HK](#2020hk) | ANTA SPORTS | OUTPERFORM | re-appraised on a filing the appraisal missed | Cayman Islands | $29.2bn | +9% | 3.2% | 10% (China, HQ) | $10.5 / $10.56 | +0.5% | +0.25 pts | 9.8% / 10.6% (fails) | 46% |
-| [0151.HK](#0151hk) | WANT WANT CHINA | OUTPERFORM | re-appraised on a filing the appraisal missed | Cayman Islands | $3.8bn | +33% | 6.8% | 0% (Hong Kong, HQ) | $0.307 / $0.3081 | +0.3% | +0.98 pts | 10.0% / 10.6% (fails) | 44% |
-| [MAB1.L](#mab1l) | MORTGAGE ADVICE BUREAU (HOLDING | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $279m | n/a | 5.9% | 0% (United Kingdom, HQ) | $4.802 / $4.819 | +0.3% | +2.26 pts | 10.1% / 10.4% (fails) | 43% |
+| [H02.SI](#h02si) | Haw Par | OUTPERFORM | re-appraised on the pipeline's new research | Singapore | $2.2bn | n/a | 3.2% | 0% (Singapore, HQ) | $9.386 / $10.97 | +17% | +2.93 pts | 11.0% / 10.0% (holds) | 60% |
+| [1082.KL](#1082kl) | HLFG | OUTPERFORM | re-appraised on the pipeline's new research | Malaysia | $4.6bn | n/a | 4.4% | 0% (Malaysia, HQ) | $4.064 / $4.547 | +12% | +2.58 pts | 11.9% / 11.2% (holds) | 57% |
+| [3998.HK](#3998hk) | BOSIDENG | OUTPERFORM | first appraisal | Cayman Islands | $6.8bn | +28% | 6.7% | 0% (Hong Kong, HQ) | $0.6147 / $0.7285 | +19% | +4.01 pts | 13.7% / 10.6% (holds) | 57% |
+| [EXO.AS](#exoas) | EXOR | OUTPERFORM | edited after reveal | Netherlands | $25.4bn | n/a | 0.4% | 15% (Netherlands, HQ) | $77.14 / $84.29 | +9% | +0.64 pts | 9.7% / 10.0% (fails) | 57% |
+| [3306.HK](#3306hk) | JNBY | OUTPERFORM | edited after reveal | Cayman Islands | $1.4bn | +13% | 7.1% | 10% (China, HQ) | $2.824 / $3.178 | +13% | +1.86 pts | 12.5% / 10.6% (holds) | 56% |
+| [DNLM.L](#dnlml) | DUNELM GROUP PLC ORD 1P | OUTPERFORM | re-appraised on the pipeline's new research | United Kingdom | $2.2bn | -7% | 8.3% | 0% (United Kingdom, HQ) | $10.63 / $11.35 | +7% | +3.63 pts | 12.0% / 10.4% (holds) | 54% |
+| [1882.HK](#1882hk) | HAITIAN INT'L | OUTPERFORM | edited after reveal | Cayman Islands | $3.5bn | +38% | 4.8% | 0% (Hong Kong, HQ) | $2.267 / $2.444 | +8% | +1.88 pts | 11.9% / 10.6% (holds) | 54% |
+| [0837.HK](#0837hk) | CARPENTER TAN | OUTPERFORM | edited after reveal | Cayman Islands | $152m | +14% | 8.8% | 0% (Hong Kong, HQ) | $0.632 / $0.6648 | +5% | +2.69 pts | 11.6% / 10.6% (holds) | 53% |
+| [0900.HK](#0900hk) | AEON CREDIT | OUTPERFORM | re-appraised on the pipeline's new research | Hong Kong | $454m | n/a | 6.8% | 0% (Hong Kong, HQ) | $1.081 / $1.088 | +0.6% | +1.72 pts | 11.0% / 10.4% (holds) | 50% |
+| [2161.HK](#2161hk) | JBM HEALTHCARE | WATCH | edited after reveal | Cayman Islands | $164m | -19% | 13.5% | 0% (Hong Kong, HQ) | $0.2005 / $0.195 | -3% | +1.49 pts | 10.2% / 10.4% (fails) | 48% |
 
 ## Theses
 
@@ -34,8 +29,8 @@ Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the wi
 **Haw Par** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.55%** (bar 10.00%; +7.56 pts/yr vs S&P 4.99%), Bear IRR **6.90%** (floor 4.00%), P(≥bar) **66%** (shrunk 59%). Price **$9.419** vs Max Buy **$11.63** (0.81x).
-- **Exit multiple × 0.75:** base IRR 11.00%: the verdict holds on a lower exit.
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.58%** (bar 10.00%; +7.59 pts/yr vs S&P 4.99%), Bear IRR **6.93%** (floor 4.00%), P(≥bar) **67%** (shrunk 60%). Price **$9.386** vs Max Buy **$10.97** (0.86x).
+- **Exit multiple × 0.75:** base IRR 11.04%: the verdict holds on a lower exit.
 - **Thesis:** Haw Par is a Wee-family holding of UOB and UOL shares plus the Tiger Balm brand, nearly all in cash and listed equities; NAV grows with Singapore banking and the dividend is reliable, but the family will never release the NAV, so the return is NAV growth plus dividends at a lasting discount.
 - **Lens & anchor (`nav`):** Re-appraised on the pipeline's new research (Dec 12, 2026), after the first reveal: not blind to the price. NAV lens governs and is unchanged: the research added no NAV fact (the book check passed before and still does). (more in the memo)
 - **Gate (forensic):** Equity/assets 97%, debt $41m against $3.45bn of cash and listed securities, SBC 0, FCF positive every year; book check passed with high confidence (base NAV 102% of book). Earnings check (new): failed as 'peak earnings', a cycle and one-off finding, not unreal earnings: not a forensic fail.
@@ -54,8 +49,8 @@ Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the wi
 **HLFG** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-14
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.75/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.46%** (bar 11.19%; +8.47 pts/yr vs S&P 4.99%), Bear IRR **7.79%** (floor 5.19%), P(≥bar) **64%** (shrunk 57%). Price **$4.055** vs Max Buy **$4.837** (0.84x).
-- **Exit multiple × 0.75:** base IRR 11.93%: the verdict holds on a lower exit.
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.44%** (bar 11.19%; +8.45 pts/yr vs S&P 4.99%), Bear IRR **7.77%** (floor 5.19%), P(≥bar) **64%** (shrunk 57%). Price **$4.064** vs Max Buy **$4.547** (0.89x).
+- **Exit multiple × 0.75:** base IRR 11.90%: the verdict holds on a lower exit.
 - **Thesis:** The return comes from book growth of about 7% a year plus a small dividend, bought below going-concern NAV. Both checks pass, and the grade confirms Hong Leong Bank's conservative franchise; the pyramid's wedge and the Bank of Chengdu exposure are the costs.
 - **Lens & anchor (`nav`):** RE-APPRAISAL on the pipeline's new research (grade, earnings check, book check). Primary lens NAV. (more in the memo)
 - **Gate (forensic):** Pass. Earnings check passes ('steady, conservative banking record is a fair long-term guide'; cycle caution on benign credit costs and Bank of Chengdu). Book check passes (going-concern NAV 91% of book, equal to tangible book).
@@ -79,8 +74,8 @@ Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the wi
 **BOSIDENG** — OUTPERFORM CANDIDATE · first appraisal · appraised 2026-12-13
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **14.89%** (bar 10.55%; +9.90 pts/yr vs S&P 4.99%), Bear IRR **8.59%** (floor 4.55%), P(≥bar) **74%** (shrunk 57%). Price **$0.6134** vs Max Buy **$0.8076** (0.76x).
-- **Exit multiple × 0.75:** base IRR 13.75%: the verdict holds on a lower exit.
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **14.86%** (bar 10.55%; +9.87 pts/yr vs S&P 4.99%), Bear IRR **8.56%** (floor 4.55%), P(≥bar) **74%** (shrunk 57%). Price **$0.6147** vs Max Buy **$0.7285** (0.84x).
+- **Exit multiple × 0.75:** base IRR 13.72%: the verdict holds on a lower exit.
 - **Thesis:** Growth and the payout earn the return together: China's leading down-jacket brand pays out about 80% of its owner earnings and still grows them in the mid single digits from a 25% ROIC, with $2bn of net cash.
 - **Lens & anchor (`earnings`):** Earnings lens. Start $0.0461 (anonymous 100): the record's normal and the earnings check's normal year ($540m, 17.5% margin) agree. (more in the memo)
 - **Gate (forensic):** Beneish -2.59, Altman Z 7.0, net cash ($2.0bn), cover 63x, FCF conversion 1.15x. The earnings check's cautions (working-capital releases in FY24 and FY26, convertible dilution) are timing and dilution, not unreal earnings; the start is the check's and the record's normal ($540m), not the cash peaks. Pass.
@@ -100,32 +95,12 @@ Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the wi
 - **Pending:** none
 - **Full memo:** [2026-12-13_3998.HK.md](2026-12-13_3998.HK.md)
 
-### 3306.HK
-**JNBY** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.74%** (bar 10.55%; +8.75 pts/yr vs S&P 4.99%), Bear IRR **6.45%** (floor 4.55%), P(≥bar) **68%** (shrunk 56%). Price **$2.813** vs Max Buy **$3.368** (0.84x).
-- **Exit multiple × 0.75:** base IRR 12.58%: the verdict holds on a lower exit.
-- **Thesis:** JNBY Design is China's premier asset-light contemporary designer apparel house, earning 40% ROIC and 66.7% gross margins through a sticky WeChat VIP membership ecosystem (>80% of retail sales) and a diversifying multi-brand portfolio. With 60.8% founder ownership, a net-cash balance sheet, and ~75% of owner earnings paid out as cash dividends, modest mid-single-digit organic compounding can deliver strong USD total returns if bought at a disciplined multiple.
-- **Lens & anchor (`earnings`):** Primary lens: earnings (asset-light operating business, Parent_Share 1.00, 40.3% ROIC, no NAV trigger). Base start $0.265/sh ($138.8M on 523.69M shares) sits midway between the record normal ($0.2493/sh, $130.6M, depressed by Jun-23 COVID and Jun-25 capex/WC trough) and the earnings check normal year ($0.2769/sh,… (more in the memo)
-- **Gate (forensic):** Clean accounting: Beneish M -2.69, Altman Z'' 5.39, accruals -8.0% of assets, FCF/NI 1.08x (100% FCF-positive years), net cash ($201M pre-lease, $125M post-lease; 0.0x net debt/EBIT, 46.6x interest cover), SBC 0.9% of revenue. Earnings check passed (caution on WC swings and Jun-26 +$46M intangibles / $40M share issuance, explained by bolt-on emerging-brand acquisitions like Huiju/onmygame/B1OCK and share schemes; intangibles remain <9% of assets).
-- **Gate (business):** Moat 3.5/5, management 4.0/5, Quality 85.9 (rank 407/6,986). Rare asset-light apparel outlier (40.3% ROIC, 66.7% gross margin, 21.0% EBIT margin) anchored by a sticky WeChat VIP ecosystem (>80% of retail sales) and multi-brand portfolio (flagship JNBY ~54% of FY26 revenue; 2,118 stores; +9.0% FY26 revenue, +2.4% SSSG). Demand in 15 years: plausible risk of gradual substitution toward athleisure/outdoor wear (Lululemon, Anta/Arc'teryx), value basics (Uniqlo), and Gen-Z indie labels amid China's aging demographics and middle-class deflation, plus Li Lin creative succession risk—carried directly in the bear case via negative real growth (-1.5% to -2.0%/yr real CNY) and an 8.0x exit multiple. Cash reaches the holder: 74% of FY23-FY26 FCF returned via dividends/buybacks, 60.8% founder alignment, regular dividend held through 2020 (-2% worst fall), FY26 total DPS HK$2.33 incl. HK$0.75 special.
-- **Gate (year10, computed):** earnings: base 1.41x, bear 0.78x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - Brand aesthetic fatigue or Gen-Z / athleisure substitution (Lululemon, Anta/Arc'teryx, Uniqlo) eroding VIP retention and compressing store-lease margins.
-  - Key-person creative succession risk around co-founder and Chief Creative Officer Li Lin (founders hold 60.8% control).
-  - Prolonged Chinese urban middle-class consumption downturn or repeat of a 2021-style cultural/design PR backlash.
-  - Capital allocation drift toward dilutive brand acquisitions following Jun-26's $40M share issuance and $46M goodwill/intangibles jump.
-- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: FY to Jun 2026 net profit +11.1%, final HK$1.06 + special HK$0.75 (read by the appraisal); no capital action found. Withholding (Cayman vs China HQ) still unconfirmed: the announcement found does not state it.
-- **Pending:** none
-- **Full memo:** [2026-12-12r_3306.HK.md](2026-12-12r_3306.HK.md)
-
 ### EXO.AS
 **EXOR** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.40%** (bar 10.00%; +6.41 pts/yr vs S&P 4.99%), Bear IRR **4.38%** (floor 4.00%), P(≥bar) **59%** (shrunk 55%). Price **$80.02** vs Max Buy **$84.29** (0.95x).
-- **Exit multiple × 0.75:** base IRR 9.38%: the verdict does not hold on a lower exit.
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **11.68%** (bar 10.00%; +6.69 pts/yr vs S&P 4.99%), Bear IRR **4.64%** (floor 4.00%), P(≥bar) **61%** (shrunk 57%). Price **$77.14** vs Max Buy **$84.29** (0.92x).
+- **Exit multiple × 0.75:** base IRR 9.66%: the verdict does not hold on a lower exit.
 - **Thesis:** Exor is a lean, family-controlled European holding company (4.7% LTV, ~EUR 4B dry powder) whose NAV is anchored by Ferrari's generational luxury compounding alongside Philips, CNH Industrial, and Lingotto/healthcare stakes. Despite structural headwinds at Stellantis and Agnelli super-voting control keeping regular dividends minimal, disciplined portfolio rotation and aggressive share buybacks at steep discounts to NAV support durable ~7-8% nominal EUR NAV/sh compounding.
 - **Lens & anchor (`nav`):** Primary lens is nav: Exor is an IFRS 10 investment-entity holding company whose earnings check failed on accounting and whose look-through owner earnings ($2,500m) are an unverified AI estimate, whereas NAV is directly anchored in mark-to-market IFRS 10 book value ($34,612m / EUR 32,009m as of Jun 30, 2026) and four… (more in the memo)
 - **Gate (forensic):** IFRS 10 investment-entity switch in 2024 broke multi-year earnings comparability (causing the earnings check accounting fail), not cash burn or fraud. Parent equity/assets is 89.5%, H1 2026 LTV is 4.7%, holding operating cash flow is positive ($3.1B in 2025, $480m TTM), and the book check passed (Base NAV 92.3% of book). Share-count flag settled via H1 2026 report (202.735m ordinary shares vs 316.4m including non-economic special voting shares).
@@ -140,72 +115,32 @@ Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the wi
 - **Pending:** none
 - **Full memo:** [2026-12-12_EXO.AS.md](2026-12-12_EXO.AS.md)
 
-### 1882.HK
-**HAITIAN INT'L** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
+### 3306.HK
+**JNBY** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
 
-- **Moat & Management grades:** Moat **4/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.26%** (bar 10.55%; +8.27 pts/yr vs S&P 4.99%), Bear IRR **6.47%** (floor 4.55%), P(≥bar) **66%** (shrunk 54%). Price **$2.26** vs Max Buy **$2.673** (0.85x).
-- **Exit multiple × 0.75:** base IRR 11.95%: the verdict holds on a lower exit.
-- **Thesis:** Haitian International is the world's largest plastic injection molding machine maker, earning ~20% EBIT margins and ~12-15% ROIC through unmatched Ningbo manufacturing scale, modular engineering, and global service density. Overseas expansion (43% of FY25 sales) and product upgrades toward all-electric Zhafir and large-tonnage Jupiter machines drive mid-single-digit real compounding, while unbroken HKD dividends since 2007 return cash to minorities despite family cash hoarding and related-party dealings.
-- **Lens & anchor (`earnings`):** Primary lens: earnings. Operating industrial machinery manufacturer (Parent_Share 1.00, earnings and book checks both pass). (more in the memo)
-- **Gate (forensic):** Clean accounting (Beneish -2.47, Altman Z 6.26, accruals +1.6%, net cash $1.39B, 36.8x interest cover, 0% SBC). Low median FCF/NI (0.36x) reflects 2022-2024 expansion capex (2.5-3x D&A) and 2024 working-capital build; FCF conversion rebounded to 65-71% in FY25-1H26 with 100% FCF-positive years.
-- **Gate (business):** Wide scale-driven cost moat (4.0/5; ~56,800 units/yr, 19.4-20.5% EBIT margins across the cycle, 15.2% US-adjusted / ~12% unadjusted ROIC, 16% ROIIC, fragmented customers). Demand in 15 years: single-use plastic packaging curbs (UN Plastics Treaty, EU PPWR) and trade tariffs are plausible headwinds (modeled as real contraction in bear case), while 3D printing cannot replace mass molding and PCR/EV/all-electric upgrades sustain core demand. Cash reaches holders: unbroken HKD dividends since 2007 (95% of 2022-25 FCF, ~38% NI payout, 0% dilution), though 64.2% family control, $2.48B cash/WMP hoarding, and related-party dealings (Haitian Drive, Jan 2026 Guohua disposal) warrant governance caution.
-- **Gate (year10, computed):** earnings: base 1.41x, bear 0.73x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.69%** (bar 10.55%; +8.70 pts/yr vs S&P 4.99%), Bear IRR **6.41%** (floor 4.55%), P(≥bar) **68%** (shrunk 56%). Price **$2.824** vs Max Buy **$3.178** (0.89x).
+- **Exit multiple × 0.75:** base IRR 12.54%: the verdict holds on a lower exit.
+- **Thesis:** JNBY Design is China's premier asset-light contemporary designer apparel house, earning 40% ROIC and 66.7% gross margins through a sticky WeChat VIP membership ecosystem (>80% of retail sales) and a diversifying multi-brand portfolio. With 60.8% founder ownership, a net-cash balance sheet, and ~75% of owner earnings paid out as cash dividends, modest mid-single-digit organic compounding can deliver strong USD total returns if bought at a disciplined multiple.
+- **Lens & anchor (`earnings`):** Primary lens: earnings (asset-light operating business, Parent_Share 1.00, 40.3% ROIC, no NAV trigger). Base start $0.265/sh ($138.8M on 523.69M shares) sits midway between the record normal ($0.2493/sh, $130.6M, depressed by Jun-23 COVID and Jun-25 capex/WC trough) and the earnings check normal year ($0.2769/sh,… (more in the memo)
+- **Gate (forensic):** Clean accounting: Beneish M -2.69, Altman Z'' 5.39, accruals -8.0% of assets, FCF/NI 1.08x (100% FCF-positive years), net cash ($201M pre-lease, $125M post-lease; 0.0x net debt/EBIT, 46.6x interest cover), SBC 0.9% of revenue. Earnings check passed (caution on WC swings and Jun-26 +$46M intangibles / $40M share issuance, explained by bolt-on emerging-brand acquisitions like Huiju/onmygame/B1OCK and share schemes; intangibles remain <9% of assets).
+- **Gate (business):** Moat 3.5/5, management 4.0/5, Quality 85.9 (rank 407/6,986). Rare asset-light apparel outlier (40.3% ROIC, 66.7% gross margin, 21.0% EBIT margin) anchored by a sticky WeChat VIP ecosystem (>80% of retail sales) and multi-brand portfolio (flagship JNBY ~54% of FY26 revenue; 2,118 stores; +9.0% FY26 revenue, +2.4% SSSG). Demand in 15 years: plausible risk of gradual substitution toward athleisure/outdoor wear (Lululemon, Anta/Arc'teryx), value basics (Uniqlo), and Gen-Z indie labels amid China's aging demographics and middle-class deflation, plus Li Lin creative succession risk—carried directly in the bear case via negative real growth (-1.5% to -2.0%/yr real CNY) and an 8.0x exit multiple. Cash reaches the holder: 74% of FY23-FY26 FCF returned via dividends/buybacks, 60.8% founder alignment, regular dividend held through 2020 (-2% worst fall), FY26 total DPS HK$2.33 incl. HK$0.75 special.
+- **Gate (year10, computed):** earnings: base 1.41x, bear 0.78x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
 - **Main risks:**
-  - Coordinated tariffs or local-content barriers targeting Chinese industrial machinery, including units assembled at overseas plants in Mexico, Serbia, and India.
-  - Governance and capital-allocation leakage from 64.2% Zhang family control, $2.48B onshore cash/WMP hoarding, and recurring connected transactions (Haitian Drive Systems, Jan 2026 Guohua disposal).
-  - Protracted Chinese industrial deflation triggering a domestic price war and write-offs on rising receivables ($829M, ~113 days).
-  - Tighter global plastics regulations (UN Global Plastics Treaty, EU PPWR) curbing virgin single-use packaging machinery demand over 15 years.
-- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: H1 2026 revenue +0.9%, gross margin 31.1% (32.8%); no interim dividend, as in H1 2024 and 2025 (paid after the annual results), so not a cut; no capital action found. Nothing breaks.
+  - Brand aesthetic fatigue or Gen-Z / athleisure substitution (Lululemon, Anta/Arc'teryx, Uniqlo) eroding VIP retention and compressing store-lease margins.
+  - Key-person creative succession risk around co-founder and Chief Creative Officer Li Lin (founders hold 60.8% control).
+  - Prolonged Chinese urban middle-class consumption downturn or repeat of a 2021-style cultural/design PR backlash.
+  - Capital allocation drift toward dilutive brand acquisitions following Jun-26's $40M share issuance and $46M goodwill/intangibles jump.
+- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: FY to Jun 2026 net profit +11.1%, final HK$1.06 + special HK$0.75 (read by the appraisal); no capital action found. Withholding (Cayman vs China HQ) still unconfirmed: the announcement found does not state it.
 - **Pending:** none
-- **Full memo:** [2026-12-12r_1882.HK.md](2026-12-12r_1882.HK.md)
-
-### 2161.HK
-**JBM HEALTHCARE** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.28%** (bar 10.42%; +7.29 pts/yr vs S&P 4.99%), Bear IRR **6.75%** (floor 4.42%), P(≥bar) **64%** (shrunk 54%). Price **$0.1845** vs Max Buy **$0.2024** (0.91x).
-- **Exit multiple × 0.75:** base IRR 11.14%: the verdict holds on a lower exit.
-- **Thesis:** JBM Healthcare is a cash-generative Hong Kong heritage OTC and proprietary Chinese medicine platform whose century-old brands and TCM clinic footprint earn high tangible returns and return most free cash flow to shareholders with 0% dividend withholding. Post-COVID reopening growth has already normalized (FY26 +6.7% revenue, 1H FY27 -1.0% revenue and -14.8% adjusted profit), so long-term compounding depends on modest pricing power, GBA/clinic expansion, and disciplined capital allocation without overpaying for roll-up acquisitions.
-- **Lens & anchor (`earnings`):** Primary lens: earnings (operating consumer healthcare company; Parent_Share 0.95; goodwill/intangibles are 59% of assets so book/tangible book is not a meaningful anchor). Starting oe_ps0_usd = $0.0220/sh ($18.0m / 819.8m shares), matching the earnings check's normal year ($18.0m at 25.0% normal EBIT margin, already… (more in the memo)
-- **Gate (forensic):** Pass: Beneish -1.94, Altman Z'' 4.52, accruals -3.1%, median FCF conversion 1.09x, Net Debt/EBIT 1.3x, interest cover 21.8x, earnings check passed. FY26 working-capital drain ($16m) and receivables jump ($17m to $29m) stabilized in 1H FY27 (Sep-26 net trade receivables edged down from HK$229.2m to HK$212.2m, >6m portion down from HK$50.3m to HK$40.2m), and dividends were moderated, though 19% >6m receivables and $133m goodwill/intangibles (59% of assets) remain watch items.
-- **Gate (business):** Pass: Heritage HK OTC/pCM brands (Po Chai Pills, Ho Chai Kung, Flying Eagle) and TCM clinic/CCMG footprint give a 3.5/5 moat with 47.6% tangible ROIC and AI immunity. Demand in 15 years faces plausible generational shift toward modern Western OTC drugs and Mainland domestic TCM substitution (already echoed in 1H FY27's -13.8% Branded Medicines drop), priced into the bear case's real decline and 8.0x exit. Cash reaches holders (73% of FY23-FY26 FCF returned via pro-rata dividends and ~10% share buybacks, 0% HK WHT), though 73.4% insider control, M&A debt uptick, and the proposed JPJ (TCM) spin-off warrant vigilance.
-- **Gate (year10, computed):** earnings: base 1.11x, bear 0.75x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - Generational fade in heritage Cantonese OTC/TCM remedies and Mainland Chinese domestic TCM substitution shrinking real demand over 15 years.
-  - Value-destructive debt-funded roll-up M&A (goodwill/intangibles already $133m, 59% of assets) or prolonged working-capital/receivables drag (19% of trade receivables aged >6 months as of Sep-26).
-  - Governance and structural risk from 73.4% controlling insider ownership (Derek Sum / Jacobson Pharma ties) and the proposed HKEX spin-off of JPJ (TCM) Limited.
-  - Product contamination/recall scandal at a flagship heritage brand or Hong Kong TCM/CCMG procurement reform compressing margins.
-- **Last check between reports:** read to 2026-09-30 (2026-12-14; source: HKEXnews: JPJ (TCM) assured entitlement 1 per 113 JBM shares, record date Dec 7, 2026; listing hearing passed Dec 7): re-check: the JPJ (TCM) spin-off, known to the appraisal as a risk, is proceeding: hearing passed, assured entitlement set; JBM keeps at least 50%. The offering size, and so the share of TCM earnings that passes to minorities, is not yet fixed: test the 10% materiality rule when the prospectus prices it. Results read (1H FY27) unchanged.
-- **Pending:** none
-- **Full memo:** [2026-12-12_2161.HK.md](2026-12-12_2161.HK.md)
-
-### 0837.HK
-**CARPENTER TAN** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
-
-- **Moat & Management grades:** Moat **3.25/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.61%** (bar 10.55%; +7.62 pts/yr vs S&P 4.99%), Bear IRR **7.25%** (floor 4.55%), P(≥bar) **64%** (shrunk 53%). Price **$0.6313** vs Max Buy **$0.6949** (0.91x).
-- **Exit multiple × 0.75:** base IRR 11.58%: the verdict holds on a lower exit.
-- **Thesis:** Carpenter Tan is China's category-defining wooden comb and cultural giftware brand, converting an asset-light franchise and e-commerce model into ~64% gross margins, ~36% operating margins, and ~22% ROIC with zero financial debt. It is a mature, slow-growing cash cow rather than a secular compounder, so 15-year returns depend on buying it cheaply enough that its ~65% owner-earnings dividend payout and modest price/mix growth clear the S&P 500 + 4% bar while enduring generational and Chinese consumer headwinds.
-- **Lens & anchor (`earnings`):** Earnings lens chosen for a debt-free, 100%-owned operating company (Parent_Share 1.00) with passed earnings and book checks. Start at $0.07152/sh (record normal level and TTM Jun-26, already reflecting the H1 2026 -8.5% revenue dip, rather than the earnings check's $0.08041/sh AI estimate) to respect 0.70x FCF/NI… (more in the memo)
-- **Gate (forensic):** Clean IFRS statements: Beneish M -2.37, Altman Z 14.18, zero financial debt ($3m leases, 234x interest cover), 0% SBC, $0 goodwill, 0.70x median FCF/NI with 100% positive FCF years; earnings check passed (caution only on cash shifted into PRC bank WMPs/time deposits and timber inventory builds, corroborated by $13m/yr actual cash dividends).
-- **Gate (business):** Pass: undisputed category-killer brand in Chinese wooden combs (60-65% GM, 35-40% EBIT margin, 21.8% ROIC, >1,300 franchised stores + e-commerce, immune to AI). Demand in 15 years: plausible risk of generational shift toward modern hair-care appliances (Dyson/Laifen) and weaker Chinese gifting demographics; modeled explicitly in bear case (-1.5%/-1.0%/-1.0% nominal CNY growth, 7x exit). Cash reaches the holder: despite 67.4% family control and balance-sheet cash hoarding ($70m cash/WMPs), the company has paid uninterrupted cash dividends since 2010 (~67% of FCF over 4 years, 0% dilution).
-- **Gate (year10, computed):** earnings: base 1.06x, bear 0.71x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - Generational demand erosion as younger Chinese consumers substitute modern hair-care appliances (ionic dryers, styling brushes) for traditional wooden comb gifts.
-  - Prolonged Chinese discretionary retail deflation and franchise store attrition (H1 2026 revenue -8.5%, TTM EBIT -15.8%).
-  - Balance-sheet capital laziness and onshore PRC concentration: $70m in cash/WMPs/time deposits and $12m in investment property under 67.4% Tan family control.
-  - Potential curtailment of PRC preferential tax rates (15% Western Development) or VAT refunds / double salary deductions tied to employing disabled workers.
-- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: H1 2026 revenue -8.5%, net profit -7.8% (already in the appraisal); annual dividend only; no capital action found. Nothing breaks.
-- **Pending:** none
-- **Full memo:** [2026-12-12r_0837.HK.md](2026-12-12r_0837.HK.md)
+- **Full memo:** [2026-12-12r_3306.HK.md](2026-12-12r_3306.HK.md)
 
 ### DNLM.L
 **DUNELM GROUP PLC ORD 1P** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **12.86%** (bar 10.42%; +7.87 pts/yr vs S&P 4.99%), Bear IRR **7.84%** (floor 4.42%), P(≥bar) **64%** (shrunk 53%). Price **$10.83** vs Max Buy **$12.36** (0.88x).
-- **Exit multiple × 0.75:** base IRR 11.77%: the verdict holds on a lower exit.
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.08%** (bar 10.42%; +8.09 pts/yr vs S&P 4.99%), Bear IRR **8.05%** (floor 4.42%), P(≥bar) **65%** (shrunk 54%). Price **$10.63** vs Max Buy **$11.35** (0.94x).
+- **Exit multiple × 0.75:** base IRR 12.00%: the verdict holds on a lower exit.
 - **Thesis:** Dunelm is a high-return UK homewares leader that pays out nearly all of its cash; a slow grower whose return rests on the dividend and the exit multiple.
 - **Lens & anchor (`earnings`):** Re-appraised on the pipeline's new research (grade 3.5/4.0 and an earnings check that passes: normal OE $185m, margin 12.0%), after the first reveal: not blind to the price. Fresh anonymous numbers (the agent saw the new grade and check, never the price) are kept unchanged: start 97 ($0.934) between the record… (more in the memo)
 - **Gate (forensic):** Beneish -3.49, accruals -13.1%, FCF conversion 0.93x, net debt / EBIT 0.4x (lease-adjusted), Altman Z 2.7, cover 16x. Clean.
@@ -220,11 +155,51 @@ Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the wi
 - **Pending:** none
 - **Full memo:** [2026-12-12r_DNLM.L.md](2026-12-12r_DNLM.L.md)
 
+### 1882.HK
+**HAITIAN INT'L** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
+
+- **Moat & Management grades:** Moat **4/5** · Management **3.50/5**
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **13.21%** (bar 10.55%; +8.22 pts/yr vs S&P 4.99%), Bear IRR **6.43%** (floor 4.55%), P(≥bar) **66%** (shrunk 54%). Price **$2.267** vs Max Buy **$2.444** (0.93x).
+- **Exit multiple × 0.75:** base IRR 11.91%: the verdict holds on a lower exit.
+- **Thesis:** Haitian International is the world's largest plastic injection molding machine maker, earning ~20% EBIT margins and ~12-15% ROIC through unmatched Ningbo manufacturing scale, modular engineering, and global service density. Overseas expansion (43% of FY25 sales) and product upgrades toward all-electric Zhafir and large-tonnage Jupiter machines drive mid-single-digit real compounding, while unbroken HKD dividends since 2007 return cash to minorities despite family cash hoarding and related-party dealings.
+- **Lens & anchor (`earnings`):** Primary lens: earnings. Operating industrial machinery manufacturer (Parent_Share 1.00, earnings and book checks both pass). (more in the memo)
+- **Gate (forensic):** Clean accounting (Beneish -2.47, Altman Z 6.26, accruals +1.6%, net cash $1.39B, 36.8x interest cover, 0% SBC). Low median FCF/NI (0.36x) reflects 2022-2024 expansion capex (2.5-3x D&A) and 2024 working-capital build; FCF conversion rebounded to 65-71% in FY25-1H26 with 100% FCF-positive years.
+- **Gate (business):** Wide scale-driven cost moat (4.0/5; ~56,800 units/yr, 19.4-20.5% EBIT margins across the cycle, 15.2% US-adjusted / ~12% unadjusted ROIC, 16% ROIIC, fragmented customers). Demand in 15 years: single-use plastic packaging curbs (UN Plastics Treaty, EU PPWR) and trade tariffs are plausible headwinds (modeled as real contraction in bear case), while 3D printing cannot replace mass molding and PCR/EV/all-electric upgrades sustain core demand. Cash reaches holders: unbroken HKD dividends since 2007 (95% of 2022-25 FCF, ~38% NI payout, 0% dilution), though 64.2% family control, $2.48B cash/WMP hoarding, and related-party dealings (Haitian Drive, Jan 2026 Guohua disposal) warrant governance caution.
+- **Gate (year10, computed):** earnings: base 1.41x, bear 0.73x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Main risks:**
+  - Coordinated tariffs or local-content barriers targeting Chinese industrial machinery, including units assembled at overseas plants in Mexico, Serbia, and India.
+  - Governance and capital-allocation leakage from 64.2% Zhang family control, $2.48B onshore cash/WMP hoarding, and recurring connected transactions (Haitian Drive Systems, Jan 2026 Guohua disposal).
+  - Protracted Chinese industrial deflation triggering a domestic price war and write-offs on rising receivables ($829M, ~113 days).
+  - Tighter global plastics regulations (UN Global Plastics Treaty, EU PPWR) curbing virgin single-use packaging machinery demand over 15 years.
+- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: H1 2026 revenue +0.9%, gross margin 31.1% (32.8%); no interim dividend, as in H1 2024 and 2025 (paid after the annual results), so not a cut; no capital action found. Nothing breaks.
+- **Pending:** none
+- **Full memo:** [2026-12-12r_1882.HK.md](2026-12-12r_1882.HK.md)
+
+### 0837.HK
+**CARPENTER TAN** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
+
+- **Moat & Management grades:** Moat **3.25/5** · Management **3.50/5**
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.60%** (bar 10.55%; +7.61 pts/yr vs S&P 4.99%), Bear IRR **7.24%** (floor 4.55%), P(≥bar) **64%** (shrunk 53%). Price **$0.632** vs Max Buy **$0.6648** (0.95x).
+- **Exit multiple × 0.75:** base IRR 11.57%: the verdict holds on a lower exit.
+- **Thesis:** Carpenter Tan is China's category-defining wooden comb and cultural giftware brand, converting an asset-light franchise and e-commerce model into ~64% gross margins, ~36% operating margins, and ~22% ROIC with zero financial debt. It is a mature, slow-growing cash cow rather than a secular compounder, so 15-year returns depend on buying it cheaply enough that its ~65% owner-earnings dividend payout and modest price/mix growth clear the S&P 500 + 4% bar while enduring generational and Chinese consumer headwinds.
+- **Lens & anchor (`earnings`):** Earnings lens chosen for a debt-free, 100%-owned operating company (Parent_Share 1.00) with passed earnings and book checks. Start at $0.07152/sh (record normal level and TTM Jun-26, already reflecting the H1 2026 -8.5% revenue dip, rather than the earnings check's $0.08041/sh AI estimate) to respect 0.70x FCF/NI… (more in the memo)
+- **Gate (forensic):** Clean IFRS statements: Beneish M -2.37, Altman Z 14.18, zero financial debt ($3m leases, 234x interest cover), 0% SBC, $0 goodwill, 0.70x median FCF/NI with 100% positive FCF years; earnings check passed (caution only on cash shifted into PRC bank WMPs/time deposits and timber inventory builds, corroborated by $13m/yr actual cash dividends).
+- **Gate (business):** Pass: undisputed category-killer brand in Chinese wooden combs (60-65% GM, 35-40% EBIT margin, 21.8% ROIC, >1,300 franchised stores + e-commerce, immune to AI). Demand in 15 years: plausible risk of generational shift toward modern hair-care appliances (Dyson/Laifen) and weaker Chinese gifting demographics; modeled explicitly in bear case (-1.5%/-1.0%/-1.0% nominal CNY growth, 7x exit). Cash reaches the holder: despite 67.4% family control and balance-sheet cash hoarding ($70m cash/WMPs), the company has paid uninterrupted cash dividends since 2010 (~67% of FCF over 4 years, 0% dilution).
+- **Gate (year10, computed):** earnings: base 1.06x, bear 0.71x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Main risks:**
+  - Generational demand erosion as younger Chinese consumers substitute modern hair-care appliances (ionic dryers, styling brushes) for traditional wooden comb gifts.
+  - Prolonged Chinese discretionary retail deflation and franchise store attrition (H1 2026 revenue -8.5%, TTM EBIT -15.8%).
+  - Balance-sheet capital laziness and onshore PRC concentration: $70m in cash/WMPs/time deposits and $12m in investment property under 67.4% Tan family control.
+  - Potential curtailment of PRC preferential tax rates (15% Western Development) or VAT refunds / double salary deductions tied to employing disabled workers.
+- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: H1 2026 revenue -8.5%, net profit -7.8% (already in the appraisal); annual dividend only; no capital action found. Nothing breaks.
+- **Pending:** none
+- **Full memo:** [2026-12-12r_0837.HK.md](2026-12-12r_0837.HK.md)
+
 ### 0900.HK
 **AEON CREDIT** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-14
 
 - **Moat & Management grades:** Moat **3/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.19%** (bar 10.42%; +7.20 pts/yr vs S&P 4.99%), Bear IRR **6.15%** (floor 4.42%), P(≥bar) **60%** (shrunk 50%). Price **$1.081** vs Max Buy **$1.176** (0.92x).
+- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.19%** (bar 10.42%; +7.20 pts/yr vs S&P 4.99%), Bear IRR **6.14%** (floor 4.42%), P(≥bar) **60%** (shrunk 50%). Price **$1.081** vs Max Buy **$1.088** (0.99x).
 - **Exit multiple × 0.75:** base IRR 11.00%: the verdict holds on a lower exit.
 - **Thesis:** The return comes from the payout (~half of a ~11% ROE, no withholding) and modest growth near nominal Hong Kong consumption. It is a steady, over-capitalised lender controlled by its Japanese parent.
 - **Lens & anchor (`both`):** Re-appraisal on the pipeline's new research (grade moat 3.0 / management 3.5; earnings check pass; book check pass), not blind: the first reveal showed the price. Primary both. (more in the memo)
@@ -246,112 +221,22 @@ Every **`OUTPERFORM CANDIDATE`** (15: the gates pass, the base IRR *after the wi
 - **Pending:** none
 - **Full memo:** [2026-12-14r_0900.HK.md](2026-12-14r_0900.HK.md)
 
-### 2869.HK
-**GREENTOWN SER** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
+### 2161.HK
+**JBM HEALTHCARE** — WATCH · edited after reveal · appraised 2026-12-12
 
 - **Moat & Management grades:** Moat **3.50/5** · Management **3.50/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **12.28%** (bar 10.55%; +7.29 pts/yr vs S&P 4.99%), Bear IRR **6.18%** (floor 4.55%), P(≥bar) **61%** (shrunk 48%). Price **$0.5655** vs Max Buy **$0.6081** (0.93x).
-- **Exit multiple × 0.75:** base IRR 11.03%: the verdict holds on a lower exit.
-- **Thesis:** Greentown Service is China's premier independent, asset-light residential property manager, protected by high HOA switching costs, Yangtze River Delta scale density, and a net-cash fortress insulated from developer parent looting. Despite thin operating margins and limited pricing power under municipal fee caps, steady third-party GFA wins, AI-assisted labor efficiency, and disciplined cash returns (dividends plus buybacks) can compound owner earnings per share modestly while returning substantial cash to minority holders.
-- **Lens & anchor (`earnings`):** Primary lens: earnings. Greentown Service is an asset-light operating business (74% core property management in 1H26, Parent_Share 0.91, earnings check pass; book check failed due to $996m receivables and $334m investments). (more in the memo)
-- **Gate (forensic):** Clean accounting: Beneish M -2.56, Altman Z 4.04, FCF conversion 1.53x, accruals -3.5%, net debt/EBIT 0.0x ($867m cash vs $43m debt), earnings check pass. Caution on near-zero net capex (disposals netted) and $996m receivables addressed by starting at normalized $165m OE instead of $216m TTM.
-- **Gate (business):** Moat 3.5/5 from high HOA switching inertia (>95% retention), Yangtze River Delta density, premier brand, and 16% ROIC ex-goodwill, offset by thin ~7% EBIT margin and weak pricing power under municipal fee caps. Demand in 15 years: plausible risk of deflationary HOA fee cuts, urban housing vacancy/aging, and self-management/unbundling is modeled as real erosion in bear case. Cash reaches holders: 57% of 2022-25 FCF paid in dividends and buybacks (2026 DPS raised to HK$0.24), debt cut from $277m to $43m, share count down 3.2%.
-- **Gate (year10, computed):** earnings: base 1.28x, bear 0.77x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
+- **Returns & Valuation (as of 2026-12-12):** Base IRR **11.34%** (bar 10.42%; +6.35 pts/yr vs S&P 4.99%), Bear IRR **5.91%** (floor 4.42%), P(≥bar) **56%** (shrunk 48%). Price **$0.2005** vs Max Buy **$0.195** (1.03x).
+- **Exit multiple × 0.75:** base IRR 10.19%: the verdict does not hold on a lower exit.
+- **Thesis:** JBM Healthcare is a cash-generative Hong Kong heritage OTC and proprietary Chinese medicine platform whose century-old brands and TCM clinic footprint earn high tangible returns and return most free cash flow to shareholders with 0% dividend withholding. Post-COVID reopening growth has already normalized (FY26 +6.7% revenue, 1H FY27 -1.0% revenue and -14.8% adjusted profit), so long-term compounding depends on modest pricing power, GBA/clinic expansion, and disciplined capital allocation without overpaying for roll-up acquisitions.
+- **Lens & anchor (`earnings`):** Primary lens: earnings (operating consumer healthcare company; Parent_Share 0.95; goodwill/intangibles are 59% of assets so book/tangible book is not a meaningful anchor). Starting oe_ps0_usd = $0.0220/sh ($18.0m / 819.8m shares), matching the earnings check's normal year ($18.0m at 25.0% normal EBIT margin, already… (more in the memo)
+- **Gate (forensic):** Pass: Beneish -1.94, Altman Z'' 4.52, accruals -3.1%, median FCF conversion 1.09x, Net Debt/EBIT 1.3x, interest cover 21.8x, earnings check passed. FY26 working-capital drain ($16m) and receivables jump ($17m to $29m) stabilized in 1H FY27 (Sep-26 net trade receivables edged down from HK$229.2m to HK$212.2m, >6m portion down from HK$50.3m to HK$40.2m), and dividends were moderated, though 19% >6m receivables and $133m goodwill/intangibles (59% of assets) remain watch items.
+- **Gate (business):** Pass: Heritage HK OTC/pCM brands (Po Chai Pills, Ho Chai Kung, Flying Eagle) and TCM clinic/CCMG footprint give a 3.5/5 moat with 47.6% tangible ROIC and AI immunity. Demand in 15 years faces plausible generational shift toward modern Western OTC drugs and Mainland domestic TCM substitution (already echoed in 1H FY27's -13.8% Branded Medicines drop), priced into the bear case's real decline and 8.0x exit. Cash reaches holders (73% of FY23-FY26 FCF returned via pro-rata dividends and ~10% share buybacks, 0% HK WHT), though 73.4% insider control, M&A debt uptick, and the proposed JPJ (TCM) spin-off warrant vigilance.
+- **Gate (year10, computed):** earnings: base 1.11x, bear 0.75x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
 - **Main risks:**
-  - Deflationary HOA fee cuts and municipal fee caps compressing thin ~7% operating margins against downward-rigid labor and social insurance costs.
-  - Credit write-offs on $996m of trade receivables (developer and municipal exposure) and $334m of unlisted associates and financial investments.
-  - Mainland RMB capital controls, 58.9% insider control, or a relapse into value-destructive non-core M&A.
-  - Long-term Chinese demographic contraction and rising tier-2/3 urban housing vacancy eroding managed GFA and fee collection rates.
-- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: H1 2026 revenue RMB9.87bn (+6%); no interim dividend, as in H1 2025; no acquisition found. Nothing breaks.
+  - Generational fade in heritage Cantonese OTC/TCM remedies and Mainland Chinese domestic TCM substitution shrinking real demand over 15 years.
+  - Value-destructive debt-funded roll-up M&A (goodwill/intangibles already $133m, 59% of assets) or prolonged working-capital/receivables drag (19% of trade receivables aged >6 months as of Sep-26).
+  - Governance and structural risk from 73.4% controlling insider ownership (Derek Sum / Jacobson Pharma ties) and the proposed HKEX spin-off of JPJ (TCM) Limited.
+  - Product contamination/recall scandal at a flagship heritage brand or Hong Kong TCM/CCMG procurement reform compressing margins.
+- **Last check between reports:** read to 2026-09-30 (2026-12-14; source: HKEXnews: JPJ (TCM) assured entitlement 1 per 113 JBM shares, record date Dec 7, 2026; listing hearing passed Dec 7): re-check: the JPJ (TCM) spin-off, known to the appraisal as a risk, is proceeding: hearing passed, assured entitlement set; JBM keeps at least 50%. The offering size, and so the share of TCM earnings that passes to minorities, is not yet fixed: test the 10% materiality rule when the prospectus prices it. Results read (1H FY27) unchanged.
 - **Pending:** none
-- **Full memo:** [2026-12-12r_2869.HK.md](2026-12-12r_2869.HK.md)
-
-### 6061.T
-**UNIVERSAL ENGEISHA CO LTD** — OUTPERFORM CANDIDATE · edited after reveal · appraised 2026-12-12
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **3.75/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **11.29%** (bar 10.55%; +6.30 pts/yr vs S&P 4.99%), Bear IRR **5.53%** (floor 4.55%), P(≥bar) **52%** (shrunk 48%). Price **$13.37** vs Max Buy **$13.94** (0.96x).
-- **Exit multiple × 0.75:** base IRR 9.72%: the verdict does not hold on a lower exit.
-- **Thesis:** Universal Engeisha owns a durable, AI-immune, high-margin Japanese B2B indoor plant-rental franchise (Kanto/Kansai route density and nursery scale) that generates >90% of operating profit and has a long runway to consolidate aging local competitors. The key drag is capital allocation outside the core: low-margin B2C retail (1.6% OP margin), struggling overseas/US operations (2.9% OP margin, $5M FY26 impairment, and Q1 FY27 margin pressure), and a founder-controlled balance sheet paying out <10% of earnings.
-- **Lens & anchor (`earnings`):** Primary lens is earnings (operating company, Parent_Share 1.00, earnings check passed). Starting OE/sh is $1.453 (the record's normal level, $13.4M on 9.21M shares, slightly below the earnings check's $1.52/sh estimate given the Q1 FY27 margin squeeze where OP fell 40.8% YoY). (more in the memo)
-- **Gate (forensic):** Clean cash conversion (FCF/NI 0.94x, 100% positive FCF years), accruals -2.1%, Altman Z 9.93, net cash $28M (incl. $6M leases) at Sep-26, 0% SBC, and earnings check passed with the $5M Jun-26 overseas/asset impairment properly stripped.
-- **Gate (business):** Domestic B2B plant rental in Kanto (21.7% OP margin) and Kansai (26.8% OP margin) drives >90% of operating profit with 17.2% normalized ROIC, AI immunity, and 14 unbroken dividend years (held through 2020). Plausible 15-year demand substitutes (high-realism artificial/preserved greenery eliminating recurring maintenance, plus Japanese demographic/office shrinkage and wage inflation) and low-margin retail/overseas M&A drag are priced into the bear case. Cash payout is low (~8-12% of OE), acceptable only because base growth exceeds 3% real via domestic succession roll-ups.
-- **Gate (year10, computed):** earnings: base 1.39x, bear 0.76x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - Continued capital misallocation into low-return overseas (US) and capital-intensive B2C retail garden centers, eroding group ROIC and triggering further goodwill impairments (goodwill rose from $12M to $19M in Q1 FY27).
-  - Persistent Japanese wage/driver inflation and incomplete price pass-through (visible in Q1 FY27 OP -40.8% YoY) compressing route-maintenance margins.
-  - 15-year structural demand erosion from Japan's shrinking working-age population/office footprint and corporate substitution toward zero-maintenance artificial/preserved biophilic greenery.
-  - Concentrated insider control (62.6%, founder Takumi Morisaka / President Go Abe) keeping cash trapped with a 6-8% dividend payout ratio.
-- **Last check between reports:** read to 2026-09-30 (2026-12-14): since-record: the search found no results or acquisition after the appraisal's Q1 FY27 (to Sep 30). Nothing found that breaks.
-- **Pending:** none
-- **Full memo:** [2026-12-12_6061.T.md](2026-12-12_6061.T.md)
-
-### 2020.HK
-**ANTA SPORTS** — OUTPERFORM CANDIDATE · re-appraised on a filing the appraisal missed · appraised 2026-12-14
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **4/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **11.17%** (bar 10.55%; +6.18 pts/yr vs S&P 4.99%), Bear IRR **4.80%** (floor 4.55%), P(≥bar) **51%** (shrunk 46%). Price **$10.5** vs Max Buy **$10.56** (0.99x).
-- **Exit multiple × 0.75:** base IRR 9.75%: the verdict does not hold on a lower exit.
-- **Thesis:** Growth and the payout earn the return together: China's largest sportswear group grows owner earnings per share in the high single digits and pays out half, but it has now spent its net cash on a minority stake in PUMA, so the case rests on the operating brands, not on the cash.
-- **Lens & anchor (`earnings`):** RE-APPRAISAL on a filing the first appraisal missed (the PUMA stake, announced Jan 2026 and completed Oct 7, 2026): not blind to the price, which was seen at the first reveal. Earnings lens (operating company, Parent_Share 0.91, earnings check passed). (more in the memo)
-- **Gate (forensic):** Beneish M -2.75, Altman Z'' 5.43, accruals -6.0%, FCF conversion 1.03x (every year positive), interest cover 24.8x, SBC 0.4% of revenue, earnings check passed. Amer Sports dilution gains (\$572m in 2024, \$263m TTM; RMB1.55bn in H1 2026) are non-cash and stay out of owner earnings. After the PUMA payment, net cash ex-leases is close to zero, not negative. Pass.
-- **Gate (business):** Moat 3.5, management 4.0 (graded before the PUMA completion). China's largest multi-brand sportswear group (ANTA, FILA China, Descente, Kolon Sport, Jack Wolfskin; associates Amer Sports and now 29% of PUMA); normal ROIC 19.7%. Demand in 15 years: sportswear demand in China grows with participation; the core ANTA brand stalled in H1 2026 while outdoor brands carried growth; fashion risk at FILA. Owner alignment: the Ding family 53%, single class; capital allocation is the question: Jack Wolfskin (2025) and PUMA (2026, EUR1.5bn for a minority stake in a company in restructuring) are two Western turnarounds in two years, paid from the net cash. Carried in the cases (no value for the stake, a lower base exit, a lower bear start), not a fail: the record (Amer Sports) shows such stakes can earn. Cash reaches holders: about half of adjusted profit paid, interim dividend +10%. Pass.
-- **Gate (year10, computed):** earnings: base 1.70x, bear 0.92x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - PUMA's turnaround fails and asks for more capital, or is written down.
-  - The core ANTA brand keeps stalling while outdoor brands carry growth; fashion risk at FILA China.
-  - Capital allocation drifts further into Western turnarounds (Jack Wolfskin 2025, PUMA 2026).
-  - Ruin 4% over 15 years (recovery \$0.449/share, 0.67x NCAV): Chinese consumer company, net cash spent.
-- **Since the record (to 2026-06-30):** results: H1 2026 revenue about +13%, carried by Descente and Kolon Sport while the ANTA brand stalled; adjusted profit up, interim payout 50.3% of adjusted profit; reported profit includes a RMB1.55bn non-cash Amer Sports dilution gain (excluded here); dividend declared: Interim HK\$1.51 per share (+10.2%); capital actions: 29.06% of PUMA SE bought from Artemis for EUR1.51bn (about \$1.76bn) in cash from internal resources, completed Oct 7, 2026: about 94% of the \$1.88bn net cash (ex-leases) the first appraisal counted, and about a third of the company's own RMB39.1bn net cash figure
-- **What would break it (re-check each report, annual and interim):**
-  - Another acquisition or stake above 10% of equity within three years: analytical error on capital allocation
-  - Group operating margin below 20% two years running: deterioration
-  - ANTA brand revenue falls 2 years running: deterioration
-  - An impairment on PUMA above \$500m, or PUMA needing new capital from ANTA: deterioration
-- **Pending:** none
-- **Full memo:** [2026-12-14r_2020.HK.md](2026-12-14r_2020.HK.md)
-
-### 0151.HK
-**WANT WANT CHINA** — OUTPERFORM CANDIDATE · re-appraised on a filing the appraisal missed · appraised 2026-12-14
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **3/5**
-- **Returns & Valuation (as of 2026-12-15):** Base IRR **11.33%** (bar 10.55%; +6.34 pts/yr vs S&P 4.99%), Bear IRR **5.53%** (floor 4.55%), P(≥bar) **50%** (shrunk 44%). Price **$0.307** vs Max Buy **$0.3081** (1.00x).
-- **Exit multiple × 0.75:** base IRR 10.00%: the verdict does not hold on a lower exit.
-- **Thesis:** The payout earns the return, from a lower base: a high-ROIC snack and milk maker whose traditional wholesale channel is giving way to discount chains, so earnings start about 20% below the record's normal and grow near inflation, with half of them paid out.
-- **Lens & anchor (`earnings`):** RE-APPRAISAL on a filing the first appraisal missed (the half-year to Sep 30, 2026, public on Nov 23): not blind to the price, which was seen at the first reveal. Earnings lens. (more in the memo)
-- **Gate (forensic):** Beneish -2.42, Altman Z 7.7, net cash, cover 49x, FCF conversion 0.97x over the record. The half's negative operating cash flow is working capital in a falling-sales half with a net cash balance sheet, not unreal earnings; it is a watch item. Pass.
-- **Gate (business):** Moat 3.5, management 3.0 (graded before the half-year). Rice crackers and Hot-Kid milk sold through a traditional wholesale network that is now losing to discount snack chains: the half shows it (revenue -9.7%, operating margin about 14%). Demand in 15 years: births have halved and sugar avoidance grows; the channel shift lowers the margin the brand can earn, not only its share. Both are now in the base (start index 80, growth near inflation in RMB) and the bear (start 65, no growth, exit 9). Owner alignment: the Tsai family about 65%, single class; skipping the interim dividend with about $1.6bn of excess cash is the hoarding risk the first appraisal named. Cash reaches holders: 79% of FCF paid over the four-year record, so the gate passes, but a full year paying under half of profit would fail it (watch signal). Pass.
-- **Gate (year10, computed):** earnings: base 1.15x, bear 0.71x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - The channel shift keeps operating margin near the half's 14% rather than recovering toward 18-21%.
-  - Births and sugar avoidance shrink Hot-Kid milk.
-  - The family keeps the cash (no interim dividend) instead of paying it out.
-  - Ruin 5% over 15 years (recovery $0.067/share, 0.67x NCAV): net cash; family control in China.
-- **Since the record (to 2026-09-30):** results: Revenue RMB10.03bn (-9.7%), gross profit -12.6% (margin about 44.7%, -1.5 pts), operating profit RMB1.39bn (-38.3%, margin about 13.9% against a 21% normal), attributable profit RMB1.03bn (-39.9%); dairy and beverages RMB5.27bn (-11.3%); traditional wholesale falling, discount snack chains up about 30% but not making it up; operating cash flow turned negative; dividend declared: No interim dividend for the half (The Standard); the FY25/26 final had already been cut; capital actions: None found
-- **What would break it (re-check each report, annual and interim):**
-  - Full-year FY26/27 operating margin below 15%: deterioration (the start assumes partial recovery)
-  - Dividends for FY26/27 below 50% of profit: deterioration (cash not reaching holders; would fail the business gate)
-  - Dairy and beverage revenue falls more than 10% again in FY27/28: deterioration
-  - Operating cash flow negative for the full year: analytical error (earnings not turning into cash)
-- **Pending:** none
-- **Full memo:** [2026-12-14r_0151.HK.md](2026-12-14r_0151.HK.md)
-
-### MAB1.L
-**MORTGAGE ADVICE BUREAU (HOLDING** — OUTPERFORM CANDIDATE · re-appraised on the pipeline's new research · appraised 2026-12-13
-
-- **Moat & Management grades:** Moat **3.50/5** · Management **3/5**
-- **Returns & Valuation (as of 2026-12-11):** Base IRR **11.29%** (bar 10.42%; +6.30 pts/yr vs S&P 4.99%), Bear IRR **6.68%** (floor 4.42%), P(≥bar) **51%** (shrunk 43%). Price **$4.802** vs Max Buy **$4.819** (1.00x).
-- **Exit multiple × 0.75:** base IRR 10.10%: the verdict does not hold on a lower exit.
-- **Thesis:** MAB is the UK's leading mortgage-advice network, a fee business riding housing transactions; Fluent's drag and disintermediation keep growth modest.
-- **Lens & anchor (`earnings`):** Re-appraised on the pipeline's new research (grade, earnings and book checks; the AI value passes were not made). Earnings lens governs: a fee broker. (more in the memo)
-- **Gate (forensic):** Data_Suspect 'latest annual report is old': the stored TTM ends Dec-2025; the H1-2026 interims (search) show revenue +8.6% and adjusted PBT +2.1%, statutory PBT -36% on acquisition and listing costs. Not a sign that earnings are unreal; SBC (1.3% of revenue) is charged. Pass.
-- **Gate (business):** Graded on the new research: moat 3.5, management 3.0 (scale and regulatory-cost advantage over small brokers, sticky AR firms; no pricing power against the big lenders; the grade notes operating margin fell from 12.1% to 9.0% as owned brokerages grew). MAB is the UK's largest mortgage-advice network (appointed-representative firms), with Fluent (later-life, secured and equity release) bought in 2022. Fee business, not a lender. Demand in 15 years: mortgage advice is regulated and advised share has risen; product transfers and lender-direct digital journeys (and AI advice) could disintermediate; plausible, carried in the base (6/5/4, exit 12) and bear. Owner alignment: founder-CEO Peter Brodnicki ~13% and management ~24% total; single class. Cash reaches holders: payout ~75-100% of OE; dividend was cut in 2025 (28.1p -> 22p total) to fund Fluent. Pass. Earnings check (new): pass; normal operating margin 9.5%, normal OE $22m ($0.382/share); cautions on recurring acquisition charges and AI pressure on simple remortgages. Book check (new): fail; going-concern NAV negative (-$0.97/share) once goodwill from Fluent and acquired intangibles are removed: the value is in the earnings, not the book.
-- **Gate (year10, computed):** earnings: base 1.27x, bear 0.80x (pass); bars: base 1.0x, bear 0.7x today's per-share figure in real USD
-- **Main risks:**
-  - UK housing and remortgage volumes.
-  - Lender-direct and AI advice disintermediate brokers.
-  - Fluent losses and regulatory (Consumer Duty) costs.
-  - Ruin 3% over 15 years (recovery 30%): asset-light, little debt.
-- **Last check between reports:** read to 2026-06-30 (2026-12-14): since-record: H1 2026 read by the re-appraisal (revenue +8.6%, adjusted PBT +2.1%, statutory PBT down on acquisition and listing costs); interim dividend 7.9p (+9.7%). Nothing new breaks.
-- **Pending:** none
-- **Full memo:** [2026-12-13r_MAB1.L.md](2026-12-13r_MAB1.L.md)
+- **Full memo:** [2026-12-12_2161.HK.md](2026-12-12_2161.HK.md)

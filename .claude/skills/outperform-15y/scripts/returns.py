@@ -172,17 +172,42 @@ def irr(price: float, cash: list[float]) -> float:
             acc = (acc + c) * v
         return acc - price
 
+    def npv_d(r: float) -> tuple[float, float]:  # the value and its derivative in r, in one pass
+        v, acc, dacc = 1 / (1 + r), 0.0, 0.0
+        for c in rev:  # acc_k = (acc_{k-1} + c) v, so d acc_k / dv = (acc_{k-1} + c) + v d acc_{k-1} / dv
+            dacc = (acc + c) + v * dacc
+            acc = (acc + c) * v
+        return acc - price, dacc * -(v * v)
+
     lo, hi = -0.99, 2.0
     if npv(hi) > 0:
         return math.inf
     if npv(lo) < 0:
         return -100.0
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        if npv(mid) > 0:
-            lo = mid
+    if any(c < 0 for c in cash):  # several roots are possible: plain bisection, whose root the engine always took
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            if npv(mid) > 0:
+                lo = mid
+            else:
+                hi = mid
+        return (lo + hi) / 2 * 100
+    # Non-negative cash has one root: Newton inside the bracket, bisecting whenever a step would leave it (Dec 15,
+    # 2026: the simulation's cost). The same root as the bisection, to about 1e-11 points.
+    r = 0.1 if lo < 0.1 < hi else (lo + hi) / 2
+    for _ in range(100):
+        f, d = npv_d(r)
+        if f > 0:
+            lo = r
         else:
-            hi = mid
+            hi = r
+        step = f / d if d != 0 else math.nan
+        nxt = r - step if math.isfinite(step) else math.nan
+        if not (lo < nxt < hi):
+            nxt = (lo + hi) / 2
+        if abs(nxt - r) < 1e-13 or hi - lo < 1e-13:
+            return nxt * 100
+        r = nxt
     return (lo + hi) / 2 * 100
 
 

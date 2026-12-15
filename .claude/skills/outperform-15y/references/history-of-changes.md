@@ -3,6 +3,18 @@
 What changed, when, and the case that prompted it. The rules in force are in `SKILL.md` and `method.md`; this file
 is background, not instructions.
 
+## Dec 15, 2026: the verdict on the shrunk odds
+The day before, the verdict moved onto the shrunk base IRR. That left four candidates (2869.HK, 6061.T, 2020.HK,
+MAB1.L) with shrunk P(beat the bar) of 43–48%: a base exactly at the bar gives only about 43–48% odds (measured on six
+candidates at the price where their base equals the bar; ruin explains up to 2 points, the rest is lopsided cases and
+the index's own uncertainty). The user chose, from the skill's question (how likely is it to beat the index by the
+margin): an OUTPERFORM CANDIDATE needs the shrunk P ≥ 50% (`ledger.ODDS_MIN`) and the bear over its floor, and the
+maximum buy price is the most at which the shrunk P is still 50% (`ledger.odds_max_price`, by simulation). Accepted
+cost: a wider honest range pulls the odds toward 50%, so the label now depends on the range as well as the base;
+the range is written blind and `calibrate` checks it. To afford the search, the IRR solver takes Newton steps inside
+its bisection bracket for non-negative cash (one root; the same figures to 1e-11 points) and keeps plain bisection
+otherwise; a reveal fell from about 15 s to 4 s before the search, about 25 s with it.
+
 ## Dec 14, 2026 (later): the verdict on the shrunk base; checks that cannot clear on absence
 A second outside critique of the candidates list, judged claim by claim against the code, the stored checks and two
 web searches. It was right on four counts, each a cause in the method, not in a name:
