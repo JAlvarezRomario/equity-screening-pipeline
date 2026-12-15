@@ -14,6 +14,7 @@ quality. It applies the same written rules to every company and notes the figure
 - [Key figures](#key-figures)
 - [Architecture at a glance](#architecture-at-a-glance)
 - [System highlights](#system-highlights)
+- [Agent skills](#agent-skills)
 - [Quickstart](#quickstart)
 - [Repository map](#repository-map)
 - [Data source and terms](#data-source-and-terms)
@@ -118,15 +119,38 @@ The full design is in [ARCHITECTURE.md](ARCHITECTURE.md): the [data flow](ARCHIT
   crawls public index constituent tables (S&P 500, DAX 40, EURO STOXX 50, FTSE 100, IBEX 35, OMXS30) with
   rate-limit throttling and retries, validates HTML table headers and expected constituent row-count bounds,
   normalises symbols to Yahoo Finance tickers, and reports constituent additions and removals against `src/fq/lists/`.
-- **Companion 15-year price-blind appraisal skill (`outperform-15y`).** Located in
-  [`.claude/skills/outperform-15y/`](.claude/skills/outperform-15y/SKILL.md), this agent skill consumes the
-  pipeline's stored outputs (statements, peer base rates, payment-level dividend recession history, and paid AI
-  grades and checks) completely blind to the share price, appraises 15-year total return per share through
-  owner-earnings and/or NAV lenses with optional excess-cash cushion, then reveals the live USD price to compute
-  IRRs, Monte Carlo probabilities of beating the S&P 500 by ≥ 4 points/year, a maximum buy price, and a post-reveal
-  cross-check against the pipeline's ranks, lists and peer multiples.
+- **Three agent skills on top of the pipeline.** They screen, appraise and trade from the pipeline's stored output.
+  [Agent skills →](#agent-skills)
 - **Built by one person with an AI coding agent,** under written rules, the key ones enforced by tests.
   [How it is developed →](ARCHITECTURE.md#how-the-project-is-developed)
+
+## Agent skills
+
+Three agent skills in [`.claude/skills/`](.claude/skills/) take over where the pipeline stops. The pipeline ranks
+and grades; the skills ask one narrower question each and hand their result to the next.
+
+```mermaid
+flowchart LR
+    P["<b>fq pipeline</b><br/>statements, metrics,<br/>grades, checks"] --> S["<b>screen-outperform</b><br/>which names to appraise"]
+    S -->|"shuffled tickers only"| O["<b>outperform-15y</b><br/>price-blind 15-year appraisal"]
+    P --> O
+    O -->|"locked verdicts,<br/>max buy prices"| F["<b>portfolio-6y</b><br/>trades for a held portfolio"]
+```
+
+| Skill | Question | Output |
+|---|---|---|
+| [`screen-outperform`](.claude/skills/screen-outperform/SKILL.md) | Which names are most likely to pass the appraisal? It uses price-aware measures (owner yield, NAV against price) to pick them. | A shuffled list of tickers, no figures. |
+| [`outperform-15y`](.claude/skills/outperform-15y/SKILL.md) | Bought today and held 15 years, does this company beat the S&P 500 by 4 points a year? It writes bear, base and bull cases on owner earnings or NAV per share without seeing the price, then reveals the price. | IRRs, the probability of beating the bar, a maximum buy price and a verdict (OUTPERFORM CANDIDATE, WATCH, REJECT), locked in a ledger. |
+| [`portfolio-6y`](.claude/skills/portfolio-6y/SKILL.md) | Which trades today most raise a portfolio's 6-year return after the owner's tax and fees? It cuts the locked appraisals to 6 years and simulates the portfolio as a whole. | Three options (A: any appraised name or an index fund; B: only add to holdings; C: lower the portfolio's bad case), each with 2 sales and at most 2 buys, every order tied to a written rule. |
+
+How they cooperate:
+- **The price stays out of the appraisal.** The screen sees prices; the appraiser does not. Only ticker symbols
+  cross between them, shuffled. When the screen is asked to explain its picks (showing their price-aware figures),
+  a firewall in the code refuses to appraise those tickers for a while, so the appraiser cannot have seen them.
+- **One writer per record.** Only `outperform-15y` writes appraisals. `portfolio-6y` reads them as locked and never
+  pays for a new one; a holding without an appraisal stops its run.
+- **Nothing flows back.** No skill changes a score, a rank or a list of the pipeline.
+- **Private data stays local.** Holdings, tax rates and advice live in gitignored files.
 
 ## Quickstart
 
@@ -139,7 +163,7 @@ uv run fq run -u "AAPL,MSFT,SAP.DE"      # any Yahoo tickers
 uv run fq run -u benchmark               # the full benchmark (hours on the first run)
 uv run fq indices                        # crawl public index tables (Scrapy) and diff against lists/
 uv run pytest                            # tests (no network)
-uv run pytest .claude/skills/outperform-15y/tests  # skill tests (no network)
+uv run pytest .claude/skills  # the three skills' tests (no network)
 ```
 
 For a price-blind 15-year appraisal of specific tickers from the stored benchmark cache (via the `outperform-15y` skill):
@@ -167,7 +191,9 @@ The grade needs `GEMINI_API_KEY` in the environment and is skipped without it. E
 | `src/fq/crawlers.py` | Auxiliary, opt-in Scrapy spider auditing public index constituent tables against `lists/` |
 | `src/fq/lists/` | Index lists, business-model overrides, exclusions (text, not code) |
 | `tests/` | Tests on synthetic data |
-| `.claude/skills/outperform-15y/` | Companion 15-year price-blind appraisal skill (`SKILL.md`, `references/method.md`, scripts, tests) |
+| `.claude/skills/screen-outperform/` | Picks the next tickers to appraise; hands over symbols only |
+| `.claude/skills/outperform-15y/` | Price-blind 15-year appraisal (`SKILL.md`, `references/method.md`, scripts, tests) |
+| `.claude/skills/portfolio-6y/` | 6-year after-tax trades for a held portfolio (`SKILL.md`, `references/playbook.md`, scripts, tests) |
 | `docs/img/` | The screenshots above |
 
 ## Data source and terms
